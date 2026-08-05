@@ -446,9 +446,14 @@ export function OwnerProductListPage() {
         title="选择一个产品开始整理"
         description="先补齐给客户看的名称、说明和图片；整理好后就能放进图册。"
         actions={
-          <Link className="button secondary" to="/pages/new">
-            去发图册
-          </Link>
+          <>
+            <Link className="button secondary" to="/products/image-review">
+              <ImageIcon /> 批量审核图片
+            </Link>
+            <Link className="button secondary" to="/pages/new">
+              去发图册
+            </Link>
+          </>
         }
       />
       <section className="panel owner-record-toolbar" aria-label="筛选产品资料">

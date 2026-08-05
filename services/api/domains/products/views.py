@@ -4,6 +4,7 @@ from django.apps import apps
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -49,6 +50,7 @@ from .serializers import (
     ProductAssetVisibilitySerializer,
     ProductCreateSerializer,
     ProductFactUpdateSerializer,
+    ProductImageBatchReviewSerializer,
     ProductImageReviewSerializer,
     ProductLocalizationBatchSerializer,
     ProductLocalizationSerializer,
@@ -100,11 +102,7 @@ def _three_d_angle_state(product, asset_kind, provider_key):
         .exclude(qa_status="FAILED")
         .order_by("created_at")
     )
-    media_ids = {
-        str(source_id)
-        for asset in assets
-        for source_id in (asset.source_asset_ids or [])
-    }
+    media_ids = {str(source_id) for asset in assets for source_id in (asset.source_asset_ids or [])}
     media = {
         str(item.id): item
         for item in CaptureMedia.objects.filter(
@@ -136,9 +134,7 @@ def _three_d_angle_state(product, asset_kind, provider_key):
             }
         )
     required = (
-        ["front", "left", "right", "back"]
-        if asset_kind == "3d-high-quality"
-        else ["front", "side"]
+        ["front", "left", "right", "back"] if asset_kind == "3d-high-quality" else ["front", "side"]
     )
     satisfied = set(seen)
     if "left" in seen or "right" in seen:
@@ -412,10 +408,9 @@ class ProductDetailView(OrganizationContextMixin, APIView):
                         confirmed_fields = set(current_terms.get("_confirmed_fields", []))
                         metadata = dict(current_terms.get("_fact_metadata", {}) or {})
                         for confirmed_key in list(confirmed_fields):
-                            if (
-                                confirmed_key not in incoming_terms
-                                or incoming_terms[confirmed_key] != current_terms.get(confirmed_key)
-                            ):
+                            if confirmed_key not in incoming_terms or incoming_terms[
+                                confirmed_key
+                            ] != current_terms.get(confirmed_key):
                                 confirmed_fields.discard(confirmed_key)
                                 if confirmed_key in metadata:
                                     metadata[confirmed_key] = {
@@ -1128,9 +1123,7 @@ class ProductCommercialFactView(OrganizationContextMixin, APIView):
         terms = dict(product.commercial_terms or {})
         before = {
             "value": (
-                product.certifications
-                if field_key == "certifications"
-                else terms.get(field_key)
+                product.certifications if field_key == "certifications" else terms.get(field_key)
             ),
             "confirmed": field_key in terms.get("_confirmed_fields", []),
             "metadata": (terms.get("_fact_metadata", {}) or {}).get(field_key),
@@ -1160,9 +1153,7 @@ class ProductCommercialFactView(OrganizationContextMixin, APIView):
             "evidence_ids": [str(item) for item in data["evidence_ids"]],
             "actor_id": request.user.id,
             "confirmed_at": (
-                timezone.now().isoformat()
-                if data["confirmation_status"] == "confirmed"
-                else None
+                timezone.now().isoformat() if data["confirmation_status"] == "confirmed" else None
             ),
         }
         terms["_fact_metadata"] = metadata
@@ -1316,9 +1307,7 @@ class ProductGenerateView(OrganizationContextMixin, APIView):
                     "cost_confirmed": request.data.get("cost_confirmed", False),
                     "angle_evidence": angle_state["evidence"],
                     "unlabeled_angles": angle_state["unlabeled"],
-                    "fixture_sequence_simulation": angle_state[
-                        "fixture_sequence_simulation"
-                    ],
+                    "fixture_sequence_simulation": angle_state["fixture_sequence_simulation"],
                     "cost_estimate": (
                         {
                             "currency": "CNY",
@@ -1364,9 +1353,7 @@ class ProductThreeDPreflightView(OrganizationContextMixin, APIView):
                 "missing_angles": missing,
                 "angle_evidence": angle_state["evidence"],
                 "unlabeled": angle_state["unlabeled"],
-                "fixture_sequence_simulation": angle_state[
-                    "fixture_sequence_simulation"
-                ],
+                "fixture_sequence_simulation": angle_state["fixture_sequence_simulation"],
                 "capture_guidance": [
                     f"补拍{angle}：产品完整入镜、光线均匀、不要遮挡。" for angle in missing
                 ],
@@ -1408,9 +1395,7 @@ class ProductLocalizationBatchView(OrganizationContextMixin, APIView):
         serializer = ProductLocalizationBatchSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        products = list(
-            _products(request.organization).filter(id__in=data["product_ids"])
-        )
+        products = list(_products(request.organization).filter(id__in=data["product_ids"]))
         if len(products) != len(data["product_ids"]):
             raise ValidationError({"product_ids": "包含不存在或无权访问的产品。"})
 
@@ -1433,9 +1418,7 @@ class ProductLocalizationBatchView(OrganizationContextMixin, APIView):
                             "target_language": language,
                             "trigger": "localization_batch",
                             "provider_key": data["provider_key"],
-                            "fixture_behavior": data["fixture_behaviors"].get(
-                                language, "success"
-                            ),
+                            "fixture_behavior": data["fixture_behaviors"].get(language, "success"),
                             "glossary": data["glossary"],
                         },
                     )
@@ -1480,11 +1463,7 @@ class ProductLocalizationCoverageView(OrganizationContextMixin, APIView):
             for item in request.query_params.get("languages", "").split(",")
             if item.strip()
         ]
-        languages = list(
-            dict.fromkeys(
-                requested or [request.organization.default_language, "en"]
-            )
-        )
+        languages = list(dict.fromkeys(requested or [request.organization.default_language, "en"]))
         localizations = {item.language: item for item in product.localizations.all()}
         items = []
         published = 0
@@ -1512,9 +1491,7 @@ class ProductLocalizationCoverageView(OrganizationContextMixin, APIView):
                 if localization is None or not localization.selling_points:
                     missing.append("selling_points")
                 status_value = localization.status if localization else "MISSING"
-                generation_status = (
-                    localization.generation_status if localization else "NONE"
-                )
+                generation_status = localization.generation_status if localization else "NONE"
             if not missing:
                 published += 1
             items.append(
@@ -1523,9 +1500,7 @@ class ProductLocalizationCoverageView(OrganizationContextMixin, APIView):
                     "status": status_value,
                     "generation_status": generation_status,
                     "missing": missing,
-                    "fix_url": (
-                        f"/products/{product.id}?tab=translations&language={language}"
-                    ),
+                    "fix_url": (f"/products/{product.id}?tab=translations&language={language}"),
                 }
             )
         return Response(
@@ -1718,9 +1693,7 @@ class ProductAssetVisibilityView(OrganizationContextMixin, APIView):
             )
         can_be_public = asset.qa_status == "PASSED"
         if target == "PUBLIC" and not can_be_public:
-            raise ValidationError(
-                {"public_visibility": "只有检查通过的处理素材才能公开。"}
-            )
+            raise ValidationError({"public_visibility": "只有检查通过的处理素材才能公开。"})
         if (
             target == "PUBLIC"
             and asset.type in {AssetType.THREE_D_PREVIEW, AssetType.THREE_D_HIGH_QUALITY}
@@ -1748,76 +1721,194 @@ class ProductImageReviewView(OrganizationContextMixin, APIView):
     def post(self, request, product_id, asset_id):
         serializer = ProductImageReviewSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        review = serializer.validated_data
+        asset, _ = _review_generated_image(
+            organization=request.organization,
+            actor=request.user,
+            product_id=product_id,
+            asset_id=asset_id,
+            review=serializer.validated_data,
+        )
+        return Response(ProductAssetSerializer(asset).data)
 
-        with transaction.atomic():
-            asset = get_object_or_404(
-                Asset.objects.select_for_update(),
-                id=asset_id,
-                product_id=product_id,
-                organization=request.organization,
-            )
-            excluded_types = {
-                AssetType.ORIGINAL_IMAGE,
-                AssetType.THREE_D_PREVIEW,
-                AssetType.THREE_D_HIGH_QUALITY,
+
+class ProductImageBatchReviewView(OrganizationContextMixin, APIView):
+    required_roles = PRODUCT_WRITE_ROLES
+
+    def post(self, request):
+        serializer = ProductImageBatchReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        results = []
+        succeeded = 0
+
+        for review in serializer.validated_data["reviews"]:
+            product_id = review["product_id"]
+            asset_id = review["asset_id"]
+            try:
+                asset, changed = _review_generated_image(
+                    organization=request.organization,
+                    actor=request.user,
+                    product_id=product_id,
+                    asset_id=asset_id,
+                    review=review,
+                    allow_idempotent_replay=True,
+                )
+            except Http404:
+                results.append(
+                    {
+                        "product_id": str(product_id),
+                        "asset_id": str(asset_id),
+                        "status": "FAILED",
+                        "errors": {"asset": ["没有找到可审核的图片。"]},
+                    }
+                )
+            except ValidationError as error:
+                results.append(
+                    {
+                        "product_id": str(product_id),
+                        "asset_id": str(asset_id),
+                        "status": "FAILED",
+                        "errors": json_safe(error.detail),
+                    }
+                )
+            else:
+                succeeded += 1
+                results.append(
+                    {
+                        "product_id": str(product_id),
+                        "asset_id": str(asset_id),
+                        "status": "SUCCEEDED",
+                        "changed": changed,
+                        "asset": ProductAssetSerializer(asset).data,
+                    }
+                )
+
+        requested = len(results)
+        return Response(
+            {
+                "requested_count": requested,
+                "succeeded_count": succeeded,
+                "failed_count": requested - succeeded,
+                "results": results,
             }
-            if (
-                not asset.generated
-                or not (asset.mime_type or "").lower().startswith("image/")
-                or asset.type in excluded_types
-            ):
-                raise ValidationError({"asset": "仅二维生成图片可以在此审核。"})
-            if asset.qa_status != "NEEDS_REVIEW":
+        )
+
+
+def _review_generated_image(
+    *,
+    organization,
+    actor,
+    product_id,
+    asset_id,
+    review,
+    allow_idempotent_replay=False,
+):
+    with transaction.atomic():
+        asset = get_object_or_404(
+            Asset.objects.select_for_update(),
+            id=asset_id,
+            product_id=product_id,
+            organization=organization,
+        )
+        excluded_types = {
+            AssetType.ORIGINAL_IMAGE,
+            AssetType.THREE_D_PREVIEW,
+            AssetType.THREE_D_HIGH_QUALITY,
+        }
+        if (
+            not asset.generated
+            or not (asset.mime_type or "").lower().startswith("image/")
+            or asset.type in excluded_types
+        ):
+            raise ValidationError({"asset": "仅二维生成图片可以在此审核。"})
+
+        decision = review["decision"]
+        approved = decision == "approve"
+        target_qa_status = "PASSED" if approved else "FAILED"
+        target_visibility = review.get("public_visibility", "PRIVATE")
+        if target_visibility == "PUBLIC" and not approved:
+            raise ValidationError({"public_visibility": "拒绝的图片不能设置为公开。"})
+
+        if asset.qa_status != "NEEDS_REVIEW":
+            if not allow_idempotent_replay or asset.qa_status != target_qa_status:
                 raise ValidationError({"qa_status": "仅待审核的生成图片可以确认或拒绝。"})
-
-            decision = review["decision"]
-            comment = review.get("comment", "")
-            approved = decision == "approve"
-            now = timezone.now()
-            before = {
-                "qa_status": asset.qa_status,
-                "public_visibility": asset.public_visibility,
-                "review_metadata": asset.review_metadata,
-            }
-            asset.review_metadata = {
-                **(asset.review_metadata or {}),
-                "human": {"decision": decision},
-                "comment": comment,
-                "all_passed": approved,
-                "reviewer_id": request.user.id,
-                "reviewed_at": now.isoformat(),
-            }
-            asset.reviewed_by = request.user
-            asset.reviewed_at = now
-            asset.qa_status = "PASSED" if approved else "FAILED"
-            asset.public_visibility = "PRIVATE"
-            asset.save(
-                update_fields=[
-                    "review_metadata",
-                    "reviewed_by",
-                    "reviewed_at",
-                    "qa_status",
-                    "public_visibility",
-                    "updated_at",
-                ]
-            )
+            if asset.public_visibility == target_visibility:
+                return asset, False
+            before_visibility = asset.public_visibility
+            asset.public_visibility = target_visibility
+            asset.save(update_fields=["public_visibility", "updated_at"])
             AuditLog.objects.create(
-                organization=request.organization,
-                actor=request.user,
-                action="asset.image_reviewed",
+                organization=organization,
+                actor=actor,
+                action="asset.visibility_changed",
                 entity_type="Asset",
                 entity_id=asset.id,
-                before=json_safe(before),
+                before={"public_visibility": before_visibility},
                 after={
-                    "decision": decision,
-                    "comment": comment,
+                    "public_visibility": target_visibility,
                     "qa_status": asset.qa_status,
-                    "public_visibility": asset.public_visibility,
+                    "source": "batch_image_review_replay",
                 },
             )
+            return asset, True
 
-        return Response(ProductAssetSerializer(asset).data)
+        comment = review.get("comment", "")
+        now = timezone.now()
+        before = {
+            "qa_status": asset.qa_status,
+            "public_visibility": asset.public_visibility,
+            "review_metadata": asset.review_metadata,
+        }
+        asset.review_metadata = {
+            **(asset.review_metadata or {}),
+            "human": {"decision": decision},
+            "comment": comment,
+            "all_passed": approved,
+            "reviewer_id": actor.id,
+            "reviewed_at": now.isoformat(),
+        }
+        asset.reviewed_by = actor
+        asset.reviewed_at = now
+        asset.qa_status = target_qa_status
+        asset.public_visibility = target_visibility
+        asset.save(
+            update_fields=[
+                "review_metadata",
+                "reviewed_by",
+                "reviewed_at",
+                "qa_status",
+                "public_visibility",
+                "updated_at",
+            ]
+        )
+        AuditLog.objects.create(
+            organization=organization,
+            actor=actor,
+            action="asset.image_reviewed",
+            entity_type="Asset",
+            entity_id=asset.id,
+            before=json_safe(before),
+            after={
+                "decision": decision,
+                "comment": comment,
+                "qa_status": asset.qa_status,
+                "public_visibility": asset.public_visibility,
+            },
+        )
+        if before["public_visibility"] != target_visibility:
+            AuditLog.objects.create(
+                organization=organization,
+                actor=actor,
+                action="asset.visibility_changed",
+                entity_type="Asset",
+                entity_id=asset.id,
+                before={"public_visibility": before["public_visibility"]},
+                after={
+                    "public_visibility": target_visibility,
+                    "qa_status": asset.qa_status,
+                    "source": "batch_image_review",
+                },
+            )
+        return asset, True
 
 
 class ProductThreeDReviewView(OrganizationContextMixin, APIView):

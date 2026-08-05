@@ -34,6 +34,7 @@ import {
   Filter,
   Globe2,
   Info,
+  Images,
   Link2,
   LoaderCircle,
   Mail,
@@ -2644,6 +2645,9 @@ export function ProductsPage() {
         actions={
           canEdit ? (
             <>
+              <Button variant="secondary" onClick={() => navigate("/products/image-review")}>
+                <Images size={17} /> 批量审核图片
+              </Button>
               <Button variant="secondary" onClick={() => navigate("/integrations")}>
                 <Upload size={17} /> 批量导入
               </Button>

@@ -239,9 +239,10 @@ def customer_ready_reasons(product):
         reasons.append("还没有确认可给客户看")
     for field, label in (("name", "产品名称"), ("description", "产品说明")):
         fact = getattr(product, field) if isinstance(getattr(product, field), dict) else {}
-        if fact.get("confirmation_status") != "confirmed" or not str(
-            fact.get("value") or ""
-        ).strip():
+        if (
+            fact.get("confirmation_status") != "confirmed"
+            or not str(fact.get("value") or "").strip()
+        ):
             reasons.append(f"{label}尚未确认")
     model_number = product.model_number if isinstance(product.model_number, dict) else {}
     if (
@@ -411,9 +412,7 @@ class PublicProductSerializer(serializers.ModelSerializer):
             if item.status == "PUBLISHED"
         }
         target = localizations.get(requested)
-        fallback = (
-            localizations.get(default_language) if default_language != requested else None
-        )
+        fallback = localizations.get(default_language) if default_language != requested else None
 
         def localized_value(field, base_confirmed):
             if not base_confirmed:
@@ -510,9 +509,7 @@ class PublicProductSerializer(serializers.ModelSerializer):
     def get_localization_status(self, product):
         localization = self._localization(product)
         sources = [
-            source
-            for source in localization["field_sources"].values()
-            if source != "hidden"
+            source for source in localization["field_sources"].values() if source != "hidden"
         ]
         requested = localization["requested_language"]
         default_language = localization["default_language"]
@@ -652,6 +649,30 @@ class ProductAssetVisibilitySerializer(serializers.Serializer):
 class ProductImageReviewSerializer(serializers.Serializer):
     decision = serializers.ChoiceField(choices=["approve", "reject"])
     comment = serializers.CharField(required=False, allow_blank=True, max_length=1000)
+
+
+class ProductImageBatchReviewItemSerializer(ProductImageReviewSerializer):
+    product_id = serializers.UUIDField()
+    asset_id = serializers.UUIDField()
+    public_visibility = serializers.ChoiceField(
+        choices=["PUBLIC", "PRIVATE"],
+        default="PRIVATE",
+    )
+
+    def validate(self, attrs):
+        if attrs["decision"] == "reject" and attrs["public_visibility"] == "PUBLIC":
+            raise serializers.ValidationError({"public_visibility": "拒绝的图片不能设置为公开。"})
+        return attrs
+
+
+class ProductImageBatchReviewSerializer(serializers.Serializer):
+    reviews = ProductImageBatchReviewItemSerializer(many=True, min_length=1, max_length=100)
+
+    def validate_reviews(self, reviews):
+        asset_ids = [item["asset_id"] for item in reviews]
+        if len(asset_ids) != len(set(asset_ids)):
+            raise serializers.ValidationError("同一素材不能在一批审核中重复出现。")
+        return reviews
 
 
 class ProductThreeDReviewSerializer(serializers.Serializer):

@@ -127,6 +127,7 @@ from domains.products.views import (
     ProductDetailView,
     ProductFactView,
     ProductGenerateView,
+    ProductImageBatchReviewView,
     ProductImageReviewView,
     ProductListCreateView,
     ProductLocalizationBatchView,
@@ -450,6 +451,11 @@ urlpatterns = [
         "products/<uuid:product_id>/assets/<uuid:asset_id>/visibility",
         ProductAssetVisibilityView.as_view(),
         name="product-asset-visibility",
+    ),
+    path(
+        "products/assets/image-review/batch",
+        ProductImageBatchReviewView.as_view(),
+        name="product-image-review-batch",
     ),
     path(
         "products/<uuid:product_id>/assets/<uuid:asset_id>/image-review",

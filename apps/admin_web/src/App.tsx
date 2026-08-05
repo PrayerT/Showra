@@ -33,6 +33,7 @@ import {
   OwnerProductListPage,
 } from "./owner-records";
 import { OwnerProductWorkflowPage } from "./pages/owner-product-workflow";
+import { BulkImageReviewPage } from "./pages/bulk-image-review";
 import {
   OwnerCatalogDetailPage,
   OwnerCatalogListPage,
@@ -86,6 +87,7 @@ export function App() {
   else if (path === "/attribution") page = <AttributionPage />;
   else if (path === "/products")
     page = organization?.role === "OWNER" ? <OwnerProductListPage /> : <ProductsPage />;
+  else if (path === "/products/image-review") page = <BulkImageReviewPage />;
   else if (/^\/products\/[\w-]+$/.test(path))
     page = organization?.role === "OWNER" ? <OwnerProductWorkflowPage /> : <ProductReviewPage />;
   else if (path === "/pages")

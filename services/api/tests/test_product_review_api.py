@@ -338,9 +338,7 @@ def test_commercial_confirmation_metadata_requires_audited_endpoint(review_conte
     product.refresh_from_db()
     assert product.commercial_terms["moq"] == 200
     assert product.commercial_terms["_confirmed_fields"] == ["moq"]
-    assert product.commercial_terms["_fact_metadata"]["moq"]["evidence_ids"] == [
-        str(evidence_id)
-    ]
+    assert product.commercial_terms["_fact_metadata"]["moq"]["evidence_ids"] == [str(evidence_id)]
     assert AuditLog.objects.filter(
         action="product.commercial_fact_updated",
         entity_id=product.id,
@@ -421,9 +419,9 @@ def test_asset_visibility_requires_non_failed_qa_and_is_audited(review_context):
     failed.refresh_from_db()
     assert failed.public_visibility == "PRIVATE"
 
-    approved = product.assets.filter(qa_status="PASSED").exclude(
-        type=AssetType.ORIGINAL_IMAGE
-    ).first()
+    approved = (
+        product.assets.filter(qa_status="PASSED").exclude(type=AssetType.ORIGINAL_IMAGE).first()
+    )
     approved.public_visibility = "PRIVATE"
     approved.save(update_fields=["public_visibility", "updated_at"])
     made_public = client.post(
@@ -602,6 +600,184 @@ def test_owner_can_reject_generated_image_only_once(review_context):
         **headers,
     )
     assert made_public.status_code == 400
+
+
+@pytest.mark.django_db
+def test_owner_can_batch_approve_and_publish_generated_images_idempotently(review_context):
+    organization, product, client, headers = review_context
+    assets = [
+        Asset.objects.create(
+            organization=organization,
+            product=product,
+            type=asset_type,
+            generated=True,
+            mime_type="image/png",
+            storage_key=f"org/{organization.id}/products/{product.id}/generated/{index}.png",
+            public_visibility="PRIVATE",
+            qa_status="NEEDS_REVIEW",
+        )
+        for index, asset_type in enumerate(
+            [AssetType.WHITE_BACKGROUND, AssetType.SCENE_IMAGE],
+            start=1,
+        )
+    ]
+    payload = {
+        "reviews": [
+            {
+                "product_id": str(product.id),
+                "asset_id": str(asset.id),
+                "decision": "approve",
+                "public_visibility": "PUBLIC",
+                "comment": "批量人工检查通过",
+            }
+            for asset in assets
+        ]
+    }
+
+    reviewed = client.post(
+        reverse("product-image-review-batch"),
+        payload,
+        format="json",
+        **headers,
+    )
+
+    assert reviewed.status_code == 200
+    assert reviewed.data["requested_count"] == 2
+    assert reviewed.data["succeeded_count"] == 2
+    assert reviewed.data["failed_count"] == 0
+    assert all(item["status"] == "SUCCEEDED" for item in reviewed.data["results"])
+    assert all(item["changed"] is True for item in reviewed.data["results"])
+    for asset in assets:
+        asset.refresh_from_db()
+        assert asset.qa_status == "PASSED"
+        assert asset.public_visibility == "PUBLIC"
+        assert asset.review_metadata["comment"] == "批量人工检查通过"
+    assert (
+        AuditLog.objects.filter(
+            action="asset.image_reviewed", entity_id__in=[asset.id for asset in assets]
+        ).count()
+        == 2
+    )
+    assert (
+        AuditLog.objects.filter(
+            action="asset.visibility_changed", entity_id__in=[asset.id for asset in assets]
+        ).count()
+        == 2
+    )
+
+    replayed = client.post(
+        reverse("product-image-review-batch"),
+        payload,
+        format="json",
+        **headers,
+    )
+
+    assert replayed.status_code == 200
+    assert replayed.data["succeeded_count"] == 2
+    assert all(item["changed"] is False for item in replayed.data["results"])
+    assert (
+        AuditLog.objects.filter(
+            action="asset.image_reviewed", entity_id__in=[asset.id for asset in assets]
+        ).count()
+        == 2
+    )
+
+
+@pytest.mark.django_db
+def test_batch_image_review_returns_partial_failures_without_rolling_back_valid_items(
+    review_context,
+):
+    organization, product, client, headers = review_context
+    valid = Asset.objects.create(
+        organization=organization,
+        product=product,
+        type=AssetType.WHITE_BACKGROUND,
+        generated=True,
+        mime_type="image/png",
+        storage_key=f"org/{organization.id}/products/{product.id}/generated/valid.png",
+        public_visibility="PRIVATE",
+        qa_status="NEEDS_REVIEW",
+    )
+    original = Asset.objects.create(
+        organization=organization,
+        product=product,
+        type=AssetType.ORIGINAL_IMAGE,
+        generated=False,
+        mime_type="image/png",
+        storage_key=f"org/{organization.id}/products/{product.id}/original.png",
+        public_visibility="PRIVATE",
+        qa_status="NEEDS_REVIEW",
+    )
+
+    response = client.post(
+        reverse("product-image-review-batch"),
+        {
+            "reviews": [
+                {
+                    "product_id": str(product.id),
+                    "asset_id": str(valid.id),
+                    "decision": "approve",
+                    "public_visibility": "PUBLIC",
+                },
+                {
+                    "product_id": str(product.id),
+                    "asset_id": str(original.id),
+                    "decision": "approve",
+                    "public_visibility": "PUBLIC",
+                },
+            ]
+        },
+        format="json",
+        **headers,
+    )
+
+    assert response.status_code == 200
+    assert response.data["succeeded_count"] == 1
+    assert response.data["failed_count"] == 1
+    assert [item["status"] for item in response.data["results"]] == [
+        "SUCCEEDED",
+        "FAILED",
+    ]
+    valid.refresh_from_db()
+    original.refresh_from_db()
+    assert (valid.qa_status, valid.public_visibility) == ("PASSED", "PUBLIC")
+    assert (original.qa_status, original.public_visibility) == (
+        "NEEDS_REVIEW",
+        "PRIVATE",
+    )
+
+
+@pytest.mark.django_db
+def test_batch_image_review_rejects_duplicate_asset_ids(review_context):
+    organization, product, client, headers = review_context
+    asset = Asset.objects.create(
+        organization=organization,
+        product=product,
+        type=AssetType.WHITE_BACKGROUND,
+        generated=True,
+        mime_type="image/png",
+        storage_key=f"org/{organization.id}/products/{product.id}/generated/duplicate.png",
+        public_visibility="PRIVATE",
+        qa_status="NEEDS_REVIEW",
+    )
+    item = {
+        "product_id": str(product.id),
+        "asset_id": str(asset.id),
+        "decision": "approve",
+        "public_visibility": "PRIVATE",
+    }
+
+    response = client.post(
+        reverse("product-image-review-batch"),
+        {"reviews": [item, item]},
+        format="json",
+        **headers,
+    )
+
+    assert response.status_code == 400
+    assert "不能在一批审核中重复出现" in str(response.data)
+    asset.refresh_from_db()
+    assert asset.qa_status == "NEEDS_REVIEW"
 
 
 @pytest.mark.django_db
