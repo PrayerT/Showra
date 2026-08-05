@@ -1,0 +1,122 @@
+.skip-link {
+  position: fixed;
+  z-index: 1000;
+  left: 12px;
+  top: 12px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #fff;
+  transform: translateY(-150%);
+  transition: transform var(--motion-base) var(--ease-standard);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+.chart polyline {
+  fill: none;
+  stroke: #059669;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart polyline.line-two {
+  stroke: #334155;
+  stroke-width: 2;
+}
+
+.chart .empty-state {
+  min-height: 180px;
+  padding: 16px;
+}
+
+.real-qr {
+  display: grid;
+  width: max-content;
+  margin: 22px auto;
+  padding: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.asset-image {
+  width: 100%;
+  height: 330px;
+  object-fit: contain;
+}
+
+.asset-image.compact {
+  height: 100%;
+  object-fit: cover;
+}
+
+.asset-empty {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  color: #64748b;
+}
+
+.asset-empty svg {
+  width: 34px;
+  height: 34px;
+}
+
+.asset-empty.compact {
+  width: 100%;
+  height: 100%;
+}
+
+.asset-empty.compact svg,
+.product-thumb > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.product-thumb.actual {
+  background: #f8fafc;
+}
+
+.product-thumb.actual::before,
+.product-thumb.empty::before {
+  display: none;
+}
+
+.product-thumb.empty {
+  display: grid;
+  place-items: center;
+  color: #64748b;
+  background: #f1f5f9;
+}
+
+@media (max-width: 620px) {
+  .button,
+  .icon-button,
+  .mobile-menu,
+  .close-menu,
+  .tabs button,
+  .side-nav a,
+  .sidebar-bottom a,
+  .sidebar-bottom > button,
+  input,
+  select,
+  textarea {
+    min-height: 44px;
+  }
+
+  .icon-button,
+  .mobile-menu,
+  .close-menu {
+    width: 44px;
+    height: 44px;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

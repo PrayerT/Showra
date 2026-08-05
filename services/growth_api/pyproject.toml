@@ -1,0 +1,40 @@
+[project]
+name = "showra-growth-api"
+version = "0.1.0"
+description = "Showra Growth industrial procurement opportunity discovery API"
+requires-python = ">=3.12"
+dependencies = [
+  "celery[redis]>=5.5,<6",
+  "django>=5.2,<6",
+  "django-cors-headers>=4.7,<5",
+  "django-environ>=0.12,<1",
+  "djangorestframework>=3.16,<4",
+  "djangorestframework-simplejwt>=5.5,<6",
+  "psycopg[binary]>=3.2,<4",
+  "uvicorn>=0.35,<1",
+]
+
+[dependency-groups]
+dev = [
+  "jsonschema>=4.25,<5",
+  "pytest>=8.4,<9",
+  "pytest-django>=4.11,<5",
+  "ruff>=0.12,<1",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.test_settings"
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "DJ"]
+ignore = ["DJ001"]
+
+[tool.ruff.format]
+quote-style = "double"

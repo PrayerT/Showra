@@ -1,0 +1,37 @@
+{
+  "name": "showra",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/admin_web",
+    "apps/growth_web",
+    "apps/showroom_web",
+    "packages/contracts",
+    "packages/ui"
+  ],
+  "scripts": {
+    "dev:admin": "npm run dev --workspace @showra/admin-web",
+    "dev:growth": "npm run dev --workspace @showra/growth-web",
+    "dev:showroom": "npm run dev --workspace @showra/showroom-web",
+    "build:web": "npm run build --workspaces --if-present",
+    "format:css": "prettier --write \"apps/**/*.css\"",
+    "format:css:check": "prettier --check \"apps/**/*.css\"",
+    "lint:css": "stylelint \"apps/**/*.css\"",
+    "typecheck:web": "npm run typecheck --workspaces --if-present",
+    "test:web": "npm run test --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "next@16.2.12": {
+      "postcss": "8.5.24",
+      "sharp": "0.35.3"
+    }
+  },
+  "devDependencies": {
+    "prettier": "^3.9.6",
+    "stylelint": "^17.14.1",
+    "stylelint-config-standard": "^40.0.0"
+  }
+}

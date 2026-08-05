@@ -1,0 +1,12 @@
+{
+  "name": "@showra/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./product-fact": "./src/product-fact.ts",
+    "./schemas/product-fact-snapshot.v1.schema.json": "./schemas/product-fact-snapshot.v1.schema.json"
+  },
+  "types": "./src/index.ts"
+}

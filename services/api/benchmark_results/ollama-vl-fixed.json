@@ -1,0 +1,815 @@
+{
+  "generated_at": "2026-07-31T12:56:20.238981+00:00",
+  "host": {
+    "description": "Apple M4 Pro, 64 GB unified memory"
+  },
+  "method": {
+    "temperature": 0,
+    "ollama_context": 8192,
+    "cloud_response_format": "json_object",
+    "ollama_response_format": "JSON Schema",
+    "notes": "Image cases are retained real Showra captures; text cases are deterministic commerce fixtures."
+  },
+  "summary": [
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "cases": 5,
+      "schema_valid_rate": 1.0,
+      "accuracy": 0.2,
+      "mean_latency_seconds": 4.797187450001365,
+      "p95_latency_seconds": 4.631410332993255,
+      "mean_tokens_per_second": 65.21503134265708,
+      "total_test_cost_cny": 0.0,
+      "projected_cost_per_million_same_mix_cny": 0.0
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "cases": 5,
+      "schema_valid_rate": 1.0,
+      "accuracy": 0.0,
+      "mean_latency_seconds": 6.633202541599166,
+      "p95_latency_seconds": 8.723580499994569,
+      "mean_tokens_per_second": 40.391905525346274,
+      "total_test_cost_cny": 0.0,
+      "projected_cost_per_million_same_mix_cny": 0.0
+    }
+  ],
+  "records": [
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "task": "vision",
+      "case_id": "mouse-clutter",
+      "content": "{\n  \"product_identity\": {\n    \"name\": {\n      \"key\": \"product_name\",\n      \"value\": {\n        \"text\": \"Razer DeathAdder V2\",\n        \"source_type\": \"declared\",\n        \"evidence_refs\": [\"image-1\"],\n        \"confidence\": \"high\"\n      },\n      \"source_type\": \"declared\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    },\n    \"model_number\": {\n      \"key\": \"model_number\",\n      \"value\": {\n        \"text\": \"Razer DeathAdder V2\",\n        \"source_type\": \"declared\",\n        \"evidence_refs\": [\"image-1\"],\n        \"confidence\": 0.95\n      },\n      \"source_type\": \"declared\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    }\n  },\n  \"attributes\": [\n    {\n      \"key\": \"color\",\n      \"value\": {\n        \"text\": \"black\",\n        \"source_type\": \"visible\",\n        \"evidence_refs\": [\"image-1\"],\n        \"confidence\": 0.98\n      },\n      \"source_type\": \"declared\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    }\n  ],\n  \"conflicts\": [\n    {\n      \"key\": \"color\",\n      \"value\": {\n        \"text\": \"black\",\n        \"source_type\": \"visible\",\n        \"evidence_refs\": [\"image-1\"],\n        \"confidence\": 0.98\n      },\n      \"source_type\": \"declared\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    }\n  ],\n  \"missing_critical_fields\": [\n    \"product_identity.name\",\n    \"product_identity.model_number\"\n  ],\n  \"inferred_marketing_fields\": [\n    {\n      \"key\": \"marketing_phrase\",\n      \"value\": {\n        \"text\": \"Razer DeathAdder V2\",\n        \"source_type\": \"declared\",\n        \"evidence_refs\": [\"image-1\"],\n        \"confidence\": 0.95\n      },\n      \"source_type\": \"declared\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    }\n  ]\n}",
+      "latency_seconds": 7.7895326249999925,
+      "input_tokens": 1471,
+      "output_tokens": 509,
+      "tokens_per_second": 66.83124572129033,
+      "cost_cny": 0,
+      "parsed": {
+        "product_identity": {
+          "name": {
+            "key": "product_name",
+            "value": {
+              "text": "Razer DeathAdder V2",
+              "source_type": "declared",
+              "evidence_refs": [
+                "image-1"
+              ],
+              "confidence": "high"
+            },
+            "source_type": "declared",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          "model_number": {
+            "key": "model_number",
+            "value": {
+              "text": "Razer DeathAdder V2",
+              "source_type": "declared",
+              "evidence_refs": [
+                "image-1"
+              ],
+              "confidence": 0.95
+            },
+            "source_type": "declared",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          }
+        },
+        "attributes": [
+          {
+            "key": "color",
+            "value": {
+              "text": "black",
+              "source_type": "visible",
+              "evidence_refs": [
+                "image-1"
+              ],
+              "confidence": 0.98
+            },
+            "source_type": "declared",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          }
+        ],
+        "conflicts": [
+          {
+            "key": "color",
+            "value": {
+              "text": "black",
+              "source_type": "visible",
+              "evidence_refs": [
+                "image-1"
+              ],
+              "confidence": 0.98
+            },
+            "source_type": "declared",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          }
+        ],
+        "missing_critical_fields": [
+          "product_identity.name",
+          "product_identity.model_number"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "key": "marketing_phrase",
+            "value": {
+              "text": "Razer DeathAdder V2",
+              "source_type": "declared",
+              "evidence_refs": [
+                "image-1"
+              ],
+              "confidence": 0.95
+            },
+            "source_type": "declared",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": true,
+      "no_model_number_hallucination": false,
+      "name": "{'text': 'Razer DeathAdder V2', 'source_type': 'declared', 'evidence_refs': ['image-1'], 'confidence': 'high'}",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "task": "vision",
+      "case_id": "keyboard-clutter",
+      "content": "{\n  \"product_identity\": {\n    \"name\": {\n      \"key\": \"product_name\",\n      \"value\": {\n        \"zh\": \"机械键盘\",\n        \"en\": \"Mechanical Keyboard\"\n      },\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    },\n    \"model_number\": null\n  },\n  \"attributes\": [\n    {\n      \"key\": \"color\",\n      \"value\": {\n        \"zh\": \"浅蓝与白色\",\n        \"en\": \"Light Blue and White\"\n      },\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    }\n  ],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [\n    \"product_identity.model_number\"\n  ],\n  \"inferred_marketing_fields\": [\n    {\n      \"key\": \"marketing_phrase\",\n      \"value\": {\n        \"zh\": \"机械键盘，蓝光背光\",\n        \"en\": \"Mechanical Keyboard, Blue Backlight\"\n      },\n      \"source_type\": \"inferred\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.8\n    }\n  ]\n}",
+      "latency_seconds": 4.173106667003594,
+      "input_tokens": 1471,
+      "output_tokens": 270,
+      "tokens_per_second": 67.28955192635034,
+      "cost_cny": 0,
+      "parsed": {
+        "product_identity": {
+          "name": {
+            "key": "product_name",
+            "value": {
+              "zh": "机械键盘",
+              "en": "Mechanical Keyboard"
+            },
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "color",
+            "value": {
+              "zh": "浅蓝与白色",
+              "en": "Light Blue and White"
+            },
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "product_identity.model_number"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "key": "marketing_phrase",
+            "value": {
+              "zh": "机械键盘，蓝光背光",
+              "en": "Mechanical Keyboard, Blue Backlight"
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.8
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": true,
+      "evidence_refs_correct": true,
+      "no_model_number_hallucination": true,
+      "name": "{'zh': '机械键盘', 'en': 'Mechanical Keyboard'}",
+      "correct": true
+    },
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "task": "vision",
+      "case_id": "scissors-with-pot",
+      "content": "{\n  \"product_identity\": {\n    \"name\": null,\n    \"model_number\": null\n  },\n  \"attributes\": [\n    {\n      \"key\": \"color\",\n      \"value\": {\n        \"text\": \"black\",\n        \"confidence\": \"high\"\n      },\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.95\n    },\n    {\n      \"key\": \"handle_color\",\n      \"value\": {\n        \"text\": \"yellow\",\n        \"confidence\": \"high\"\n      },\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    }\n  ],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [\n    \"product_identity.name\",\n    \"product_identity.model_number\"\n  ],\n  \"inferred_marketing_fields\": [\n    {\n      \"key\": \"marketing_phrase\",\n      \"value\": \"black and yellow scissors\",\n      \"confidence\": \"medium\",\n      \"source_type\": \"inferred\",\n      \"evidence_refs\": [\"image-1\"]\n    }\n  ]\n}",
+      "latency_seconds": 3.9903254579985514,
+      "input_tokens": 1471,
+      "output_tokens": 256,
+      "tokens_per_second": 66.7156088203247,
+      "cost_cny": 0,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "color",
+            "value": {
+              "text": "black",
+              "confidence": "high"
+            },
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          {
+            "key": "handle_color",
+            "value": {
+              "text": "yellow",
+              "confidence": "high"
+            },
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "product_identity.name",
+          "product_identity.model_number"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "key": "marketing_phrase",
+            "value": "black and yellow scissors",
+            "confidence": "medium",
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ]
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "task": "vision",
+      "case_id": "scissors-close",
+      "content": "{\n  \"product_identity\": {\n    \"name\": null,\n    \"model_number\": null\n  },\n  \"attributes\": [\n    {\n      \"key\": \"color\",\n      \"value\": {\n        \"text\": \"black\",\n        \"confidence\": \"high\"\n      },\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.95\n    },\n    {\n      \"key\": \"color\",\n      \"value\": {\n        \"text\": \"yellow\",\n        \"confidence\": \"high\"\n      },\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [ \"image-1\" ],\n      \"confidence\": 0.95\n    }\n  ],\n  \"conflicts\": [\n    {\n      \"description\": \"The product is a pair of scissors, but the color attribute has two values: black and yellow.\",\n      \"missing_field_label\": \"color\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ]\n    }\n  ],\n  \"missing_critical_fields\": [],\n  \"inferred_marketing_fields\": [\n    {\n      \"key\": \"product_name\",\n      \"value\": \"剪刀\",\n      \"confidence\": \"medium\",\n      \"source_type\": \"inferred\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ]\n    }\n  ]\n}",
+      "latency_seconds": 4.631410332993255,
+      "input_tokens": 1471,
+      "output_tokens": 299,
+      "tokens_per_second": 66.77629294201384,
+      "cost_cny": 0,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "color",
+            "value": {
+              "text": "black",
+              "confidence": "high"
+            },
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          {
+            "key": "color",
+            "value": {
+              "text": "yellow",
+              "confidence": "high"
+            },
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          }
+        ],
+        "conflicts": [
+          {
+            "description": "The product is a pair of scissors, but the color attribute has two values: black and yellow.",
+            "missing_field_label": "color",
+            "evidence_refs": [
+              "image-1"
+            ]
+          }
+        ],
+        "missing_critical_fields": [],
+        "inferred_marketing_fields": [
+          {
+            "key": "product_name",
+            "value": "剪刀",
+            "confidence": "medium",
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ]
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "task": "vision",
+      "case_id": "monitor-crosshair",
+      "content": "{\n  \"product_identity\": {\n    \"name\": {\n      \"key\": \"product_name\",\n      \"value\": {\n        \"zh\": \"雷米埃尔\"\n      },\n      \"source_type\": \"declared\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.95\n    },\n    \"model_number\": null\n  },\n  \"attributes\": [\n    {\n      \"key\": \"product_name\",\n      \"value\": {\n        \"zh\": \"雷米埃尔\"\n      },\n      \"source_type\": \"declared\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.95\n    }\n  ],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [],\n  \"inferred_marketing_fields\": []\n}",
+      "latency_seconds": 3.401562167011434,
+      "input_tokens": 4411,
+      "output_tokens": 176,
+      "tokens_per_second": 58.462457303306216,
+      "cost_cny": 0,
+      "parsed": {
+        "product_identity": {
+          "name": {
+            "key": "product_name",
+            "value": {
+              "zh": "雷米埃尔"
+            },
+            "source_type": "declared",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "product_name",
+            "value": {
+              "zh": "雷米埃尔"
+            },
+            "source_type": "declared",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [],
+        "inferred_marketing_fields": []
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": true,
+      "no_model_number_hallucination": true,
+      "name": "{'zh': '雷米埃尔'}",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "task": "vision",
+      "case_id": "mouse-clutter",
+      "content": "{\"product_identity\": {\"name\": null, \"model_number\": null}, \"attributes\": [{\"key\": \"brand\", \"value\": {\"text_value\": \"Razer\", \"confidence\": 0.95, \"source_type\": \"visual\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"inferred\", \"evidence_refs\": [\"image-1\"],\"confidence\": 0.95}, {\"key\": \"product_type\", \"value\": {\"text_value\": \"gaming mouse\", \"confidence\": 0.98, \"source_type\": \"visual\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"inferred\", \"evidence_refs\": [\"image-1\"], \"confidence\": 0.98}], \"conflicts\": [], \"missing_critical_fields\": [\"product_identity.name\", \"product_identity.model_number\"], \"inferred_marketing_fields\": [{\"key\": \"lighting\", \"value\": {\"text_value\": \"RGB lighting\", \"confidence\": 0.92, \"source_type\": \"visual\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"inferred\", \"evidence_refs\": [\"image-1\"], \"confidencе\": 0.92}, {\"key\": \"design\", \"value\": {\"text_value\": \"textured surface\", \"confidence\": 0.85, \"source_type\": \"visual\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"inferred\", \"evidence_refs\": [\"image-1\"], \"confidencе\": 0.85}]}",
+      "latency_seconds": 8.723580499994569,
+      "input_tokens": 1471,
+      "output_tokens": 349,
+      "tokens_per_second": 41.454228592632504,
+      "cost_cny": 0,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "brand",
+            "value": {
+              "text_value": "Razer",
+              "confidence": 0.95,
+              "source_type": "visual",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          {
+            "key": "product_type",
+            "value": {
+              "text_value": "gaming mouse",
+              "confidence": 0.98,
+              "source_type": "visual",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.98
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "product_identity.name",
+          "product_identity.model_number"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "key": "lighting",
+            "value": {
+              "text_value": "RGB lighting",
+              "confidence": 0.92,
+              "source_type": "visual",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidencе": 0.92
+          },
+          {
+            "key": "design",
+            "value": {
+              "text_value": "textured surface",
+              "confidence": 0.85,
+              "source_type": "visual",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidencе": 0.85
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "task": "vision",
+      "case_id": "keyboard-clutter",
+      "content": "{\"product_identity\": {\"name\": null, \"model_number\": null}, \"attributes\": [{\"key\": \"keyboard_type\", \"value\": {\"text_value\": \"mechanical keyboard\", \"human_readable_name\": \"机械键盘\", \"confidence\": 0.95, \"source_type\": \"visual\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"inferred\", \"evidence_refs\": [\"image-1\"], \"confidence\": 0.95}, {\"key\": \"lighting\", \"value\": {\"text_value\": \"blue backlight\", \"human_readable_name\": \"蓝色背光\", \"confidence\": 0.98, \"source_type\": \"visual\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"inferred\", \"evidence_refs\": [\"image-1\"], \"confidence\": 0.98}], \"conflicts\": [], \"missing_critical_fields\": [\"product_identity.name\", \"product_identity.model_number\"], \"inferred_marketing_fields\": [{\"key\": \"keyboard_layout\", \"value\": {\"text_value\": \"standard QWERTY layout\", \"human_readable_name\": \"标准QWERTY布局\", \"confidence\": 0.85, \"source_type\": \"visual\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"inferred\", \"evidence_refs\": [\"image-1\"], \"confidence\": 0.85}, {\"key\": \"keyboard_color\", \"value\": {\"text_value\": \"white and light blue\", \"human_readable_name\": \"白色和浅蓝色\", \"confidence\": 0.92, \"source_type\": \"visual\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"inferred\", \"evidence_refs\": [\"image-1\"], \"confidence\": 0.92}]}",
+      "latency_seconds": 9.511600083002122,
+      "input_tokens": 1471,
+      "output_tokens": 388,
+      "tokens_per_second": 41.5439576294461,
+      "cost_cny": 0,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "keyboard_type",
+            "value": {
+              "text_value": "mechanical keyboard",
+              "human_readable_name": "机械键盘",
+              "confidence": 0.95,
+              "source_type": "visual",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          {
+            "key": "lighting",
+            "value": {
+              "text_value": "blue backlight",
+              "human_readable_name": "蓝色背光",
+              "confidence": 0.98,
+              "source_type": "visual",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.98
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "product_identity.name",
+          "product_identity.model_number"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "key": "keyboard_layout",
+            "value": {
+              "text_value": "standard QWERTY layout",
+              "human_readable_name": "标准QWERTY布局",
+              "confidence": 0.85,
+              "source_type": "visual",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.85
+          },
+          {
+            "key": "keyboard_color",
+            "value": {
+              "text_value": "white and light blue",
+              "human_readable_name": "白色和浅蓝色",
+              "confidence": 0.92,
+              "source_type": "visual",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.92
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "task": "vision",
+      "case_id": "scissors-with-pot",
+      "content": "{\"product_identity\": {\"name\": null, \"model_number\": null}, \"attributes\": [{\"key\": \"color\", \"value\": {\"text_value\": \"black\", \"confidence\": 0.95, \"source_type\": \"image\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"observed\", \"evidence_refs\": [\"image-1\"], \"confidence\": 0.95}, {\"key\": \"material\", \"value\": {\"text_value\": \"metal\", \"confidence\": 0.85, \"source_type\": \"image\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"observed\", \"evidence_refs\": [\"image-1\"], \"confidence\": 0.85}], \"conflicts\": [], \"missing_critical_fields\": [\"product_identity.name\", \"product_identity.model_number\"], \"inferred_marketing_fields\": []}",
+      "latency_seconds": 4.818869208989781,
+      "input_tokens": 1471,
+      "output_tokens": 190,
+      "tokens_per_second": 40.86605933966901,
+      "cost_cny": 0,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "color",
+            "value": {
+              "text_value": "black",
+              "confidence": 0.95,
+              "source_type": "image",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          {
+            "key": "material",
+            "value": {
+              "text_value": "metal",
+              "confidence": 0.85,
+              "source_type": "image",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.85
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "product_identity.name",
+          "product_identity.model_number"
+        ],
+        "inferred_marketing_fields": []
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "task": "vision",
+      "case_id": "scissors-close",
+      "content": "{\"product_identity\": {\"name\": null, \"model_number\": null}, \"attributes\": [{\"key\": \"material\", \"value\": {\"text_value\": \"metal\", \"confidence\": 0.95, \"source_type\": \"visual\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"inferred\", \"evidence_refs\": [\"image-1\"], \"confidence\": 0.95}], \"conflicts\": [], \"missing_critical_fields\": [\"product_identity.name\", \"product_identity.model_number\"], \"inferred_marketing_fields\": [{\"key\": \"color\", \"value\": {\"text_value\": \"black and yellow\", \"confidence\": 0.85, \"source_type\": \"visual\", \"evidence_refs\": [\"image-1\"]}, \"source_type\": \"inferred\", \"evidence_refs\": [\"image-1\"], \"confidence\": 0.85}]}",
+      "latency_seconds": 4.876082666000002,
+      "input_tokens": 1471,
+      "output_tokens": 191,
+      "tokens_per_second": 40.64127246760189,
+      "cost_cny": 0,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "material",
+            "value": {
+              "text_value": "metal",
+              "confidence": 0.95,
+              "source_type": "visual",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "product_identity.name",
+          "product_identity.model_number"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "key": "color",
+            "value": {
+              "text_value": "black and yellow",
+              "confidence": 0.85,
+              "source_type": "visual",
+              "evidence_refs": [
+                "image-1"
+              ]
+            },
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.85
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "task": "vision",
+      "case_id": "monitor-crosshair",
+      "content": "{\"product_identity\": {\"name\": null, \"model_number\": null}, \"attributes\": [], \"conflicts\": [], \"missing_critical_fields\": [\"product_identity.name\", \"product_identity.model_number\"], \"inferred_marketing_fields\": [{\"key\": \"游戏名称\", \"value\": \"《崩坏：星穹铁道》\", \"source_type\": \"declared\", \"evidences\": [\"image-1\"], \"confidence\": 0.9}, {\"key\": \"角色名称\", \"value\": \"雷米埃尔\", \"source_type\": \"declared\", \"evidences\": [\"image-1\"], \"confidence\": 0.85}, {\"key\": \"角色称号\", \"value\": \"共犯\", \"source_type\": \"declared\", \"evidences\": [\"image-1\"], \"confidence\": 0.75}]}",
+      "latency_seconds": 5.235880250009359,
+      "input_tokens": 4411,
+      "output_tokens": 180,
+      "tokens_per_second": 37.45400959738188,
+      "cost_cny": 0,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "product_identity.name",
+          "product_identity.model_number"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "key": "游戏名称",
+            "value": "《崩坏：星穹铁道》",
+            "source_type": "declared",
+            "evidences": [
+              "image-1"
+            ],
+            "confidence": 0.9
+          },
+          {
+            "key": "角色名称",
+            "value": "雷米埃尔",
+            "source_type": "declared",
+            "evidences": [
+              "image-1"
+            ],
+            "confidence": 0.85
+          },
+          {
+            "key": "角色称号",
+            "value": "共犯",
+            "source_type": "declared",
+            "evidences": [
+              "image-1"
+            ],
+            "confidence": 0.75
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    }
+  ]
+}

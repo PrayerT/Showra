@@ -1,0 +1,61 @@
+name: Growth CI
+
+on:
+  pull_request:
+    paths:
+      - "apps/growth_web/**"
+      - "services/growth_api/**"
+      - "packages/contracts/**"
+      - "docs/growth/**"
+      - "infra/docker/**"
+      - "package.json"
+      - "package-lock.json"
+      - "Makefile"
+      - ".github/workflows/growth-ci.yml"
+  push:
+    paths:
+      - "apps/growth_web/**"
+      - "services/growth_api/**"
+      - "packages/contracts/**"
+      - "docs/growth/**"
+      - "infra/docker/**"
+      - "package.json"
+      - "package-lock.json"
+      - "Makefile"
+      - ".github/workflows/growth-ci.yml"
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "latest"
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Growth backend
+        run: uv sync --project services/growth_api --all-groups
+      - name: Ruff
+        run: |
+          uv run --project services/growth_api ruff check services/growth_api
+          uv run --project services/growth_api ruff format --check services/growth_api
+      - name: Migration drift
+        run: uv run --project services/growth_api python services/growth_api/manage.py makemigrations --check --dry-run --settings=config.test_settings
+      - name: Tests
+        run: uv run --project services/growth_api pytest services/growth_api/tests
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck --workspace @showra/growth-web
+      - run: npm run test --workspace @showra/growth-web
+      - run: npm run build --workspace @showra/growth-web

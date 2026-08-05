@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.showra.local/scene-plan/v1.json",
+  "title": "Showra Product-Specific Scene Plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "concept_title",
+    "environment",
+    "visual_story",
+    "camera",
+    "composition",
+    "lighting",
+    "palette",
+    "props",
+    "must_show",
+    "avoid",
+    "render_prompt"
+  ],
+  "properties": {
+    "concept_title": {"type": "string", "minLength": 3, "maxLength": 100},
+    "environment": {"type": "string", "minLength": 20, "maxLength": 400},
+    "visual_story": {"type": "string", "minLength": 20, "maxLength": 400},
+    "camera": {"type": "string", "minLength": 15, "maxLength": 300},
+    "composition": {"type": "string", "minLength": 20, "maxLength": 400},
+    "lighting": {"type": "string", "minLength": 20, "maxLength": 400},
+    "palette": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 2, "maxLength": 80},
+      "minItems": 3,
+      "maxItems": 6,
+      "uniqueItems": true
+    },
+    "props": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 3, "maxLength": 140},
+      "minItems": 2,
+      "maxItems": 5,
+      "uniqueItems": true
+    },
+    "must_show": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 3, "maxLength": 140},
+      "minItems": 2,
+      "maxItems": 8,
+      "uniqueItems": true
+    },
+    "avoid": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 3, "maxLength": 140},
+      "minItems": 3,
+      "maxItems": 10,
+      "uniqueItems": true
+    },
+    "render_prompt": {"type": "string", "minLength": 200, "maxLength": 1800}
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.showra.local/category-classification/v1.json",
+  "title": "Showra Category Classification",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["category_id", "confidence", "signals"],
+  "properties": {
+    "category_id": {"type": ["string", "null"], "format": "uuid"},
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "signals": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1, "maxLength": 160},
+      "maxItems": 12,
+      "uniqueItems": true
+    }
+  }
+}

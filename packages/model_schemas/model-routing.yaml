@@ -1,0 +1,58 @@
+version: 1
+default_region: cn-beijing
+
+model_routing:
+  realtime_asr:
+    fast: {provider: dashscope, model: qwen3-asr-flash-realtime, timeout_seconds: 30}
+    quality: {provider: dashscope, model: qwen3-asr-flash-realtime, timeout_seconds: 30}
+  final_asr:
+    fast: {provider: dashscope, model: qwen3-asr-flash}
+    quality: {provider: dashscope, model: fun-asr-flash-2026-06-15}
+  visual_understanding:
+    fast: {provider: dashscope, model: qwen3.7-flash}
+    quality: {provider: dashscope, model: qwen3.7-plus}
+    escalation: {provider: dashscope, model: qwen3.7-max}
+  ocr:
+    fast: {provider: dashscope, model: qwen3.5-ocr, max_pixels: 8388608}
+    quality: {provider: dashscope, model: qwen3.5-ocr, max_pixels: 30720000}
+  structured_extraction:
+    fast: {provider: dashscope, model: qwen3-vl-flash}
+    quality: {provider: dashscope, model: qwen3-vl-plus}
+    escalation: {provider: dashscope, model: qwen3.7-max}
+  attribute_resolution:
+    fast: {provider: dashscope, model: qwen3.7-flash}
+    quality: {provider: dashscope, model: qwen3.7-plus}
+  attribute_backfill:
+    fast: {provider: dashscope, model: qwen3-vl-flash}
+    quality: {provider: dashscope, model: qwen3-vl-plus}
+  category_classification:
+    fast: {provider: dashscope, model: qwen3.7-flash}
+    quality: {provider: dashscope, model: qwen3.7-plus}
+  scene_planning:
+    fast: {provider: dashscope, model: qwen3-vl-flash}
+    quality: {provider: dashscope, model: qwen3-vl-plus}
+  copy_generation:
+    fast: {provider: dashscope, model: qwen3.7-flash}
+    quality: {provider: dashscope, model: qwen3.7-plus}
+  white_background_edit:
+    fast: {provider: dashscope, model: qwen-image-edit-plus, timeout_seconds: 300}
+    quality: {provider: dashscope, model: qwen-image-edit-max, timeout_seconds: 300}
+  scene_generation:
+    fast: {provider: dashscope, model: wan2.7-image, timeout_seconds: 600}
+    quality: {provider: dashscope, model: wan2.7-image-pro, timeout_seconds: 600}
+  asset_qa:
+    fast: {provider: dashscope, model: qwen3.7-flash}
+    quality: {provider: dashscope, model: qwen3.7-plus}
+  three_d_preview:
+    provider: tripo
+    region: global
+    model: P1-20260311
+    timeout_seconds: 1800
+  three_d_high_quality:
+    provider: tripo
+    region: global
+    model: v3.1-20260211
+    timeout_seconds: 3600
+  multimodal_embedding: {provider: dashscope, model: qwen3-vl-embedding}
+  multimodal_rerank: {provider: dashscope, model: qwen3-vl-rerank}
+  optional_tts: {provider: dashscope, model: cosyvoice-v3.5-flash}

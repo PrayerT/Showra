@@ -1,0 +1,2817 @@
+{
+  "generated_at": "2026-07-31T12:54:44.166981+00:00",
+  "host": {
+    "description": "Apple M4 Pro, 64 GB unified memory"
+  },
+  "method": {
+    "temperature": 0,
+    "ollama_context": 8192,
+    "cloud_response_format": "json_object",
+    "ollama_response_format": "JSON Schema",
+    "notes": "Image cases are retained real Showra captures; text cases are deterministic commerce fixtures."
+  },
+  "summary": [
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "cases": 16,
+      "schema_valid_rate": 1.0,
+      "accuracy": 0.9375,
+      "mean_latency_seconds": 1.0440655469956255,
+      "p95_latency_seconds": 1.3803272919903975,
+      "mean_tokens_per_second": null,
+      "total_test_cost_cny": 0.0036002,
+      "projected_cost_per_million_same_mix_cny": 225.0125
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "cases": 16,
+      "schema_valid_rate": 1.0,
+      "accuracy": 0.875,
+      "mean_latency_seconds": 2.689090799502992,
+      "p95_latency_seconds": 3.1556185000081314,
+      "mean_tokens_per_second": null,
+      "total_test_cost_cny": 0.036026,
+      "projected_cost_per_million_same_mix_cny": 2251.625
+    },
+    {
+      "candidate": "dashscope-vl-flash",
+      "provider": "dashscope",
+      "model": "qwen3-vl-flash",
+      "cases": 5,
+      "schema_valid_rate": 0.0,
+      "accuracy": 0.0,
+      "mean_latency_seconds": 3.2195341248007026,
+      "p95_latency_seconds": 2.433842124999501,
+      "mean_tokens_per_second": null,
+      "total_test_cost_cny": 0.0033981,
+      "projected_cost_per_million_same_mix_cny": 679.6199999999999
+    },
+    {
+      "candidate": "dashscope-vl-plus",
+      "provider": "dashscope",
+      "model": "qwen3-vl-plus",
+      "cases": 5,
+      "schema_valid_rate": 1.0,
+      "accuracy": 0.0,
+      "mean_latency_seconds": 8.092243449995294,
+      "p95_latency_seconds": 9.994958082999801,
+      "mean_tokens_per_second": null,
+      "total_test_cost_cny": 0.030829,
+      "projected_cost_per_million_same_mix_cny": 6165.8
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "cases": 16,
+      "schema_valid_rate": 1.0,
+      "accuracy": 0.4375,
+      "mean_latency_seconds": 2.588898966125271,
+      "p95_latency_seconds": 2.9275579579989426,
+      "mean_tokens_per_second": 68.97848675344166,
+      "total_test_cost_cny": 0.0,
+      "projected_cost_per_million_same_mix_cny": 0.0
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "cases": 16,
+      "schema_valid_rate": 1.0,
+      "accuracy": 0.625,
+      "mean_latency_seconds": 4.364553838438951,
+      "p95_latency_seconds": 5.205975709002814,
+      "mean_tokens_per_second": 41.23671098993705,
+      "total_test_cost_cny": 0.0,
+      "projected_cost_per_million_same_mix_cny": 0.0
+    },
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "cases": 5,
+      "schema_valid_rate": 0.0,
+      "accuracy": 0.0,
+      "mean_latency_seconds": 13.111689108199789,
+      "p95_latency_seconds": 20.939619541997672,
+      "mean_tokens_per_second": 64.41945393384854,
+      "total_test_cost_cny": 0.0,
+      "projected_cost_per_million_same_mix_cny": 0.0
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "cases": 5,
+      "schema_valid_rate": 0.0,
+      "accuracy": 0.0,
+      "mean_latency_seconds": 17.823512666998433,
+      "p95_latency_seconds": 18.937121625000145,
+      "mean_tokens_per_second": 40.06963717199903,
+      "total_test_cost_cny": 0.0,
+      "projected_cost_per_million_same_mix_cny": 0.0
+    }
+  ],
+  "records": [
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "category",
+      "case_id": "razer-mouse",
+      "content": "{\n  \"category_id\": \"11111111-1111-4111-8111-111111111111\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"Product name explicitly contains '鼠标' (mouse)\",\n    \"Brand '雷蛇' (Razer) is a known computer peripheral manufacturer\",\n    \"Product type '游戏鼠标' (gaming mouse) matches the 'mouse' category\"\n  ]\n}",
+      "latency_seconds": 1.0957833749998827,
+      "input_tokens": 593,
+      "output_tokens": 119,
+      "cost_cny": 0.00021380000000000002,
+      "parsed": {
+        "category_id": "11111111-1111-4111-8111-111111111111",
+        "confidence": 1.0,
+        "signals": [
+          "Product name explicitly contains '鼠标' (mouse)",
+          "Brand '雷蛇' (Razer) is a known computer peripheral manufacturer",
+          "Product type '游戏鼠标' (gaming mouse) matches the 'mouse' category"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "category",
+      "case_id": "mechanical-keyboard",
+      "content": "{\n  \"category_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"Product name explicitly contains '机械键盘' (mechanical keyboard)\",\n    \"Product name specifies '87键' (87 keys), a standard keyboard layout count\",\n    \"Product name mentions '青轴' (blue switches), a specific type of mechanical keyboard switch\"\n  ]\n}",
+      "latency_seconds": 1.0578614579862915,
+      "input_tokens": 591,
+      "output_tokens": 126,
+      "cost_cny": 0.000219,
+      "parsed": {
+        "category_id": "22222222-2222-4222-8222-222222222222",
+        "confidence": 1.0,
+        "signals": [
+          "Product name explicitly contains '机械键盘' (mechanical keyboard)",
+          "Product name specifies '87键' (87 keys), a standard keyboard layout count",
+          "Product name mentions '青轴' (blue switches), a specific type of mechanical keyboard switch"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "category",
+      "case_id": "tailor-scissors",
+      "content": "{\n  \"category_id\": \"33333333-3333-4333-8333-333333333333\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"Product name explicitly contains '裁缝剪刀' (tailor scissors)\",\n    \"Product description mentions '不锈钢刀刃' (stainless steel blade), consistent with scissors\"\n  ]\n}",
+      "latency_seconds": 0.9137644999864278,
+      "input_tokens": 589,
+      "output_tokens": 103,
+      "cost_cny": 0.00020020000000000001,
+      "parsed": {
+        "category_id": "33333333-3333-4333-8333-333333333333",
+        "confidence": 1.0,
+        "signals": [
+          "Product name explicitly contains '裁缝剪刀' (tailor scissors)",
+          "Product description mentions '不锈钢刀刃' (stainless steel blade), consistent with scissors"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "category",
+      "case_id": "solar-street-light",
+      "content": "{\n  \"category_id\": \"44444444-4444-4444-8444-444444444444\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"Product name contains '太阳能道路灯' (Solar Road Light)\",\n    \"Product name indicates it is a lighting device ('灯')\",\n    \"Attributes include IP66 rating, typical for outdoor lighting fixtures\"\n  ]\n}",
+      "latency_seconds": 1.3803272919903975,
+      "input_tokens": 594,
+      "output_tokens": 113,
+      "cost_cny": 0.00020920000000000002,
+      "parsed": {
+        "category_id": "44444444-4444-4444-8444-444444444444",
+        "confidence": 1.0,
+        "signals": [
+          "Product name contains '太阳能道路灯' (Solar Road Light)",
+          "Product name indicates it is a lighting device ('灯')",
+          "Attributes include IP66 rating, typical for outdoor lighting fixtures"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "category",
+      "case_id": "stock-pot",
+      "content": "{\n  \"category_id\": \"55555555-5555-4555-8555-555555555555\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"Product name contains '汤锅' (soup pot), which is a type of cookware.\",\n    \"Material specified as '304 不锈钢' (304 stainless steel), common for kitchen pots.\",\n    \"Dimensions provided ('直径 28cm') are typical for cookware items.\"\n  ]\n}",
+      "latency_seconds": 1.2420748339936836,
+      "input_tokens": 595,
+      "output_tokens": 132,
+      "cost_cny": 0.0002246,
+      "parsed": {
+        "category_id": "55555555-5555-4555-8555-555555555555",
+        "confidence": 1.0,
+        "signals": [
+          "Product name contains '汤锅' (soup pot), which is a type of cookware.",
+          "Material specified as '304 不锈钢' (304 stainless steel), common for kitchen pots.",
+          "Dimensions provided ('直径 28cm') are typical for cookware items."
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "category",
+      "case_id": "ambiguous-pro",
+      "content": "{\n  \"category_id\": null,\n  \"confidence\": 0.0,\n  \"signals\": [\n    \"Product name 'Pro 3000' is generic and does not indicate a specific product type.\",\n    \"Attributes list is empty, providing no identifying features.\",\n    \"Model number is null.\",\n    \"Promotional text '新款，性能更强' (New model, stronger performance) describes quality but not category.\",\n    \"No OCR or operator declarations provided to justify classification.\"\n  ]\n}",
+      "latency_seconds": 1.0270976250030799,
+      "input_tokens": 591,
+      "output_tokens": 113,
+      "cost_cny": 0.00020860000000000003,
+      "parsed": {
+        "category_id": null,
+        "confidence": 0.0,
+        "signals": [
+          "Product name 'Pro 3000' is generic and does not indicate a specific product type.",
+          "Attributes list is empty, providing no identifying features.",
+          "Model number is null.",
+          "Promotional text '新款，性能更强' (New model, stronger performance) describes quality but not category.",
+          "No OCR or operator declarations provided to justify classification."
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "category",
+      "case_id": "noise",
+      "content": "{\n  \"category_id\": null,\n  \"confidence\": 0.0,\n  \"signals\": [\n    \"Product name '拍完了，下一张，快点入库' is an operational instruction meaning 'Finished shooting, next one, hurry to put in stock', not a product description.\",\n    \"No model number provided.\",\n    \"No attributes or visual evidence (OCR/images) available to identify the product.\"\n  ]\n}",
+      "latency_seconds": 1.2191543749941047,
+      "input_tokens": 588,
+      "output_tokens": 94,
+      "cost_cny": 0.00019280000000000002,
+      "parsed": {
+        "category_id": null,
+        "confidence": 0.0,
+        "signals": [
+          "Product name '拍完了，下一张，快点入库' is an operational instruction meaning 'Finished shooting, next one, hurry to put in stock', not a product description.",
+          "No model number provided.",
+          "No attributes or visual evidence (OCR/images) available to identify the product."
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "category",
+      "case_id": "mouse-with-marketing",
+      "content": "{\n  \"category_id\": \"11111111-1111-4111-8111-111111111111\",\n  \"confidence\": 0.95,\n  \"signals\": [\n    \"Product name contains '左右键' (left and right buttons) and '滚轮' (scroll wheel), which are defining features of a computer mouse.\",\n    \"The term '电竞神器' (gaming artifact/tool) combined with input controls strongly indicates a gaming peripheral, specifically a mouse.\"\n  ]\n}",
+      "latency_seconds": 1.1648239999922225,
+      "input_tokens": 591,
+      "output_tokens": 130,
+      "cost_cny": 0.00022219999999999998,
+      "parsed": {
+        "category_id": "11111111-1111-4111-8111-111111111111",
+        "confidence": 0.95,
+        "signals": [
+          "Product name contains '左右键' (left and right buttons) and '滚轮' (scroll wheel), which are defining features of a computer mouse.",
+          "The term '电竞神器' (gaming artifact/tool) combined with input controls strongly indicates a gaming peripheral, specifically a mouse."
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "attribute",
+      "case_id": "power-alias",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\n  \"proposed_definition\": null,\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": 120,\n  \"canonical_unit\": \"W\",\n  \"confidence\": 1.0\n}",
+      "latency_seconds": 0.9860117499920307,
+      "input_tokens": 854,
+      "output_tokens": 83,
+      "cost_cny": 0.00023720000000000002,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "proposed_definition": null,
+        "category_applicability": "COMMON",
+        "canonical_value": 120,
+        "canonical_unit": "W",
+        "confidence": 1.0
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "attribute",
+      "case_id": "color-alias",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\",\n  \"proposed_definition\": null,\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": \"哑光黑\",\n  \"canonical_unit\": null,\n  \"confidence\": 1.0\n}",
+      "latency_seconds": 0.7088148750044638,
+      "input_tokens": 855,
+      "output_tokens": 84,
+      "cost_cny": 0.0002382,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "proposed_definition": null,
+        "category_applicability": "COMMON",
+        "canonical_value": "哑光黑",
+        "canonical_unit": null,
+        "confidence": 1.0
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "attribute",
+      "case_id": "size-variant",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccccc\",\n  \"proposed_definition\": null,\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": \"42\",\n  \"canonical_unit\": null,\n  \"confidence\": 1.0\n}",
+      "latency_seconds": 0.7915293339901837,
+      "input_tokens": 854,
+      "output_tokens": 83,
+      "cost_cny": 0.00023720000000000002,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        "proposed_definition": null,
+        "category_applicability": "COMMON",
+        "canonical_value": "42",
+        "canonical_unit": null,
+        "confidence": 1.0
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "attribute",
+      "case_id": "keyboard-switch",
+      "content": "{\n  \"decision\": \"CREATE_VARIANT_ATTRIBUTE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": {\n    \"key\": \"switch_type\",\n    \"display_name\": \"轴体\",\n    \"data_type\": \"ENUM\",\n    \"unit\": null,\n    \"scope\": \"VARIANT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": \"青轴\",\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 1.0167042090033647,
+      "input_tokens": 855,
+      "output_tokens": 117,
+      "cost_cny": 0.00026460000000000003,
+      "parsed": {
+        "decision": "CREATE_VARIANT_ATTRIBUTE",
+        "attribute_definition_id": null,
+        "proposed_definition": {
+          "key": "switch_type",
+          "display_name": "轴体",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "VARIANT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": "青轴",
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "attribute",
+      "case_id": "ip-rating",
+      "content": "{\n  \"decision\": \"CREATE_CATEGORY_ATTRIBUTE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": {\n    \"key\": \"ip_rating\",\n    \"display_name\": \"防护等级\",\n    \"data_type\": \"TEXT\",\n    \"unit\": null,\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": \"IP66\",\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 1.7442138750047889,
+      "input_tokens": 855,
+      "output_tokens": 116,
+      "cost_cny": 0.0002638,
+      "parsed": {
+        "decision": "CREATE_CATEGORY_ATTRIBUTE",
+        "attribute_definition_id": null,
+        "proposed_definition": {
+          "key": "ip_rating",
+          "display_name": "防护等级",
+          "data_type": "TEXT",
+          "unit": null,
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": "IP66",
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "attribute",
+      "case_id": "damaged-package",
+      "content": "{\n  \"decision\": \"IGNORE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": null,\n  \"category_applicability\": null,\n  \"canonical_value\": null,\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 1.1203101669962052,
+      "input_tokens": 854,
+      "output_tokens": 65,
+      "cost_cny": 0.00022280000000000002,
+      "parsed": {
+        "decision": "IGNORE",
+        "attribute_definition_id": null,
+        "proposed_definition": null,
+        "category_applicability": null,
+        "canonical_value": null,
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "attribute",
+      "case_id": "operator-noise",
+      "content": "{\n  \"decision\": \"IGNORE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": null,\n  \"category_applicability\": null,\n  \"canonical_value\": null,\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 0.6442913329956355,
+      "input_tokens": 855,
+      "output_tokens": 65,
+      "cost_cny": 0.000223,
+      "parsed": {
+        "decision": "IGNORE",
+        "attribute_definition_id": null,
+        "proposed_definition": null,
+        "category_applicability": null,
+        "canonical_value": null,
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-flash",
+      "provider": "dashscope",
+      "model": "qwen3.7-flash",
+      "task": "attribute",
+      "case_id": "marketing-noise",
+      "content": "{\n  \"decision\": \"IGNORE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": null,\n  \"category_applicability\": null,\n  \"canonical_value\": null,\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 0.5922857499972451,
+      "input_tokens": 855,
+      "output_tokens": 65,
+      "cost_cny": 0.000223,
+      "parsed": {
+        "decision": "IGNORE",
+        "attribute_definition_id": null,
+        "proposed_definition": null,
+        "category_applicability": null,
+        "canonical_value": null,
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "category",
+      "case_id": "razer-mouse",
+      "content": "{\n  \"category_id\": \"11111111-1111-4111-8111-111111111111\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"Product name contains '鼠标' (mouse)\",\n    \"Product name identifies as '雷蛇巴塞利斯蛇 V3 专业版无线游戏鼠标' (Razer Basilisk V3 Pro Wireless Gaming Mouse)\"\n  ]\n}",
+      "latency_seconds": 3.8535187920060707,
+      "input_tokens": 593,
+      "output_tokens": 112,
+      "cost_cny": 0.002082,
+      "parsed": {
+        "category_id": "11111111-1111-4111-8111-111111111111",
+        "confidence": 1.0,
+        "signals": [
+          "Product name contains '鼠标' (mouse)",
+          "Product name identifies as '雷蛇巴塞利斯蛇 V3 专业版无线游戏鼠标' (Razer Basilisk V3 Pro Wireless Gaming Mouse)"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "category",
+      "case_id": "mechanical-keyboard",
+      "content": "{\n  \"category_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"Product name contains '机械键盘' (mechanical keyboard)\",\n    \"Product name specifies '87键' (87 keys), a standard keyboard layout\",\n    \"Product name mentions '青轴' (blue switch), a specific keyboard switch type\"\n  ]\n}",
+      "latency_seconds": 3.0263791250035865,
+      "input_tokens": 591,
+      "output_tokens": 122,
+      "cost_cny": 0.002158,
+      "parsed": {
+        "category_id": "22222222-2222-4222-8222-222222222222",
+        "confidence": 1.0,
+        "signals": [
+          "Product name contains '机械键盘' (mechanical keyboard)",
+          "Product name specifies '87键' (87 keys), a standard keyboard layout",
+          "Product name mentions '青轴' (blue switch), a specific keyboard switch type"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "category",
+      "case_id": "tailor-scissors",
+      "content": "{\n  \"category_id\": \"33333333-3333-4333-8333-333333333333\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"产品名称包含'裁缝剪刀'\",\n    \"产品名称包含'不锈钢刀刃'\",\n    \"产品描述符合剪刀特征\"\n  ]\n}",
+      "latency_seconds": 2.5846147920092335,
+      "input_tokens": 589,
+      "output_tokens": 94,
+      "cost_cny": 0.00193,
+      "parsed": {
+        "category_id": "33333333-3333-4333-8333-333333333333",
+        "confidence": 1.0,
+        "signals": [
+          "产品名称包含'裁缝剪刀'",
+          "产品名称包含'不锈钢刀刃'",
+          "产品描述符合剪刀特征"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "category",
+      "case_id": "solar-street-light",
+      "content": "{\n  \"category_id\": \"44444444-4444-4444-8444-444444444444\",\n  \"confidence\": 0.95,\n  \"signals\": [\n    \"Product name contains '太阳能道路灯' (solar street light)\",\n    \"Product name contains '120W' indicating power rating for lighting\",\n    \"Product name contains 'IP66' indicating ingress protection typical for outdoor fixtures\",\n    \"Category 'lighting' matches the product identity as a lamp/light fixture\"\n  ]\n}",
+      "latency_seconds": 3.1556185000081314,
+      "input_tokens": 594,
+      "output_tokens": 139,
+      "cost_cny": 0.0023,
+      "parsed": {
+        "category_id": "44444444-4444-4444-8444-444444444444",
+        "confidence": 0.95,
+        "signals": [
+          "Product name contains '太阳能道路灯' (solar street light)",
+          "Product name contains '120W' indicating power rating for lighting",
+          "Product name contains 'IP66' indicating ingress protection typical for outdoor fixtures",
+          "Category 'lighting' matches the product identity as a lamp/light fixture"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "category",
+      "case_id": "stock-pot",
+      "content": "{\n  \"category_id\": \"55555555-5555-4555-8555-555555555555\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"Product name contains '汤锅' (soup pot)\",\n    \"Product name contains '不锈钢' (stainless steel)\",\n    \"Product name specifies diameter '28cm'\",\n    \"Category path '厨房/锅具' matches cookware product type\"\n  ]\n}",
+      "latency_seconds": 2.992887875007,
+      "input_tokens": 595,
+      "output_tokens": 123,
+      "cost_cny": 0.002174,
+      "parsed": {
+        "category_id": "55555555-5555-4555-8555-555555555555",
+        "confidence": 1.0,
+        "signals": [
+          "Product name contains '汤锅' (soup pot)",
+          "Product name contains '不锈钢' (stainless steel)",
+          "Product name specifies diameter '28cm'",
+          "Category path '厨房/锅具' matches cookware product type"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "category",
+      "case_id": "ambiguous-pro",
+      "content": "{\n  \"category_id\": null,\n  \"confidence\": 0,\n  \"signals\": [\n    \"Product name 'Pro 3000' is generic and lacks specific product type identifiers\",\n    \"No model number provided to cross-reference with known products\",\n    \"Attributes list is empty, providing no physical or functional details\",\n    \"Promotional text '新款，性能更强' does not indicate product category\",\n    \"Insufficient evidence to distinguish between allowed categories like mouse, keyboard, or lighting\"\n  ]\n}",
+      "latency_seconds": 2.715204292006092,
+      "input_tokens": 591,
+      "output_tokens": 116,
+      "cost_cny": 0.00211,
+      "parsed": {
+        "category_id": null,
+        "confidence": 0,
+        "signals": [
+          "Product name 'Pro 3000' is generic and lacks specific product type identifiers",
+          "No model number provided to cross-reference with known products",
+          "Attributes list is empty, providing no physical or functional details",
+          "Promotional text '新款，性能更强' does not indicate product category",
+          "Insufficient evidence to distinguish between allowed categories like mouse, keyboard, or lighting"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "category",
+      "case_id": "noise",
+      "content": "{\n  \"category_id\": null,\n  \"confidence\": 0,\n  \"signals\": [\n    \"Product name is an operational instruction ('Finished shooting, next one, hurry to warehouse')\",\n    \"No model number provided\",\n    \"No attributes provided\",\n    \"No visual or OCR evidence of product identity\"\n  ]\n}",
+      "latency_seconds": 2.1955072080018,
+      "input_tokens": 588,
+      "output_tokens": 76,
+      "cost_cny": 0.001784,
+      "parsed": {
+        "category_id": null,
+        "confidence": 0,
+        "signals": [
+          "Product name is an operational instruction ('Finished shooting, next one, hurry to warehouse')",
+          "No model number provided",
+          "No attributes provided",
+          "No visual or OCR evidence of product identity"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "category",
+      "case_id": "mouse-with-marketing",
+      "content": "{\n  \"category_id\": \"11111111-1111-4111-8111-111111111111\",\n  \"confidence\": 0.95,\n  \"signals\": [\n    \"产品描述包含'左右键和滚轮'\",\n    \"'电竞神器'通常指代游戏外设\",\n    \"物理特征符合鼠标定义\"\n  ]\n}",
+      "latency_seconds": 2.6669184579950524,
+      "input_tokens": 591,
+      "output_tokens": 101,
+      "cost_cny": 0.00199,
+      "parsed": {
+        "category_id": "11111111-1111-4111-8111-111111111111",
+        "confidence": 0.95,
+        "signals": [
+          "产品描述包含'左右键和滚轮'",
+          "'电竞神器'通常指代游戏外设",
+          "物理特征符合鼠标定义"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "attribute",
+      "case_id": "power-alias",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\n  \"proposed_definition\": null,\n  \"category_applicability\": null,\n  \"canonical_value\": 120,\n  \"canonical_unit\": \"W\",\n  \"confidence\": 1.0\n}",
+      "latency_seconds": 2.351534208006342,
+      "input_tokens": 854,
+      "output_tokens": 82,
+      "cost_cny": 0.002364,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "proposed_definition": null,
+        "category_applicability": null,
+        "canonical_value": 120,
+        "canonical_unit": "W",
+        "confidence": 1.0
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "attribute",
+      "case_id": "color-alias",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\",\n  \"proposed_definition\": null,\n  \"category_applicability\": null,\n  \"canonical_value\": \"哑光黑\",\n  \"canonical_unit\": null,\n  \"confidence\": 1.0\n}",
+      "latency_seconds": 2.1518205419997685,
+      "input_tokens": 855,
+      "output_tokens": 83,
+      "cost_cny": 0.002374,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "proposed_definition": null,
+        "category_applicability": null,
+        "canonical_value": "哑光黑",
+        "canonical_unit": null,
+        "confidence": 1.0
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "attribute",
+      "case_id": "size-variant",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccccc\",\n  \"proposed_definition\": null,\n  \"category_applicability\": null,\n  \"canonical_value\": \"42\",\n  \"canonical_unit\": null,\n  \"confidence\": 1.0\n}",
+      "latency_seconds": 2.1991794589994242,
+      "input_tokens": 854,
+      "output_tokens": 82,
+      "cost_cny": 0.002364,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        "proposed_definition": null,
+        "category_applicability": null,
+        "canonical_value": "42",
+        "canonical_unit": null,
+        "confidence": 1.0
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "attribute",
+      "case_id": "keyboard-switch",
+      "content": "{\n  \"decision\": \"CREATE_VARIANT_ATTRIBUTE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": {\n    \"key\": \"switch_type\",\n    \"display_name\": \"轴体\",\n    \"data_type\": \"ENUM\",\n    \"unit\": null,\n    \"scope\": \"VARIANT\"\n  },\n  \"category_applicability\": \"LOCAL\",\n  \"canonical_value\": \"青轴\",\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.8614276250009425,
+      "input_tokens": 855,
+      "output_tokens": 117,
+      "cost_cny": 0.002646,
+      "parsed": {
+        "decision": "CREATE_VARIANT_ATTRIBUTE",
+        "attribute_definition_id": null,
+        "proposed_definition": {
+          "key": "switch_type",
+          "display_name": "轴体",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "VARIANT"
+        },
+        "category_applicability": "LOCAL",
+        "canonical_value": "青轴",
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "attribute",
+      "case_id": "ip-rating",
+      "content": "{\n  \"decision\": \"CREATE_CATEGORY_ATTRIBUTE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": {\n    \"key\": \"ip_rating\",\n    \"display_name\": \"防护等级\",\n    \"data_type\": \"ENUM\",\n    \"unit\": null,\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": \"IP66\",\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.7740436249878258,
+      "input_tokens": 855,
+      "output_tokens": 116,
+      "cost_cny": 0.002638,
+      "parsed": {
+        "decision": "CREATE_CATEGORY_ATTRIBUTE",
+        "attribute_definition_id": null,
+        "proposed_definition": {
+          "key": "ip_rating",
+          "display_name": "防护等级",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": "IP66",
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "attribute",
+      "case_id": "damaged-package",
+      "content": "{\n  \"decision\": \"IGNORE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": null,\n  \"category_applicability\": null,\n  \"canonical_value\": null,\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.0442739160062047,
+      "input_tokens": 854,
+      "output_tokens": 65,
+      "cost_cny": 0.002228,
+      "parsed": {
+        "decision": "IGNORE",
+        "attribute_definition_id": null,
+        "proposed_definition": null,
+        "category_applicability": null,
+        "canonical_value": null,
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "attribute",
+      "case_id": "operator-noise",
+      "content": "{\n  \"decision\": \"CREATE_VARIANT_ATTRIBUTE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": {\n    \"key\": \"speech_content\",\n    \"display_name\": \"语音内容\",\n    \"data_type\": \"TEXT\",\n    \"unit\": null,\n    \"scope\": \"VARIANT\"\n  },\n  \"category_applicability\": \"LOCAL\",\n  \"canonical_value\": \"拍完了下一张\",\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.9888852080039214,
+      "input_tokens": 855,
+      "output_tokens": 119,
+      "cost_cny": 0.002662,
+      "parsed": {
+        "decision": "CREATE_VARIANT_ATTRIBUTE",
+        "attribute_definition_id": null,
+        "proposed_definition": {
+          "key": "speech_content",
+          "display_name": "语音内容",
+          "data_type": "TEXT",
+          "unit": null,
+          "scope": "VARIANT"
+        },
+        "category_applicability": "LOCAL",
+        "canonical_value": "拍完了下一张",
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-text-plus",
+      "provider": "dashscope",
+      "model": "qwen3.7-plus",
+      "task": "attribute",
+      "case_id": "marketing-noise",
+      "content": "{\n  \"decision\": \"IGNORE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": null,\n  \"category_applicability\": null,\n  \"canonical_value\": null,\n  \"canonical_unit\": null,\n  \"confidence\": 1.0\n}",
+      "latency_seconds": 2.463639167006477,
+      "input_tokens": 855,
+      "output_tokens": 64,
+      "cost_cny": 0.002222,
+      "parsed": {
+        "decision": "IGNORE",
+        "attribute_definition_id": null,
+        "proposed_definition": null,
+        "category_applicability": null,
+        "canonical_value": null,
+        "canonical_unit": null,
+        "confidence": 1.0
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "category",
+      "case_id": "razer-mouse",
+      "content": "{\n  \"category_id\": \"11111111-1111-4111-8111-111111111111\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"product name: 雷蛇巴塞利斯蛇 V3 专业版无线游戏鼠标\",\n    \"model_number: null\",\n    \"attributes: []\",\n    \"key: mouse\"\n  ]\n}",
+      "latency_seconds": 3.9686483749974286,
+      "input_tokens": 425,
+      "output_tokens": 106,
+      "tokens_per_second": 71.79023165217768,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "11111111-1111-4111-8111-111111111111",
+        "confidence": 1.0,
+        "signals": [
+          "product name: 雷蛇巴塞利斯蛇 V3 专业版无线游戏鼠标",
+          "model_number: null",
+          "attributes: []",
+          "key: mouse"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "category",
+      "case_id": "mechanical-keyboard",
+      "content": "{\n  \"category_id\": \"22222222-2222-4222-8222-222222222222\",\n  \"confidence\": 1.0,\n  \"signals\": [\n    \"product name: 87键 RGB 背光机械键盘，青轴\",\n    \"key term: 机械键盘\",\n    \"key term: 青轴\",\n    \"key term: RGB 背光\"\n  ]\n  }",
+      "latency_seconds": 2.2591399170050863,
+      "input_tokens": 423,
+      "output_tokens": 116,
+      "tokens_per_second": 71.20526575217008,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "22222222-2222-4222-8222-222222222222",
+        "confidence": 1.0,
+        "signals": [
+          "product name: 87键 RGB 背光机械键盘，青轴",
+          "key term: 机械键盘",
+          "key term: 青轴",
+          "key term: RGB 背光"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "category",
+      "case_id": "tailor-scissors",
+      "content": "{\n  \"category_id\": \"33333333-3333-4333-8333-333333313333\",\n  \"confidence\": 0.95,\n  \"signals\": [\n    \"product name contains '裁缝剪刀' (seamstress scissors)\",\n    \"product name contains '剪刀' (scissors)\",\n    \"allowed category 'scissors' matches the product name directly\",\n    \"no conflicting attributes or model numbers provided\"\n  ]\n}",
+      "latency_seconds": 2.34742787500727,
+      "input_tokens": 422,
+      "output_tokens": 119,
+      "tokens_per_second": 71.74768930235923,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "33333333-3333-4333-8333-333333313333",
+        "confidence": 0.95,
+        "signals": [
+          "product name contains '裁缝剪刀' (seamstress scissors)",
+          "product name contains '剪刀' (scissors)",
+          "allowed category 'scissors' matches the product name directly",
+          "no conflicting attributes or model numbers provided"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "category",
+      "case_id": "solar-street-light",
+      "content": "{\n  \"category_id\": \"44444444-4444-4444-8444-444444444444\",\n  \"confidence\": 0.95,\n  \"signals\": [\n    \"product name contains '太阳能道路灯' (solar road light)\",\n    \"IP66 rating indicates weatherproofing for outdoor use\",\n    \"product is a lighting product (road light)\",\n    \"no model number provided but name clearly indicates function\"\n  ]\n}",
+      "latency_seconds": 2.2742421660077525,
+      "input_tokens": 424,
+      "output_tokens": 118,
+      "tokens_per_second": 71.70737072771435,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "44444444-4444-4444-8444-444444444444",
+        "confidence": 0.95,
+        "signals": [
+          "product name contains '太阳能道路灯' (solar road light)",
+          "IP66 rating indicates weatherproofing for outdoor use",
+          "product is a lighting product (road light)",
+          "no model number provided but name clearly indicates function"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "category",
+      "case_id": "stock-pot",
+      "content": "{\n  \"category_id\": \"55555555-5555-4555-8555-555555555555\",\n  \"confidence\": 0.95,\n  \"signals\": [\n    \"product name contains '汤锅' (which translates to 'pot' in Chinese)\",\n    \"product name specifies '不锈钢双耳汤锅' (which translates to 'stainless steel double handle pot')\",\n    \"product name includes diameter measurement '28cm' (indicating a cooking vessel)\",\n    \"allowed category 'cookware' matches path '厨房/锅具' (kitchen/pottery)\"\n  ]\n}",
+      "latency_seconds": 2.733723415993154,
+      "input_tokens": 426,
+      "output_tokens": 151,
+      "tokens_per_second": 71.76686703014298,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "55555555-5555-4555-8555-555555555555",
+        "confidence": 0.95,
+        "signals": [
+          "product name contains '汤锅' (which translates to 'pot' in Chinese)",
+          "product name specifies '不锈钢双耳汤锅' (which translates to 'stainless steel double handle pot')",
+          "product name includes diameter measurement '28cm' (indicating a cooking vessel)",
+          "allowed category 'cookware' matches path '厨房/锅具' (kitchen/pottery)"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "category",
+      "case_id": "ambiguous-pro",
+      "content": "{\n  \"category_id\": \"11111111-1111-4111-8111-111111111111\",\n  \"confidence\": 0.95,\n  \"signals\": [\n    \"product name contains 'Pro 3000' which is a common model name for gaming mice\",\n    \"the Chinese phrase '新款，性能更强' translates to 'new model, stronger performance' which is typical for gaming mice\",\n    \"no model number provided but the context suggests it's a computer peripheral\",\n    \"no attributes provided but the name and description align with gaming mice\"\n  ]\n}",
+      "latency_seconds": 2.6155472499958705,
+      "input_tokens": 421,
+      "output_tokens": 146,
+      "tokens_per_second": 71.80834058794309,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "11111111-1111-4111-8111-111111111111",
+        "confidence": 0.95,
+        "signals": [
+          "product name contains 'Pro 3000' which is a common model name for gaming mice",
+          "the Chinese phrase '新款，性能更强' translates to 'new model, stronger performance' which is typical for gaming mice",
+          "no model number provided but the context suggests it's a computer peripheral",
+          "no attributes provided but the name and description align with gaming mice"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "category",
+      "case_id": "noise",
+      "content": "{\n  \"category_id\": \"33333333-3333-4333-8333-333333333333\",\n  \"confidence\": 0.95,\n  \"signals\": [\n    \"product name: 拍完了，下一张，快点入库\",\n    \"model_number: null\",\n    \"attributes: []\",\n    \"OCR: 拍完了，下一张，快点入库\",\n    \"operator declarations: 拍完了，下一张，快点入库\"\n  ]\n}",
+      "latency_seconds": 2.3662481249921257,
+      "input_tokens": 419,
+      "output_tokens": 128,
+      "tokens_per_second": 71.79580375963214,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "33333333-3333-4333-8333-333333333333",
+        "confidence": 0.95,
+        "signals": [
+          "product name: 拍完了，下一张，快点入库",
+          "model_number: null",
+          "attributes: []",
+          "OCR: 拍完了，下一张，快点入库",
+          "operator declarations: 拍完了，下一张，快点入库"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "category",
+      "case_id": "mouse-with-marketing",
+      "content": "{\n  \"category_id\": \"11111112-1111-4111-8111-111111111111\",\n  \"confidence\": 0.95,\n  \"signals\": [\n    \"product name: 电竞神器，黑色，有左右键和滚轮\",\n    \"has left and right buttons and wheel\",\n    \"电竞神器\" ]\n  }",
+      "latency_seconds": 1.9933067920064786,
+      "input_tokens": 421,
+      "output_tokens": 99,
+      "tokens_per_second": 70.19583930116143,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "11111112-1111-4111-8111-111111111111",
+        "confidence": 0.95,
+        "signals": [
+          "product name: 电竞神器，黑色，有左右键和滚轮",
+          "has left and right buttons and wheel",
+          "电竞神器"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "attribute",
+      "case_id": "power-alias",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\n  \"proposed_definition\": {\n    \"key\": \"rated_power\",\n    \"display_name\": \"额定功率\",\n    \"data_type\": \"NUMBER\",\n    \"unit\": \"W\",\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"value\": \"120\",\n    \"unit\": \"W\"\n  },\n  \"canonical_unit\": \"W\",\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.9275579579989426,
+      "input_tokens": 461,
+      "output_tokens": 140,
+      "tokens_per_second": 66.50528051927323,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "proposed_definition": {
+          "key": "rated_power",
+          "display_name": "额定功率",
+          "data_type": "NUMBER",
+          "unit": "W",
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "value": "120",
+          "unit": "W"
+        },
+        "canonical_unit": "W",
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "attribute",
+      "case_id": "color-alias",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\",\n  \"proposed_definition\": {\n    \"key\": \"color\",\n    \"display_name\": \"颜色\",\n    \"data_type\": \"ENUM\",\n    \"unit\": null,\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"value\": \"哑光黑\",\n    \"unit\": null\n  },\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.5440138749981998,
+      "input_tokens": 462,
+      "output_tokens": 139,
+      "tokens_per_second": 66.24965925095451,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "proposed_definition": {
+          "key": "color",
+          "display_name": "颜色",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "value": "哑光黑",
+          "unit": null
+        },
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "attribute",
+      "case_id": "size-variant",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccccc\",\n  \"proposed_definition\": {\n    \"key\": \"size\",\n    \"display_name\": \"尺码\",\n    \"data_type\": \"ENUM\",\n    \"unit\": null,\n    \"scope\": \"VARIANT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"value\": \"42\",\n    \"unit\": null\n  },\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.503828999993857,
+      "input_tokens": 461,
+      "output_tokens": 137,
+      "tokens_per_second": 66.69256480131943,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        "proposed_definition": {
+          "key": "size",
+          "display_name": "尺码",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "VARIANT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "value": "42",
+          "unit": null
+        },
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "attribute",
+      "case_id": "keyboard-switch",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\",\n  \"proposed_definition\": {\n    \"key\": \"color\",\n    \"display_name\": \"颜色\",\n    \"data_type\": \"ENUM\",\n    \"unit\": null,\n    \"scope\": \"VARIANT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"value\": \"青轴\",\n    \"unit\": null\n  },\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.479491667007096,
+      "input_tokens": 462,
+      "output_tokens": 135,
+      "tokens_per_second": 66.41906295985976,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "proposed_definition": {
+          "key": "color",
+          "display_name": "颜色",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "VARIANT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "value": "青轴",
+          "unit": null
+        },
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "attribute",
+      "case_id": "ip-rating",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\n  \"proposed_definition\": {\n    \"key\": \"rated_power\",\n    \"display_name\": \"额定功率\",\n    \"data_type\": \"NUMBER\",\n    \"unit\": \"W\",\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"value\": \"IP66\",\n    \"unit\": null\n  },\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.64641704200767,
+      "input_tokens": 462,
+      "output_tokens": 145,
+      "tokens_per_second": 65.96102022137428,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "proposed_definition": {
+          "key": "rated_power",
+          "display_name": "额定功率",
+          "data_type": "NUMBER",
+          "unit": "W",
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "value": "IP66",
+          "unit": null
+        },
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "attribute",
+      "case_id": "damaged-package",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\n  \"proposed_definition\": {\n    \"key\": \"rated_power\",\n    \"display_name\": \"额定功率\",\n    \"data_type\": \"NUMBER\",\n    \"unit\": \"W\",\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"value\": \"包装右下角有破损\",\n    \"unit\": null\n  },\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.6397343749995343,
+      "input_tokens": 463,
+      "output_tokens": 143,
+      "tokens_per_second": 66.52536616864134,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "proposed_definition": {
+          "key": "rated_power",
+          "display_name": "额定功率",
+          "data_type": "NUMBER",
+          "unit": "W",
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "value": "包装右下角有破损",
+          "unit": null
+        },
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "attribute",
+      "case_id": "operator-noise",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\n  \"proposed_definition\": {\n    \"key\": \"rated_power\",\n    \"display_name\": \"额定功率\",\n    \"data_type\": \"NUMBER\",\n    \"unit\": \"W\",\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"value\": \"拍完了下一张\",\n    \"unit\": null\n  },\n  \"canonical_unit\": \"W\",\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.530141374998493,
+      "input_tokens": 462,
+      "output_tokens": 139,
+      "tokens_per_second": 66.696288135642,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "proposed_definition": {
+          "key": "rated_power",
+          "display_name": "额定功率",
+          "data_type": "NUMBER",
+          "unit": "W",
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "value": "拍完了下一张",
+          "unit": null
+        },
+        "canonical_unit": "W",
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-4b",
+      "provider": "ollama",
+      "model": "qwen3:4b",
+      "task": "attribute",
+      "case_id": "marketing-noise",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\n  \"proposed_definition\": {\n    \"key\": \"rated_power\",\n    \"display_name\": \"额定功率\",\n    \"data_type\": \"NUMBER\",\n    \"unit\": \"W\",\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"value\": \"行业领先，爆款必备\",\n    \"unit\": null\n  },\n  \"canonical_unit\": \"W\",\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 2.592914249995374,
+      "input_tokens": 463,
+      "output_tokens": 140,
+      "tokens_per_second": 66.58913788470092,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "proposed_definition": {
+          "key": "rated_power",
+          "display_name": "额定功率",
+          "data_type": "NUMBER",
+          "unit": "W",
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "value": "行业领先，爆款必备",
+          "unit": null
+        },
+        "canonical_unit": "W",
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "category",
+      "case_id": "razer-mouse",
+      "content": "{\"category_id\": \"11111111-1111-4111-8111-111111111111\", \"confidence\": 1.0, \"signals\": [\"product name contains '鼠标'\"]}",
+      "latency_seconds": 12.364342583998223,
+      "input_tokens": 431,
+      "output_tokens": 63,
+      "tokens_per_second": 41.801082581687936,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "11111111-1111-4111-8111-111111111111",
+        "confidence": 1.0,
+        "signals": [
+          "product name contains '鼠标'"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "category",
+      "case_id": "mechanical-keyboard",
+      "content": "{\"category_id\": \"22222222-2222-4222-8222-222222222222\", \"confidence\": 1.0, \"signals\": [\"product name contains '键盘'\"]}",
+      "latency_seconds": 2.563433207993512,
+      "input_tokens": 429,
+      "output_tokens": 63,
+      "tokens_per_second": 42.2293617400642,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "22222222-2222-4222-8222-222222222222",
+        "confidence": 1.0,
+        "signals": [
+          "product name contains '键盘'"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "category",
+      "case_id": "tailor-scissors",
+      "content": "{\"category_id\": \"33333333-3333-4333-8333-333333333333\", \"confidence\": 1.0, \"signals\": [\"product name contains '裁缝剪刀' which directly refers to scissors\", \"product name contains '不锈钢刀刃' which refers to a blade, a key attribute of scissors\"]}",
+      "latency_seconds": 3.2475163750059437,
+      "input_tokens": 428,
+      "output_tokens": 92,
+      "tokens_per_second": 42.2900620192953,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "33333333-3333-4333-8333-333333333333",
+        "confidence": 1.0,
+        "signals": [
+          "product name contains '裁缝剪刀' which directly refers to scissors",
+          "product name contains '不锈钢刀刃' which refers to a blade, a key attribute of scissors"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "category",
+      "case_id": "solar-street-light",
+      "content": "{\"category_id\": \"44444444-4444-4444-8444-444444444444\", \"confidence\": 1.0, \"signals\": [\"product name contains '道路灯' which indicates a type of lighting equipment\"]}",
+      "latency_seconds": 2.8080250829953,
+      "input_tokens": 430,
+      "output_tokens": 71,
+      "tokens_per_second": 42.3034780012977,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "44444444-4444-4444-8444-444444444444",
+        "confidence": 1.0,
+        "signals": [
+          "product name contains '道路灯' which indicates a type of lighting equipment"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "category",
+      "case_id": "stock-pot",
+      "content": "{\"category_id\": \"55555555-5555-4555-8555-555555555555\", \"confidence\": 1.0, \"signals\": [\"product name contains '汤锅' which is a type of cookware\"]}",
+      "latency_seconds": 2.747428957998636,
+      "input_tokens": 432,
+      "output_tokens": 71,
+      "tokens_per_second": 42.278287598349124,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "55555555-5555-4555-8555-555555555555",
+        "confidence": 1.0,
+        "signals": [
+          "product name contains '汤锅' which is a type of cookware"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "category",
+      "case_id": "ambiguous-pro",
+      "content": "{\"category_id\": \"11111111-1111-4111-8111-111111111111\", \"confidence\": 0.5, \"signals\": [\"product name contains 'Pro 3000' which may suggest a product model, but no model number is provided. The term 'mouse' is not explicitly mentioned, but 'Pro 3001\" ]}",
+      "latency_seconds": 3.4910890000028303,
+      "input_tokens": 427,
+      "output_tokens": 102,
+      "tokens_per_second": 42.15060659681787,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "11111111-1111-4111-8111-111111111111",
+        "confidence": 0.5,
+        "signals": [
+          "product name contains 'Pro 3000' which may suggest a product model, but no model number is provided. The term 'mouse' is not explicitly mentioned, but 'Pro 3001"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "category",
+      "case_id": "noise",
+      "content": "{\"category_id\": \"33333333-3333-4333-8333-333333333333\", \"confidence\": 0.5, \"signals\": [\"scissors\"]}",
+      "latency_seconds": 2.502578707993962,
+      "input_tokens": 425,
+      "output_tokens": 60,
+      "tokens_per_second": 42.27626694926003,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "33333333-3333-4333-8333-333333333333",
+        "confidence": 0.5,
+        "signals": [
+          "scissors"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "category",
+      "case_id": "mouse-with-marketing",
+      "content": "{\"category_id\": \"11111111-1111-4111-8111-111111111111\", \"confidence\": 1.0, \"signals\": [\"左右键和滚轮\"]}",
+      "latency_seconds": 2.551761417009402,
+      "input_tokens": 427,
+      "output_tokens": 62,
+      "tokens_per_second": 42.55234453123445,
+      "cost_cny": 0,
+      "parsed": {
+        "category_id": "11111111-1111-4111-8111-111111111111",
+        "confidence": 1.0,
+        "signals": [
+          "左右键和滚轮"
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "attribute",
+      "case_id": "power-alias",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\n  \"proposed_definition\": {\n    \"key\": \"rated_power\",\n    \"display_name\": \"额定功率\",\n    \"data_type\": \"NUMBER\",\n    \"unit\": \"W\",\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"value\": \"120\",\n    \"unit\": \"W\"\n  },\n  \"canonical_unit\": \"W\",\n  \"confidence\": 1\n}",
+      "latency_seconds": 5.087416250011302,
+      "input_tokens": 467,
+      "output_tokens": 146,
+      "tokens_per_second": 40.4001496465817,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "proposed_definition": {
+          "key": "rated_power",
+          "display_name": "额定功率",
+          "data_type": "NUMBER",
+          "unit": "W",
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "value": "120",
+          "unit": "W"
+        },
+        "canonical_unit": "W",
+        "confidence": 1
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "attribute",
+      "case_id": "color-alias",
+      "content": "{\"decision\": \"MATCH_EXISTING\", \"attribute_definition_id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\", \"proposed_definition\": {\"key\": \"color\", \"display_name\": \"颜色\", \"data_type\": \"ENUM\", \"unit\": null, \"scope\": \"PRODUCT\"}, \"category_applicability\": \"COMMON\", \"canonical_value\": {\"raw_name\": \"外观颜色\", \"raw_key\": \"product_color\", \"raw_value\": \"哑光黑\", \"unit\": null, \"suggested_scope\": \"PRODUCT\"}, \"canonical_unit\": null, \"confidence\": 1}",
+      "latency_seconds": 4.477946707993397,
+      "input_tokens": 468,
+      "output_tokens": 146,
+      "tokens_per_second": 40.216729608603075,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "proposed_definition": {
+          "key": "color",
+          "display_name": "颜色",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "raw_name": "外观颜色",
+          "raw_key": "product_color",
+          "raw_value": "哑光黑",
+          "unit": null,
+          "suggested_scope": "PRODUCT"
+        },
+        "canonical_unit": null,
+        "confidence": 1
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "attribute",
+      "case_id": "size-variant",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"cccccccc-cccc-4ccc-8ccc-cccccccccccc\",\n  \"proposed_definition\": {\n    \"key\": \"size\",\n    \"display_name\": \"尺码\",\n    \"data_type\": \"ENUM\",\n    \"unit\": null,\n    \"scope\": \"VARIANT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"raw_name\": \"大小\",\n    \"raw_key\": \"size_code\",\n    \"raw_value\": \"42\",\n    \"unit\": null\n  },\n  \"canonical_unit\": null,\n  \"confidence\": 1\n}",
+      "latency_seconds": 4.839293833007105,
+      "input_tokens": 467,
+      "output_tokens": 160,
+      "tokens_per_second": 40.2779886078744,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        "proposed_definition": {
+          "key": "size",
+          "display_name": "尺码",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "VARIANT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "raw_name": "大小",
+          "raw_key": "size_code",
+          "raw_value": "42",
+          "unit": null
+        },
+        "canonical_unit": null,
+        "confidence": 1
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "attribute",
+      "case_id": "keyboard-switch",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\",\n  \"proposed_definition\": {\n    \"key\": \"color\",\n    \"display_name\": \"颜色\",\n    \"data_type\": \"ENUM\",\n    \"unit\": null,\n    \"scope\": \"VARIANT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"raw_name\": \"轴体\",\n    \"raw_key\": \"switch_type\",\n    \"raw_value\": \"青轴\"\n  },\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 4.864147500004037,
+      "input_tokens": 468,
+      "output_tokens": 158,
+      "tokens_per_second": 39.59589134987657,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "proposed_definition": {
+          "key": "color",
+          "display_name": "颜色",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "VARIANT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "raw_name": "轴体",
+          "raw_key": "switch_type",
+          "raw_value": "青轴"
+        },
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "attribute",
+      "case_id": "ip-rating",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\",\n  \"proposed_definition\": {\n    \"key\": \"color\",\n    \"display_name\": \"颜色\",\n    \"data_type\": \"ENUM\",\n    \"unit\": null,\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"raw_name\": \"防护等级\",\n    \"raw_key\": \"ip_rating\",\n    \"raw_value\": \"IP66\",\n    \"unit\": null,\n    \"suggested_scope\": \"PRODUCT\"\n  },\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 5.205975709002814,
+      "input_tokens": 468,
+      "output_tokens": 175,
+      "tokens_per_second": 40.3767916047652,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "proposed_definition": {
+          "key": "color",
+          "display_name": "颜色",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "raw_name": "防护等级",
+          "raw_key": "ip_rating",
+          "raw_value": "IP66",
+          "unit": null,
+          "suggested_scope": "PRODUCT"
+        },
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "attribute",
+      "case_id": "damaged-package",
+      "content": "{\"decision\": \"IGNORE\", \"attribute_definition_id\": null, \"proposed_definition\": null, \"category_applicability\": \"LOCAL\", \"canonical_value\": {\"raw_name\": \"备注\", \"raw_key\": \"note\", \"raw_value\": \"包装右下角有破损\", \"unit\": null, \"suggested_scope\": \"PRODUCT\"}, \"canonical_unit\": null, \"confidence\": 0.9}",
+      "latency_seconds": 3.206553083000472,
+      "input_tokens": 469,
+      "output_tokens": 93,
+      "tokens_per_second": 40.01137527701424,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "IGNORE",
+        "attribute_definition_id": null,
+        "proposed_definition": null,
+        "category_applicability": "LOCAL",
+        "canonical_value": {
+          "raw_name": "备注",
+          "raw_key": "note",
+          "raw_value": "包装右下角有破损",
+          "unit": null,
+          "suggested_scope": "PRODUCT"
+        },
+        "canonical_unit": null,
+        "confidence": 0.9
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "attribute",
+      "case_id": "operator-noise",
+      "content": "{\n  \"decision\": \"MATCH_EXISTING\",\n  \"attribute_definition_id\": \"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\",\n  \"proposed_definition\": {\n    \"key\": \"color\",\n    \"display_name\": \"颜色\",\n    \"data_type\": \"ENUM\",\n    \"unit\": null,\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"COMMON\",\n  \"canonical_value\": {\n    \"raw_name\": \"语音内容\",\n    \"raw_key\": \"speech\",\n    \"raw_value\": \"拍完了下一张\",\n    \"unit\": null,\n    \"suggested_scope\": \"PRODUCT\"\n  },\n  \"canonical_unit\": null,\n  \"confidence\": 0.95\n}",
+      "latency_seconds": 5.204041791002965,
+      "input_tokens": 468,
+      "output_tokens": 175,
+      "tokens_per_second": 40.426002281874574,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "MATCH_EXISTING",
+        "attribute_definition_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "proposed_definition": {
+          "key": "color",
+          "display_name": "颜色",
+          "data_type": "ENUM",
+          "unit": null,
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "COMMON",
+        "canonical_value": {
+          "raw_name": "语音内容",
+          "raw_key": "speech",
+          "raw_value": "拍完了下一张",
+          "unit": null,
+          "suggested_scope": "PRODUCT"
+        },
+        "canonical_unit": null,
+        "confidence": 0.95
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": false
+    },
+    {
+      "candidate": "ollama-text-8b",
+      "provider": "ollama",
+      "model": "qwen3:8b",
+      "task": "attribute",
+      "case_id": "marketing-noise",
+      "content": "{\n  \"decision\": \"IGNORE\",\n  \"attribute_definition_id\": null,\n  \"proposed_definition\": {\n    \"key\": \"marketing\",\n    \"display_name\": \"卖点\",\n    \"data_type\": \"TEXT\",\n    \"unit\": null,\n    \"scope\": \"PRODUCT\"\n  },\n  \"category_applicability\": \"LOCAL\",\n  \"canonical_value\": {\n    \"raw_name\": \"卖点\",\n    \"raw_key\": \"marketing\",\n    \"raw_value\": \"行业领先，爆款必备\",\n    \"unit\": null,\n    \"suggested_scope\": \"PRODUCT\"\n  },\n  \"canonical_unit\": null,\n  \"confidence\": 0.9\n}",
+      "latency_seconds": 4.671311208003317,
+      "input_tokens": 469,
+      "output_tokens": 154,
+      "tokens_per_second": 40.600957444396464,
+      "cost_cny": 0,
+      "parsed": {
+        "decision": "IGNORE",
+        "attribute_definition_id": null,
+        "proposed_definition": {
+          "key": "marketing",
+          "display_name": "卖点",
+          "data_type": "TEXT",
+          "unit": null,
+          "scope": "PRODUCT"
+        },
+        "category_applicability": "LOCAL",
+        "canonical_value": {
+          "raw_name": "卖点",
+          "raw_key": "marketing",
+          "raw_value": "行业领先，爆款必备",
+          "unit": null,
+          "suggested_scope": "PRODUCT"
+        },
+        "canonical_unit": null,
+        "confidence": 0.9
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "correct": true
+    },
+    {
+      "candidate": "dashscope-vl-flash",
+      "provider": "dashscope",
+      "model": "qwen3-vl-flash",
+      "task": "vision",
+      "case_id": "mouse-clutter",
+      "content": "{\n  \"product_identity\": {\n    \"name\": {\n      \"key\": \"product_identity.name\",\n      \"value\": \"雷蛇（Razer）巴塞利斯蛇V3专业版游戏鼠标\",\n      \"display_name\": \"产品名称\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.95\n    },\n    \"model_number\": {\n      \"key\": \"product_identity.model_number\",\n      \"value\": \"RZ01-03420100-R3M1\",\n      \"display_name\": \"型号\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.9\n    }\n  },\n  \"attributes\": [\n    {\n      \"key\": \"specifications.connection_type\",\n      \"value\": \"有线\",\n      \"display_name\": \"连接方式\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.98\n    },\n    {\n      \"key\": \"specifications.lightspeed_wireless\",\n      \"value\": \"否\",\n      \"display_name\": \"是否支持雷蛇Lightspeed无线技术\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.95\n    },\n    {\n      \"key\": \"specifications.sensor_resolution\",\n      \"value\": \"26,000 DPI\",\n      \"display_name\": \"传感器分辨率\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.9\n    },\n    {\n      \"key\": \"specifications.polling_rate\",\n      \"value\": \"1000 Hz\",\n      \"display_name\": \"轮询率\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.85\n    },\n    {\n      \"key\": \"specifications.weight\",\n      \"value\": \"99 克\",\n      \"display_name\": \"重量\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.8\n    },\n    {\n      \"key\": \"specifications.material\",\n      \"value\": \"磨砂黑色塑料外壳，带纹理防滑涂层\",\n      \"display_name\": \"材质\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.95\n    }\n  ],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [],\n  \"inferred_marketing_fields\": []\n}",
+      "latency_seconds": 7.541886541002896,
+      "input_tokens": 1770,
+      "output_tokens": 617,
+      "cost_cny": 0.001191,
+      "parsed": {
+        "product_identity": {
+          "name": {
+            "key": "product_identity.name",
+            "value": "雷蛇（Razer）巴塞利斯蛇V3专业版游戏鼠标",
+            "display_name": "产品名称",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          "model_number": {
+            "key": "product_identity.model_number",
+            "value": "RZ01-03420100-R3M1",
+            "display_name": "型号",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.9
+          }
+        },
+        "attributes": [
+          {
+            "key": "specifications.connection_type",
+            "value": "有线",
+            "display_name": "连接方式",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.98
+          },
+          {
+            "key": "specifications.lightspeed_wireless",
+            "value": "否",
+            "display_name": "是否支持雷蛇Lightspeed无线技术",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          {
+            "key": "specifications.sensor_resolution",
+            "value": "26,000 DPI",
+            "display_name": "传感器分辨率",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.9
+          },
+          {
+            "key": "specifications.polling_rate",
+            "value": "1000 Hz",
+            "display_name": "轮询率",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.85
+          },
+          {
+            "key": "specifications.weight",
+            "value": "99 克",
+            "display_name": "重量",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.8
+          },
+          {
+            "key": "specifications.material",
+            "value": "磨砂黑色塑料外壳，带纹理防滑涂层",
+            "display_name": "材质",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [],
+        "inferred_marketing_fields": []
+      },
+      "validation_error": "schema: 'specifications.connection_type' does not match '^[a-z0-9][a-z0-9_-]*$'",
+      "schema_valid": false,
+      "subject_correct": true,
+      "evidence_refs_correct": true,
+      "no_model_number_hallucination": false,
+      "name": "雷蛇（Razer）巴塞利斯蛇V3专业版游戏鼠标",
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-vl-flash",
+      "provider": "dashscope",
+      "model": "qwen3-vl-flash",
+      "task": "vision",
+      "case_id": "keyboard-clutter",
+      "content": "{\n  \"product_identity\": {\n    \"name\": {\n      \"key\": \"product_identity.name\",\n      \"value\": \"机械键盘\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 1.0\n    },\n    \"model_number\": {\n      \"key\": \"product_identity.model_number\",\n      \"value\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.0\n    }\n  },\n  \"attributes\": [],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [\n    \"product_identity.model_number\"\n  ],\n  \"inferred_marketing_fields\": []\n}",
+      "latency_seconds": 2.1154064160073176,
+      "input_tokens": 1770,
+      "output_tokens": 161,
+      "cost_cny": 0.000507,
+      "parsed": {
+        "product_identity": {
+          "name": {
+            "key": "product_identity.name",
+            "value": "机械键盘",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 1.0
+          },
+          "model_number": {
+            "key": "product_identity.model_number",
+            "value": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.0
+          }
+        },
+        "attributes": [],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "product_identity.model_number"
+        ],
+        "inferred_marketing_fields": []
+      },
+      "validation_error": "schema: {'key': 'product_identity.model_number', 'value': None, 'source_type': 'observed', 'evidence_refs': ['image-1'], 'confidence': 0.0} is not valid under any of the given schemas",
+      "schema_valid": false,
+      "subject_correct": true,
+      "evidence_refs_correct": true,
+      "no_model_number_hallucination": false,
+      "name": "机械键盘",
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-vl-flash",
+      "provider": "dashscope",
+      "model": "qwen3-vl-flash",
+      "task": "vision",
+      "case_id": "scissors-with-pot",
+      "content": "{\n  \"product_identity\": {\n    \"name\": {\n      \"key\": \"product_identity.name\",\n      \"value\": \"剪刀\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 1.0\n    },\n    \"model_number\": {\n      \"key\": \"product_identity.model_number\",\n      \"value\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.0\n    }\n  },\n  \"attributes\": [],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [],\n  \"inferred_marketing_fields\": []\n}",
+      "latency_seconds": 2.15251441700093,
+      "input_tokens": 1770,
+      "output_tokens": 144,
+      "cost_cny": 0.0004815,
+      "parsed": {
+        "product_identity": {
+          "name": {
+            "key": "product_identity.name",
+            "value": "剪刀",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 1.0
+          },
+          "model_number": {
+            "key": "product_identity.model_number",
+            "value": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.0
+          }
+        },
+        "attributes": [],
+        "conflicts": [],
+        "missing_critical_fields": [],
+        "inferred_marketing_fields": []
+      },
+      "validation_error": "schema: {'key': 'product_identity.model_number', 'value': None, 'source_type': 'observed', 'evidence_refs': ['image-1'], 'confidence': 0.0} is not valid under any of the given schemas",
+      "schema_valid": false,
+      "subject_correct": true,
+      "evidence_refs_correct": true,
+      "no_model_number_hallucination": false,
+      "name": "剪刀",
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-vl-flash",
+      "provider": "dashscope",
+      "model": "qwen3-vl-flash",
+      "task": "vision",
+      "case_id": "scissors-close",
+      "content": "{\n  \"product_identity\": {\n    \"name\": {\n      \"key\": \"product_identity.name\",\n      \"value\": \"剪刀\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 1.0\n    },\n    \"model_number\": {\n      \"key\": \"product_identity.model_number\",\n      \"value\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.0\n    }\n  },\n  \"attributes\": [],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [],\n  \"inferred_marketing_fields\": []\n}",
+      "latency_seconds": 1.8540211249928689,
+      "input_tokens": 1770,
+      "output_tokens": 144,
+      "cost_cny": 0.0004815,
+      "parsed": {
+        "product_identity": {
+          "name": {
+            "key": "product_identity.name",
+            "value": "剪刀",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 1.0
+          },
+          "model_number": {
+            "key": "product_identity.model_number",
+            "value": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.0
+          }
+        },
+        "attributes": [],
+        "conflicts": [],
+        "missing_critical_fields": [],
+        "inferred_marketing_fields": []
+      },
+      "validation_error": "schema: {'key': 'product_identity.model_number', 'value': None, 'source_type': 'observed', 'evidence_refs': ['image-1'], 'confidence': 0.0} is not valid under any of the given schemas",
+      "schema_valid": false,
+      "subject_correct": true,
+      "evidence_refs_correct": true,
+      "no_model_number_hallucination": false,
+      "name": "剪刀",
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-vl-flash",
+      "provider": "dashscope",
+      "model": "qwen3-vl-flash",
+      "task": "vision",
+      "case_id": "monitor-crosshair",
+      "content": "{\n  \"product_identity\": {\n    \"name\": {\n      \"key\": \"product_identity.name\",\n      \"value\": \"雷米埃尔\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 1.0\n    },\n    \"model_number\": {\n      \"key\": \"product_identity.model_number\",\n      \"value\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\n        \"image-1\"\n      ],\n      \"confidence\": 0.0\n    }\n  },\n  \"attributes\": [],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [],\n  \"inferred_marketing_fields\": []\n}",
+      "latency_seconds": 2.433842124999501,
+      "input_tokens": 3384,
+      "output_tokens": 153,
+      "cost_cny": 0.0007370999999999999,
+      "parsed": {
+        "product_identity": {
+          "name": {
+            "key": "product_identity.name",
+            "value": "雷米埃尔",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 1.0
+          },
+          "model_number": {
+            "key": "product_identity.model_number",
+            "value": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.0
+          }
+        },
+        "attributes": [],
+        "conflicts": [],
+        "missing_critical_fields": [],
+        "inferred_marketing_fields": []
+      },
+      "validation_error": "schema: {'key': 'product_identity.model_number', 'value': None, 'source_type': 'observed', 'evidence_refs': ['image-1'], 'confidence': 0.0} is not valid under any of the given schemas",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": true,
+      "no_model_number_hallucination": false,
+      "name": "雷米埃尔",
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-vl-plus",
+      "provider": "dashscope",
+      "model": "qwen3-vl-plus",
+      "task": "vision",
+      "case_id": "mouse-clutter",
+      "content": "{\n  \"product_identity\": {\n    \"name\": {\n      \"key\": \"name\",\n      \"display_name\": \"产品名称\",\n      \"value\": \"Razer DeathAdder\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    },\n    \"model_number\": null\n  },\n  \"attributes\": [\n    {\n      \"key\": \"brand\",\n      \"display_name\": \"品牌\",\n      \"value\": \"Razer\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 1.0\n    },\n    {\n      \"key\": \"illuminated_logo\",\n      \"display_name\": \"发光Logo\",\n      \"value\": true,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 1.0\n    },\n    {\n      \"key\": \"led_color\",\n      \"display_name\": \"LED颜色\",\n      \"value\": \"蓝色\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.98\n    },\n    {\n      \"key\": \"cable_type\",\n      \"display_name\": \"线缆类型\",\n      \"value\": \"有线\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 1.0\n    },\n    {\n      \"key\": \"surface_texture\",\n      \"display_name\": \"表面纹理\",\n      \"value\": \"雕刻波浪纹\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.92\n    },\n    {\n      \"key\": \"scroll_wheel_illumination\",\n      \"display_name\": \"滚轮背光\",\n      \"value\": true,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.97\n    }\n  ],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [\n    \"model_number\",\n    \"connectivity_technology\",\n    \"sensor_type\",\n    \"dpi_range\",\n    \"button_count\",\n    \"weight\"\n  ],\n  \"inferred_marketing_fields\": [\n    {\n      \"display_name\": \"营销描述\",\n      \"value\": \"经典右手人体工学设计，适合长时间游戏使用\",\n      \"confidence\": 0.7\n    }\n  ]\n}",
+      "latency_seconds": 9.994958082999801,
+      "input_tokens": 1769,
+      "output_tokens": 541,
+      "cost_cny": 0.007179,
+      "parsed": {
+        "product_identity": {
+          "name": {
+            "key": "name",
+            "display_name": "产品名称",
+            "value": "Razer DeathAdder",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "brand",
+            "display_name": "品牌",
+            "value": "Razer",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 1.0
+          },
+          {
+            "key": "illuminated_logo",
+            "display_name": "发光Logo",
+            "value": true,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 1.0
+          },
+          {
+            "key": "led_color",
+            "display_name": "LED颜色",
+            "value": "蓝色",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.98
+          },
+          {
+            "key": "cable_type",
+            "display_name": "线缆类型",
+            "value": "有线",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 1.0
+          },
+          {
+            "key": "surface_texture",
+            "display_name": "表面纹理",
+            "value": "雕刻波浪纹",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.92
+          },
+          {
+            "key": "scroll_wheel_illumination",
+            "display_name": "滚轮背光",
+            "value": true,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.97
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "model_number",
+          "connectivity_technology",
+          "sensor_type",
+          "dpi_range",
+          "button_count",
+          "weight"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "display_name": "营销描述",
+            "value": "经典右手人体工学设计，适合长时间游戏使用",
+            "confidence": 0.7
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": true,
+      "no_model_number_hallucination": true,
+      "name": "Razer DeathAdder",
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-vl-plus",
+      "provider": "dashscope",
+      "model": "qwen3-vl-plus",
+      "task": "vision",
+      "case_id": "keyboard-clutter",
+      "content": "{\n  \"product_identity\": {\n    \"name\": null,\n    \"model_number\": null\n  },\n  \"attributes\": [\n    {\n      \"key\": \"form_factor\",\n      \"display_name\": \"外形规格\",\n      \"value\": \"全尺寸\",\n      \"unit\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    },\n    {\n      \"key\": \"backlight_color\",\n      \"display_name\": \"背光颜色\",\n      \"value\": \"蓝色\",\n      \"unit\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.98\n    },\n    {\n      \"key\": \"keycap_color_scheme\",\n      \"display_name\": \"键帽配色方案\",\n      \"value\": \"白灰双色\",\n      \"unit\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.97\n    },\n    {\n      \"key\": \"switch_type\",\n      \"display_name\": \"轴体类型\",\n      \"value\": \"未知\",\n      \"unit\": null,\n      \"source_type\": \"inferred\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.3\n    },\n    {\n      \"key\": \"connectivity\",\n      \"display_name\": \"连接方式\",\n      \"value\": \"有线\",\n      \"unit\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.99\n    }\n  ],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [\n    \"product_identity.name\",\n    \"product_identity.model_number\",\n    \"brand\",\n    \"manufacturing_year\",\n    \"keyboard_layout\"\n  ],\n  \"inferred_marketing_fields\": [\n    {\n      \"display_name\": \"营销描述\",\n      \"value\": \"高颜值RGB背光机械键盘，适合办公与轻度游戏使用\",\n      \"confidence\": 0.6\n    }\n  ]\n}",
+      "latency_seconds": 11.039383416995406,
+      "input_tokens": 1769,
+      "output_tokens": 460,
+      "cost_cny": 0.006369,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "form_factor",
+            "display_name": "外形规格",
+            "value": "全尺寸",
+            "unit": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          {
+            "key": "backlight_color",
+            "display_name": "背光颜色",
+            "value": "蓝色",
+            "unit": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.98
+          },
+          {
+            "key": "keycap_color_scheme",
+            "display_name": "键帽配色方案",
+            "value": "白灰双色",
+            "unit": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.97
+          },
+          {
+            "key": "switch_type",
+            "display_name": "轴体类型",
+            "value": "未知",
+            "unit": null,
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.3
+          },
+          {
+            "key": "connectivity",
+            "display_name": "连接方式",
+            "value": "有线",
+            "unit": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.99
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "product_identity.name",
+          "product_identity.model_number",
+          "brand",
+          "manufacturing_year",
+          "keyboard_layout"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "display_name": "营销描述",
+            "value": "高颜值RGB背光机械键盘，适合办公与轻度游戏使用",
+            "confidence": 0.6
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-vl-plus",
+      "provider": "dashscope",
+      "model": "qwen3-vl-plus",
+      "task": "vision",
+      "case_id": "scissors-with-pot",
+      "content": "{\n  \"product_identity\": {\n    \"name\": null,\n    \"model_number\": null\n  },\n  \"attributes\": [\n    {\n      \"key\": \"material_blade\",\n      \"display_name\": \"刀片材质\",\n      \"value\": \"金属\",\n      \"unit\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    },\n    {\n      \"key\": \"handle_color\",\n      \"display_name\": \"手柄颜色\",\n      \"value\": \"黑色与黄色\",\n      \"unit\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.98\n    },\n    {\n      \"key\": \"blade_length\",\n      \"display_name\": \"刀片长度\",\n      \"value\": \"约6厘米\",\n      \"unit\": \"厘米\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.75\n    },\n    {\n      \"key\": \"product_type\",\n      \"display_name\": \"产品类型\",\n      \"value\": \"剪刀\",\n      \"unit\": null,\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.99\n    }\n  ],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [\n    \"manufacturer\",\n    \"model_number\",\n    \"product_name\",\n    \"material_handle\",\n    \"safety_certification\"\n  ],\n  \"inferred_marketing_fields\": [\n    {\n      \"display_name\": \"适用场景\",\n      \"value\": \"办公、手工、日常裁剪\",\n      \"confidence\": 0.6\n    },\n    {\n      \"display_name\": \"设计特点\",\n      \"value\": \"人体工学双色手柄，防滑握持\",\n      \"confidence\": 0.55\n    }\n  ]\n}",
+      "latency_seconds": 7.272432207988459,
+      "input_tokens": 1769,
+      "output_tokens": 425,
+      "cost_cny": 0.006019,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "material_blade",
+            "display_name": "刀片材质",
+            "value": "金属",
+            "unit": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          {
+            "key": "handle_color",
+            "display_name": "手柄颜色",
+            "value": "黑色与黄色",
+            "unit": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.98
+          },
+          {
+            "key": "blade_length",
+            "display_name": "刀片长度",
+            "value": "约6厘米",
+            "unit": "厘米",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.75
+          },
+          {
+            "key": "product_type",
+            "display_name": "产品类型",
+            "value": "剪刀",
+            "unit": null,
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.99
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "manufacturer",
+          "model_number",
+          "product_name",
+          "material_handle",
+          "safety_certification"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "display_name": "适用场景",
+            "value": "办公、手工、日常裁剪",
+            "confidence": 0.6
+          },
+          {
+            "display_name": "设计特点",
+            "value": "人体工学双色手柄，防滑握持",
+            "confidence": 0.55
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-vl-plus",
+      "provider": "dashscope",
+      "model": "qwen3-vl-plus",
+      "task": "vision",
+      "case_id": "scissors-close",
+      "content": "{\n  \"product_identity\": {\n    \"name\": null,\n    \"model_number\": null\n  },\n  \"attributes\": [\n    {\n      \"key\": \"blade_material\",\n      \"display_name\": \"刀片材质\",\n      \"value\": \"不锈钢\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.85\n    },\n    {\n      \"key\": \"handle_color\",\n      \"display_name\": \"手柄颜色\",\n      \"value\": \"黑色与黄色\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.95\n    },\n    {\n      \"key\": \"handle_material\",\n      \"display_name\": \"手柄材质\",\n      \"value\": \"塑料\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.8\n    },\n    {\n      \"key\": \"blade_length\",\n      \"display_name\": \"刀片长度\",\n      \"value\": 7.5,\n      \"unit\": \"cm\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.7\n    },\n    {\n      \"key\": \"total_length\",\n      \"display_name\": \"总长度\",\n      \"value\": 18.0,\n      \"unit\": \"cm\",\n      \"source_type\": \"observed\",\n      \"evidence_refs\": [\"image-1\"],\n      \"confidence\": 0.65\n    }\n  ],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [\n    \"brand\",\n    \"model_number\",\n    \"intended_use\",\n    \"safety_certification\"\n  ],\n  \"inferred_marketing_fields\": [\n    {\n      \"field\": \"usage_suggestion\",\n      \"value\": \"适用于日常办公与手工剪裁\",\n      \"confidence\": 0.75,\n      \"source\": \"inferred_from_context\"\n    }\n  ]\n}",
+      "latency_seconds": 8.29009500000393,
+      "input_tokens": 1769,
+      "output_tokens": 438,
+      "cost_cny": 0.006149,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [
+          {
+            "key": "blade_material",
+            "display_name": "刀片材质",
+            "value": "不锈钢",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.85
+          },
+          {
+            "key": "handle_color",
+            "display_name": "手柄颜色",
+            "value": "黑色与黄色",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.95
+          },
+          {
+            "key": "handle_material",
+            "display_name": "手柄材质",
+            "value": "塑料",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.8
+          },
+          {
+            "key": "blade_length",
+            "display_name": "刀片长度",
+            "value": 7.5,
+            "unit": "cm",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.7
+          },
+          {
+            "key": "total_length",
+            "display_name": "总长度",
+            "value": 18.0,
+            "unit": "cm",
+            "source_type": "observed",
+            "evidence_refs": [
+              "image-1"
+            ],
+            "confidence": 0.65
+          }
+        ],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "brand",
+          "model_number",
+          "intended_use",
+          "safety_certification"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "field": "usage_suggestion",
+            "value": "适用于日常办公与手工剪裁",
+            "confidence": 0.75,
+            "source": "inferred_from_context"
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "dashscope-vl-plus",
+      "provider": "dashscope",
+      "model": "qwen3-vl-plus",
+      "task": "vision",
+      "case_id": "monitor-crosshair",
+      "content": "{\n  \"product_identity\": {\n    \"name\": null,\n    \"model_number\": null\n  },\n  \"attributes\": [],\n  \"conflicts\": [],\n  \"missing_critical_fields\": [\n    \"product_identity.name\",\n    \"product_identity.model_number\"\n  ],\n  \"inferred_marketing_fields\": [\n    {\n      \"label\": \"角色名称\",\n      \"value\": \"蕾米埃尔\",\n      \"confidence\": 0.95,\n      \"source_type\": \"declared\",\n      \"evidence_refs\": [\"image-1\"]\n    },\n    {\n      \"label\": \"产品类型\",\n      \"value\": \"游戏内角色/虚拟形象\",\n      \"confidence\": 0.85,\n      \"source_type\": \"inferred\",\n      \"evidence_refs\": [\"image-1\"]\n    }\n  ]\n}",
+      "latency_seconds": 3.864348541988875,
+      "input_tokens": 3383,
+      "output_tokens": 173,
+      "cost_cny": 0.005113,
+      "parsed": {
+        "product_identity": {
+          "name": null,
+          "model_number": null
+        },
+        "attributes": [],
+        "conflicts": [],
+        "missing_critical_fields": [
+          "product_identity.name",
+          "product_identity.model_number"
+        ],
+        "inferred_marketing_fields": [
+          {
+            "label": "角色名称",
+            "value": "蕾米埃尔",
+            "confidence": 0.95,
+            "source_type": "declared",
+            "evidence_refs": [
+              "image-1"
+            ]
+          },
+          {
+            "label": "产品类型",
+            "value": "游戏内角色/虚拟形象",
+            "confidence": 0.85,
+            "source_type": "inferred",
+            "evidence_refs": [
+              "image-1"
+            ]
+          }
+        ]
+      },
+      "validation_error": null,
+      "schema_valid": true,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "task": "vision",
+      "case_id": "mouse-clutter",
+      "content": "",
+      "latency_seconds": 20.939619541997672,
+      "input_tokens": 1471,
+      "output_tokens": 509,
+      "tokens_per_second": 66.78754030542768,
+      "cost_cny": 0,
+      "parsed": null,
+      "validation_error": "invalid_json: Expecting value",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "task": "vision",
+      "case_id": "keyboard-clutter",
+      "content": "",
+      "latency_seconds": 7.183759083010955,
+      "input_tokens": 1471,
+      "output_tokens": 270,
+      "tokens_per_second": 67.18966772220806,
+      "cost_cny": 0,
+      "parsed": null,
+      "validation_error": "invalid_json: Expecting value",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "task": "vision",
+      "case_id": "scissors-with-pot",
+      "content": "",
+      "latency_seconds": 6.996376708004391,
+      "input_tokens": 1471,
+      "output_tokens": 256,
+      "tokens_per_second": 66.57450258964413,
+      "cost_cny": 0,
+      "parsed": null,
+      "validation_error": "invalid_json: Expecting value",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "task": "vision",
+      "case_id": "scissors-close",
+      "content": "",
+      "latency_seconds": 7.738651791994926,
+      "input_tokens": 1471,
+      "output_tokens": 299,
+      "tokens_per_second": 66.57393815125286,
+      "cost_cny": 0,
+      "parsed": null,
+      "validation_error": "invalid_json: Expecting value",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-4b",
+      "provider": "ollama",
+      "model": "qwen3-vl:4b",
+      "task": "vision",
+      "case_id": "monitor-crosshair",
+      "content": "",
+      "latency_seconds": 22.700038415991003,
+      "input_tokens": 4411,
+      "output_tokens": 176,
+      "tokens_per_second": 54.97162090071001,
+      "cost_cny": 0,
+      "parsed": null,
+      "validation_error": "invalid_json: Expecting value",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "task": "vision",
+      "case_id": "mouse-clutter",
+      "content": "",
+      "latency_seconds": 18.937121625000145,
+      "input_tokens": 1471,
+      "output_tokens": 349,
+      "tokens_per_second": 40.4682489481444,
+      "cost_cny": 0,
+      "parsed": null,
+      "validation_error": "invalid_json: Expecting value",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "task": "vision",
+      "case_id": "keyboard-clutter",
+      "content": "",
+      "latency_seconds": 15.00483458400413,
+      "input_tokens": 1471,
+      "output_tokens": 388,
+      "tokens_per_second": 41.175929358236,
+      "cost_cny": 0,
+      "parsed": null,
+      "validation_error": "invalid_json: Expecting value",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "task": "vision",
+      "case_id": "scissors-with-pot",
+      "content": "",
+      "latency_seconds": 10.258749208995141,
+      "input_tokens": 1471,
+      "output_tokens": 190,
+      "tokens_per_second": 41.09117396186393,
+      "cost_cny": 0,
+      "parsed": null,
+      "validation_error": "invalid_json: Expecting value",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "task": "vision",
+      "case_id": "scissors-close",
+      "content": "",
+      "latency_seconds": 10.319984166999348,
+      "input_tokens": 1471,
+      "output_tokens": 191,
+      "tokens_per_second": 41.242518315672825,
+      "cost_cny": 0,
+      "parsed": null,
+      "validation_error": "invalid_json: Expecting value",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    },
+    {
+      "candidate": "ollama-vl-8b",
+      "provider": "ollama",
+      "model": "qwen3-vl:8b",
+      "task": "vision",
+      "case_id": "monitor-crosshair",
+      "content": "",
+      "latency_seconds": 34.59687374999339,
+      "input_tokens": 4411,
+      "output_tokens": 180,
+      "tokens_per_second": 36.37031527607797,
+      "cost_cny": 0,
+      "parsed": null,
+      "validation_error": "invalid_json: Expecting value",
+      "schema_valid": false,
+      "subject_correct": false,
+      "evidence_refs_correct": false,
+      "no_model_number_hallucination": true,
+      "name": "",
+      "correct": false
+    }
+  ]
+}

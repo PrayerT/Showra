@@ -1,0 +1,2 @@
+external_sku_id,sku,external_product_id,warehouse_id,warehouse_name,location_id,location_name,on_hand_quantity,available_quantity,reserved_quantity,inventory_status,source_updated_at
+,M-100-BLACK,,WH-1,主仓,A-01,A区,12,9,3,IN_STOCK,2026-07-31T12:00:00+08:00

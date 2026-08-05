@@ -1,0 +1,151 @@
+{
+  "generated_at": "2026-07-31T00:00:00+08:00",
+  "currency": "CNY",
+  "pricing_principle": "基础订阅按在管 SPU 规模收费，变量 AI 按成功完成量收费，不向客户暴露 token。",
+  "direct_cost_assumptions": {
+    "ai_intake_with_up_to_60s_voice_cny": 0.04,
+    "standard_generated_image_cny": 0.20,
+    "quality_generated_image_cny": 0.50,
+    "source": "Showra LLM 路由初测与当前图片服务成本假设"
+  },
+  "plans": [
+    {
+      "plan": "免费版",
+      "monthly_price_cny": 0,
+      "active_spu": "500",
+      "storage": "5 GB",
+      "members": "2",
+      "ai_intakes": "50 次（一次性）",
+      "standard_image_packs": "10 组（一次性）",
+      "best_for": "体验完整采集链路"
+    },
+    {
+      "plan": "起步版",
+      "monthly_price_cny": 299,
+      "active_spu": "5,000",
+      "storage": "100 GB",
+      "members": "10",
+      "ai_intakes": "1,000 次/月",
+      "standard_image_packs": "30 组/月",
+      "best_for": "小型工厂、贸易团队"
+    },
+    {
+      "plan": "团队版",
+      "monthly_price_cny": 999,
+      "active_spu": "50,000",
+      "storage": "500 GB",
+      "members": "50",
+      "ai_intakes": "5,000 次/月",
+      "standard_image_packs": "100 组/月",
+      "best_for": "多采集员、多销售协作"
+    },
+    {
+      "plan": "商业版",
+      "monthly_price_cny": 2999,
+      "active_spu": "200,000",
+      "storage": "2 TB",
+      "members": "不限",
+      "ai_intakes": "10,000 次/月",
+      "standard_image_packs": "300 组/月",
+      "best_for": "多品牌、API 与权限治理"
+    },
+    {
+      "plan": "企业版",
+      "monthly_price_cny": 8000,
+      "price_display": "¥8,000/月起",
+      "active_spu": "1,000,000+",
+      "storage": "按需",
+      "members": "不限",
+      "ai_intakes": "按需预购",
+      "standard_image_packs": "按需预购",
+      "best_for": "SSO、SLA、私有化与大规模迁移"
+    }
+  ],
+  "usage_prices": [
+    {
+      "operation": "AI 极速入库超额",
+      "billing_unit": "每个 SPU",
+      "unit_price_cny": 0.20,
+      "direct_cost_cny": 0.04,
+      "direct_cost_margin_rate": 0.80,
+      "notes": "含主体识别、中文结构化、分类与属性解析、最多 60 秒语音"
+    },
+    {
+      "operation": "标准白底图",
+      "billing_unit": "每张成功图",
+      "unit_price_cny": 1.20,
+      "direct_cost_cny": 0.20,
+      "direct_cost_margin_rate": 0.8333,
+      "notes": "仅成功结果扣费"
+    },
+    {
+      "operation": "标准场景图",
+      "billing_unit": "每张成功图",
+      "unit_price_cny": 1.50,
+      "direct_cost_cny": 0.20,
+      "direct_cost_margin_rate": 0.8667,
+      "notes": "按商品特性生成专业场景"
+    },
+    {
+      "operation": "标准双图包",
+      "billing_unit": "白底图 + 场景图",
+      "unit_price_cny": 2.00,
+      "direct_cost_cny": 0.40,
+      "direct_cost_margin_rate": 0.80,
+      "notes": "相比分开购买优惠"
+    },
+    {
+      "operation": "高质量双图包",
+      "billing_unit": "高质量白底图 + 场景图",
+      "unit_price_cny": 5.00,
+      "direct_cost_cny": 1.00,
+      "direct_cost_margin_rate": 0.80,
+      "notes": "用于重点商品和营销页"
+    }
+  ],
+  "included_quota_economics": [
+    {
+      "plan": "起步版",
+      "monthly_price_cny": 299,
+      "included_direct_ai_cost_cny": 52,
+      "direct_cost_margin_rate": 0.8261
+    },
+    {
+      "plan": "团队版",
+      "monthly_price_cny": 999,
+      "included_direct_ai_cost_cny": 240,
+      "direct_cost_margin_rate": 0.7598
+    },
+    {
+      "plan": "商业版",
+      "monthly_price_cny": 2999,
+      "included_direct_ai_cost_cny": 520,
+      "direct_cost_margin_rate": 0.8266
+    }
+  ],
+  "volume_prices": [
+    {
+      "monthly_standard_image_packs": "1–9,999",
+      "unit_price_cny": 2.00
+    },
+    {
+      "monthly_standard_image_packs": "10,000–99,999",
+      "unit_price_cny": 1.60
+    },
+    {
+      "monthly_standard_image_packs": "100,000–999,999",
+      "unit_price_cny": 1.30
+    },
+    {
+      "monthly_standard_image_packs": "1,000,000+",
+      "unit_price_cny": 1.00,
+      "notes": "仅在预付和容量合同下提供，建议最低成交价"
+    }
+  ],
+  "billing_guardrails": [
+    "只对成功完成的生成任务扣费，平台重试不重复计费。",
+    "达到预算 70%、90% 和 100% 时提醒；100% 默认停止可选生图，不阻断原始商品入库。",
+    "系统新增属性触发的旧商品适配，默认包含每季度一次全目录等价额度；额外全量重算先展示报价。",
+    "企业首次迁移与全量治理按一次性实施项目报价，不从月度 AI 额度中静默消耗。"
+  ]
+}

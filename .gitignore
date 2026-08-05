@@ -1,0 +1,44 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.sqlite3
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+services/api/staticfiles/
+services/api/media/
+
+# Node
+node_modules/
+.npm/
+dist/
+.next/
+coverage/
+*.tsbuildinfo
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+apps/mobile_flutter/android/local.properties
+apps/mobile_flutter/ios/Flutter/ephemeral/
+
+# Local infrastructure
+.data/
+
+# Local test and review artifacts
+.playwright-mcp/
+playwright-report/
+test-results/
+artifacts/
+celerybeat-schedule*

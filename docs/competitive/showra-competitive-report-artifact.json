@@ -1,0 +1,234 @@
+{
+  "surface": "report",
+  "manifest": {
+    "version": 1,
+    "surface": "report",
+    "title": "Showra 竞品调查",
+    "description": "围绕手机采集、商品结构化、AI 商品视觉和买家转化链路的竞品分析。",
+    "generatedAt": "2026-07-31T00:00:00+08:00",
+    "charts": [
+      {
+        "id": "workflow_coverage",
+        "title": "公开资料覆盖的 Showra 工作流阶段数",
+        "subtitle": "截至 2026 年 7 月 31 日；四阶段为原始采集自动化、结构化商品系统、AI 视觉、买家激活",
+        "question": "哪些竞品在公开资料中覆盖了最多 Showra 工作流阶段？",
+        "rationale": "工作流阶段覆盖数可以识别平台型替代者与单点工具，但不代表产品质量。",
+        "type": "bar",
+        "dataset": "competitor_coverage",
+        "sourceId": "competitor_coverage_query",
+        "encodings": {
+          "x": { "field": "name", "type": "nominal", "label": "产品" },
+          "y": { "field": "coverage_score", "type": "quantitative", "label": "覆盖阶段数", "format": "number" },
+          "tooltip": [
+            { "field": "category", "type": "text", "label": "类别" },
+            { "field": "threat_priority", "type": "text", "label": "威胁优先级" },
+            { "field": "continuity_note", "type": "text", "label": "链路连续性" }
+          ]
+        },
+        "yAxisTitle": "覆盖阶段数（0–4）",
+        "valueFormat": "number",
+        "layout": "full",
+        "maxRows": 12,
+        "referenceLines": [
+          { "value": 4, "label": "完整链路", "lineStyle": "dashed" }
+        ]
+      }
+    ],
+    "tables": [
+      {
+        "id": "competitor_matrix",
+        "title": "竞品能力矩阵",
+        "subtitle": "✓ 表示官方公开资料明确覆盖；— 表示本次公开资料未发现，不等同于确定不存在",
+        "dataset": "competitor_coverage",
+        "sourceId": "competitor_coverage_query",
+        "layout": "full",
+        "density": "dense",
+        "defaultSort": { "field": "coverage_score", "direction": "desc" },
+        "columns": [
+          { "field": "name", "label": "产品", "type": "text" },
+          { "field": "category", "label": "类别", "type": "text" },
+          { "field": "raw_capture_label", "label": "原始采集自动化", "type": "text" },
+          { "field": "structured_product_label", "label": "商品系统", "type": "text" },
+          { "field": "ai_visual_label", "label": "AI 视觉", "type": "text" },
+          { "field": "buyer_activation_label", "label": "买家激活", "type": "text" },
+          { "field": "coverage_score", "label": "覆盖数", "type": "number" },
+          { "field": "threat_priority", "label": "威胁优先级", "type": "text" },
+          { "field": "continuity_note", "label": "链路说明", "type": "text" }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "id": "competitor_research",
+        "label": "Showra 竞品编码与研究笔记（2026-07-31）",
+        "path": "docs/competitive/competitor-research-2026-07-31.json"
+      },
+      {
+        "id": "competitor_coverage_query",
+        "label": "竞品工作流覆盖编码",
+        "path": "docs/competitive/queries/competitor-coverage.sql"
+      },
+      { "id": "showra_prd", "label": "Showra PRD", "path": "docs/prd.md" },
+      { "id": "mobile_inventory_ai", "label": "Mobile Inventory：照片识别商品字段", "href": "https://support.mobileinventory.net/articles/identify-product-details-from-an-image/" },
+      { "id": "plytix_pricing", "label": "Plytix 官方定价", "href": "https://www.plytix.com/pricing/" },
+      { "id": "plytix_pim", "label": "Plytix PIM 与 AI 能力", "href": "https://www.plytix.com/product-information-management/" },
+      { "id": "pimberly_pricing", "label": "Pimberly 官方定价", "href": "https://pimberly.com/pricing/" },
+      { "id": "pimberly_ai", "label": "Pimberly AI", "href": "https://pimberly.com/pimberly-ai/" },
+      { "id": "akeneo_sdm", "label": "Akeneo Supplier Data Manager", "href": "https://www.akeneo.com/wp-content/uploads/2023/10/Press-Release_-Akeneo-Supplier-Data-Manager-.pdf" },
+      { "id": "salsify_pxm", "label": "Salsify PXM", "href": "https://www.salsify.com/product-experience-management/" },
+      { "id": "shopify_magic", "label": "Shopify Magic", "href": "https://help.shopify.com/en/manual/shopify-admin/productivity-tools/shopify-magic" },
+      { "id": "shopify_media", "label": "Shopify Magic 图片生成", "href": "https://help.shopify.com/en/manual/ai-powered-tools/shopify-magic/media-generation" },
+      { "id": "photoroom_pricing", "label": "Photoroom API 官方定价", "href": "https://www.photoroom.com/api/pricing" },
+      { "id": "claid_pricing", "label": "Claid.ai 官方定价", "href": "https://claid.ai/pricing" },
+      { "id": "showcato", "label": "ShowCato 产品与定价", "href": "https://www.showcato.in/" },
+      { "id": "pepperi", "label": "Pepperi B2B Commerce", "href": "https://www.pepperi.com/" },
+      { "id": "joor", "label": "JOOR 官方定价与定位", "href": "https://www.joor.com/pricing" },
+      { "id": "alibaba_merchant_ai", "label": "阿里巴巴商家 AI 能力", "href": "https://www.alibabagroup.com/en-US/document-1915930722120499200" },
+      { "id": "alibaba_b2b", "label": "Alibaba.com 业务概览", "href": "https://www.alibabagroup.com/en-US/about-alibaba-businesses-1747711844698554368" }
+    ],
+    "blocks": [
+      {
+        "id": "title",
+        "type": "markdown",
+        "layout": "full",
+        "body": "# Showra 竞品调查"
+      },
+      {
+        "id": "executive_summary",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## Executive Summary\n\n- **Showra 的市场空白成立，但窗口不是无限的。** 在本次核实的九个外部产品中，没有一个公开展示从现场照片与语音开始，连续完成证据化商品结构、AI 营销资产和买家询价的完整链路。\n- **最值得防守的不是单一竞品，而是四面夹击。** Mobile Inventory 抢上游拍照建档，Plytix 抢中间 PIM/DAM，Photoroom/Shopify 把生图商品化，ShowCato/Pepperi/Alibaba 抢下游买家触达。\n- **建议定位为“AI 原生供应商商品建档与销售资产平台”，不要自称通用 PIM 或 AI 生图工具。** 首发客户应是商品资料散落在实物、相册和员工经验中的工厂与贸易商，而不是已经运行成熟 PIM 的大型品牌。\n- **产品优先级应是采集连续性、事实证据和渠道中立。** 图片编辑功能可以采购或替换，现场数据形成的动态商品知识、极低操作成本和跨渠道买家反馈闭环更难被复制。"
+      },
+      {
+        "id": "market_gap",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## 空白存在于链路连续性，而不是功能清单\n\n很多竞品已经覆盖三段能力，但它们通常从“已有商品数据”开始：PIM 要求先导入表格或后台录入，图片工具要求先有干净主体图，电商平台要求先建好店铺商品，目录报价工具要求先填完产品与价格。\n\nShowra 的差异应当是把起点继续前移到仓库、样品间和展会现场：采集员只拍主图并按住说一句话，前台立即进入下一件；主体定位、中文结构化、动态属性、白底/场景资产和销售页面在后台异步完成。"
+      },
+      {
+        "id": "coverage_explanation",
+        "type": "markdown",
+        "layout": "full",
+        "sourceId": "competitor_research",
+        "body": "### 如何阅读工作流覆盖\n\n下图只统计官方公开资料是否明确覆盖四个阶段：原始采集自动化、结构化商品系统、AI 视觉生产、买家激活。它衡量链路广度，不衡量质量、易用性、集成深度或市场规模。Showra 一行表示产品目标链路，不代表这些能力都已达到生产成熟度。"
+      },
+      {
+        "id": "coverage_chart",
+        "type": "chart",
+        "chartId": "workflow_coverage",
+        "layout": "full"
+      },
+      {
+        "id": "matrix_explanation",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## 平台型产品覆盖很广，但没有解决现场零数据起步\n\nPlytix、Shopify 与 Alibaba 都覆盖商品系统、AI 视觉或下游分发，因而是最危险的长期替代者；Mobile Inventory 与 ShowCato 的覆盖面较窄，却分别直击 Showra 的采集入口和买家出口。能力矩阵中的“未发现”仅表示本轮公开资料没有证据，不能解释为厂商保证不存在该能力。"
+      },
+      {
+        "id": "matrix",
+        "type": "table",
+        "tableId": "competitor_matrix",
+        "layout": "full"
+      },
+      {
+        "id": "capture_competition",
+        "type": "markdown",
+        "layout": "full",
+        "sourceId": "mobile_inventory_ai",
+        "body": "## Mobile Inventory 已验证“一拍建档”，Showra 必须把操作做得更短\n\nMobile Inventory 的实验功能已经能在 iOS、Android 和 Web 上从照片生成商品名称、匹配或新增类目、推荐单位，并填写画面中可见的自定义文本字段；它甚至说明可从一张图识别多个商品。\n\n它证明用户对 AI 降低录入成本的需求真实存在。Showra 的领先条件不是“也能识别”，而是实时主体指示、语音补充、拍后冻结确认、后台异步处理、动态属性和营销资产必须连成比“拍照—等待—审核表单”更快的工作流。"
+      },
+      {
+        "id": "pim_competition",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## Plytix 是首要 PIM 对标，企业 PIM 暂时不是首发战场\n\nPlytix 将 PIM、DAM、AI 文图、Feed 和 Brand Portal 模块化组合：500 SKU 免费，50,000 SKU Pro 公开价为 499/月，AI 操作再消耗 credits。它与 Showra 的中间商品资产层高度重合，而且已经具备渠道分发。\n\nPimberly、Akeneo 与 Salsify 的威胁集中在大型客户。Pimberly 50,000 SKU 公开价为 36,000 美元/年，AI 附加项从 7,500 美元/年起；Akeneo 与 Salsify 强调供应商数据收集、映射、验证和渠道协同。Showra 早期不应与它们比治理深度，而应以更低实施成本把“尚未数字化的商品”送进可导出的结构化层。"
+      },
+      {
+        "id": "visual_competition",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## AI 商品图已经商品化，主体真实性才有机会形成壁垒\n\nPhotoroom 的 API 公开价为去背景 0.02 美元/图、生成式编辑 0.10 美元/图；Claid 提供商品场景、增强、编辑、视频与批处理 API；Shopify 已经在商品后台和移动端提供去背景和场景生成，并且当前限时不额外收费。\n\n因此 Showra 不应投入大量时间复制通用画布、滤镜和提示词编辑器。优先级应当是：主体不能变形或多出锅等无关物体、场景要按商品类目自动规划、白底图保持干净、生成结果与原图证据永久关联、同一商品批量图保持视觉一致。"
+      },
+      {
+        "id": "buyer_competition",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## ShowCato 与 Pepperi 说明买家侧价值不能只做“分享链接”\n\nShowCato 面向小制造商、批发商和 MSME，免费提供目录、买家管理、限时链接、价格控制与报价记录，并让买家免登录选择商品后生成 PDF/WhatsApp 报价。Pepperi 则面向成熟品牌和分销商，提供买家专属目录、价格、折扣、移动下单和销售执行。\n\nShowra 的买家页必须尽快具备规格/数量选择、询价清单、有效期、客户称呼、价格可见范围和行为归因；但暂时不要扩展到库存、支付、履约和完整订单管理，否则会直接进入 Pepperi、JOOR 与 ERP 的重战场。"
+      },
+      {
+        "id": "platform_competition",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## Alibaba 与 Shopify 是最大平台风险，渠道中立是必要条件\n\nShopify 把文案、图片和发布放进商家后台；Alibaba 体系同时拥有商品、图片/视频生成、运营 AI、交易和买家网络。平台内 AI 可以被套餐补贴，Showra 无法只靠单点生成成本竞争。\n\nShowra 必须让供应商拥有一份独立于渠道的商品事实与原始证据，再一键派生 Alibaba、1688、Shopify、独立站、Excel、PDF 和客户专属页面。否则客户会问：既然平台已经免费生成，为什么还要再维护 Showra？"
+      },
+      {
+        "id": "positioning",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## 推荐定位与首发客群\n\n**推荐一句话：面向没有完整商品资料和专业电商团队的工厂与贸易商，用一张照片和一句话快速生成可管理、可生成、可分享、可追踪的商品资产。**\n\n优先选择以下客户：\n\n- 约 100–50,000 个在管 SPU，持续有新品或样品。\n- 商品资料主要存在于实物、相册、标签、Excel 和业务员经验中。\n- 通过微信、WhatsApp、展会或邮件发送图片与报价。\n- 没有专门摄影、PIM 实施和内容运营团队。\n\n暂不把“替换成熟 PIM”“完整库存/订单系统”或“通用 AI 设计工具”作为首发承诺。"
+      },
+      {
+        "id": "roadmap",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## 竞争导向的产品优先级\n\n1. **守住采集入口：** 实时相机、十字主体锁定、拍后冻结、按住说话、松手结束、上滑取消、确认即进入下一件，所有 AI 后台异步。\n2. **形成数据壁垒：** 原图/语音证据、置信度、中文输出、动态分类属性、历史模板适配和可审计修改。\n3. **避免平台锁定：** 先做 CSV/Excel/PDF 和通用 API，再按目标客户增加 Alibaba、1688、Shopify 映射模板。\n4. **完成最小销售闭环：** 客户专属链接、规格数量、询价清单、价格/MOQ/有效期控制和浏览归因。\n5. **视觉能力聚焦质量而非编辑器：** 商品特性驱动的场景规划、主体一致性、批量生成和平台尺寸输出。"
+      },
+      {
+        "id": "next_steps",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## 建议下一步\n\n1. 用真实手机对 Mobile Inventory、Shopify Magic、Photoroom 和 ShowCato 各完成一次端到端任务，记录点击数、等待时间、必填字段数和最终可用率。\n2. 找 10 家工厂/贸易商做“现有方式 vs Showra”计时测试，以每个合格商品的前台操作秒数作为主指标。\n3. 建立每月竞品监控：Plytix AI mapping、Mobile Inventory AI 是否转收费、ShowCato 原生 App 与 AI 提取、Shopify/Alibaba 平台内生成能力。\n4. 在公开页面使用结果型信息架构：`拍一张 → 说一句 → 自动建档 → 生成素材 → 发给客户`，避免用 PIM、PXM、DAM 等术语教育用户。"
+      },
+      {
+        "id": "further_questions",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## 还需要回答的问题\n\n- 目标客户每月新增多少 SPU，真正阻碍入库的是拍摄、字段录入、图片制作还是发布？\n- 他们是否愿意维护渠道中立的商品源数据，还是只关心某一个平台快速上架？\n- 买家页最有价值的是询价、报价、素材下载，还是客户行为追踪？\n- 哪些类目对主体一致性和属性准确度最敏感，足以形成垂直行业优势？"
+      },
+      {
+        "id": "caveats",
+        "type": "markdown",
+        "layout": "full",
+        "body": "## 限制与假设\n\n**整体判断可用于产品定位和下一轮验证，具体功能输赢仍需实机复测。** 本报告基于截至 2026 年 7 月 31 日可访问的官方公开资料；厂商未公开的能力被标记为“未发现”，不能视为不存在。各产品面向的行业、客户规模和计费口径不同，公开价格不能直接代表成交价。Showra 的四阶段覆盖是 PRD 目标，而不是生产成熟度评分；覆盖阶段数也不代表体验、准确率或集成质量。"
+      }
+    ]
+  },
+  "snapshot": {
+    "version": 1,
+    "generatedAt": "2026-07-31T00:00:00+08:00",
+    "status": "ready",
+    "datasets": {
+      "competitor_coverage": [
+        { "name": "Showra", "category": "AI 原生供应商商品资产平台", "raw_capture_automation": 1, "raw_capture_label": "✓", "structured_product_system": 1, "structured_product_label": "✓", "ai_visual_production": 1, "ai_visual_label": "✓", "buyer_activation": 1, "buyer_activation_label": "✓", "coverage_score": 4, "threat_priority": "基准", "continuity_note": "MVP 目标链路" },
+        { "name": "Plytix", "category": "中端 PIM / DAM", "raw_capture_automation": 0, "raw_capture_label": "—", "structured_product_system": 1, "structured_product_label": "✓", "ai_visual_production": 1, "ai_visual_label": "✓", "buyer_activation": 1, "buyer_activation_label": "✓", "coverage_score": 3, "threat_priority": "高：核心数据系统", "continuity_note": "导入和后台编辑为主" },
+        { "name": "Shopify Magic", "category": "电商平台内置 AI", "raw_capture_automation": 0, "raw_capture_label": "—", "structured_product_system": 1, "structured_product_label": "✓", "ai_visual_production": 1, "ai_visual_label": "✓", "buyer_activation": 1, "buyer_activation_label": "✓", "coverage_score": 3, "threat_priority": "高：平台捆绑", "continuity_note": "需要先有 Shopify 商品" },
+        { "name": "Alibaba / 淘天商家 AI", "category": "大型交易平台内置 AI", "raw_capture_automation": 0, "raw_capture_label": "—", "structured_product_system": 1, "structured_product_label": "✓", "ai_visual_production": 1, "ai_visual_label": "✓", "buyer_activation": 1, "buyer_activation_label": "✓", "coverage_score": 3, "threat_priority": "最高：分发与免费 AI", "continuity_note": "围绕平台商品和交易体系" },
+        { "name": "Mobile Inventory", "category": "移动库存与 AI 建档", "raw_capture_automation": 1, "raw_capture_label": "✓", "structured_product_system": 1, "structured_product_label": "✓", "ai_visual_production": 0, "ai_visual_label": "—", "buyer_activation": 0, "buyer_activation_label": "—", "coverage_score": 2, "threat_priority": "高：上游采集", "continuity_note": "覆盖采集到库存条目" },
+        { "name": "Pimberly", "category": "企业 PIM / DAM", "raw_capture_automation": 0, "raw_capture_label": "—", "structured_product_system": 1, "structured_product_label": "✓", "ai_visual_production": 0, "ai_visual_label": "—", "buyer_activation": 1, "buyer_activation_label": "✓", "coverage_score": 2, "threat_priority": "中：大型客户", "continuity_note": "图片进入 PIM 后再处理" },
+        { "name": "ShowCato", "category": "小企业数字目录与报价", "raw_capture_automation": 0, "raw_capture_label": "—", "structured_product_system": 1, "structured_product_label": "✓", "ai_visual_production": 0, "ai_visual_label": "—", "buyer_activation": 1, "buyer_activation_label": "✓", "coverage_score": 2, "threat_priority": "高：下游目录和询价", "continuity_note": "产品需手动或模板录入" },
+        { "name": "Pepperi", "category": "企业 B2B 商务与销售执行", "raw_capture_automation": 0, "raw_capture_label": "—", "structured_product_system": 1, "structured_product_label": "✓", "ai_visual_production": 0, "ai_visual_label": "—", "buyer_activation": 1, "buyer_activation_label": "✓", "coverage_score": 2, "threat_priority": "中：商业版后续", "continuity_note": "连接既有后台和目录" },
+        { "name": "Photoroom", "category": "AI 商品视觉", "raw_capture_automation": 0, "raw_capture_label": "—", "structured_product_system": 0, "structured_product_label": "—", "ai_visual_production": 1, "ai_visual_label": "✓", "buyer_activation": 0, "buyer_activation_label": "—", "coverage_score": 1, "threat_priority": "中：视觉商品化", "continuity_note": "仅视觉处理" },
+        { "name": "Claid.ai", "category": "AI 商品视觉 API", "raw_capture_automation": 0, "raw_capture_label": "—", "structured_product_system": 0, "structured_product_label": "—", "ai_visual_production": 1, "ai_visual_label": "✓", "buyer_activation": 0, "buyer_activation_label": "—", "coverage_score": 1, "threat_priority": "中：高质量视觉", "continuity_note": "仅视觉工作流" }
+      ]
+    },
+    "accessIssues": []
+  },
+  "sources": [
+    { "id": "competitor_research", "label": "Showra 竞品编码与研究笔记（2026-07-31）", "path": "docs/competitive/competitor-research-2026-07-31.json" },
+    { "id": "competitor_coverage_query", "label": "竞品工作流覆盖编码", "path": "docs/competitive/queries/competitor-coverage.sql" },
+    { "id": "showra_prd", "label": "Showra PRD", "path": "docs/prd.md" },
+    { "id": "mobile_inventory_ai", "label": "Mobile Inventory：照片识别商品字段", "href": "https://support.mobileinventory.net/articles/identify-product-details-from-an-image/" },
+    { "id": "plytix_pricing", "label": "Plytix 官方定价", "href": "https://www.plytix.com/pricing/" },
+    { "id": "plytix_pim", "label": "Plytix PIM 与 AI 能力", "href": "https://www.plytix.com/product-information-management/" },
+    { "id": "pimberly_pricing", "label": "Pimberly 官方定价", "href": "https://pimberly.com/pricing/" },
+    { "id": "pimberly_ai", "label": "Pimberly AI", "href": "https://pimberly.com/pimberly-ai/" },
+    { "id": "shopify_magic", "label": "Shopify Magic", "href": "https://help.shopify.com/en/manual/shopify-admin/productivity-tools/shopify-magic" },
+    { "id": "shopify_media", "label": "Shopify Magic 图片生成", "href": "https://help.shopify.com/en/manual/ai-powered-tools/shopify-magic/media-generation" },
+    { "id": "photoroom_pricing", "label": "Photoroom API 官方定价", "href": "https://www.photoroom.com/api/pricing" },
+    { "id": "claid_pricing", "label": "Claid.ai 官方定价", "href": "https://claid.ai/pricing" },
+    { "id": "showcato", "label": "ShowCato 产品与定价", "href": "https://www.showcato.in/" },
+    { "id": "pepperi", "label": "Pepperi B2B Commerce", "href": "https://www.pepperi.com/" },
+    { "id": "alibaba_merchant_ai", "label": "阿里巴巴商家 AI 能力", "href": "https://www.alibabagroup.com/en-US/document-1915930722120499200" },
+    { "id": "alibaba_b2b", "label": "Alibaba.com 业务概览", "href": "https://www.alibabagroup.com/en-US/about-alibaba-businesses-1747711844698554368" }
+  ]
+}

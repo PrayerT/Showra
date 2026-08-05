@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://showra.local/contracts/product-fact-snapshot.v1.schema.json",
+  "title": "Showra Product Fact Snapshot v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "supplier_id",
+    "snapshot_id",
+    "generated_at",
+    "products"
+  ],
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "supplier_id": { "type": "string", "format": "uuid" },
+    "snapshot_id": { "type": "string", "format": "uuid" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "products": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/product" }
+    }
+  },
+  "$defs": {
+    "product": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["product_id", "name", "facts"],
+      "properties": {
+        "product_id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "minLength": 1 },
+        "facts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/fact" }
+        }
+      }
+    },
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "value", "epistemic_type", "evidence_ids"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "value": {},
+        "unit": { "type": ["string", "null"] },
+        "epistemic_type": {
+          "enum": [
+            "VERIFIED_FACT",
+            "SUPPORTED_INFERENCE",
+            "HYPOTHESIS",
+            "UNKNOWN"
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": { "type": "string", "format": "uuid" },
+          "uniqueItems": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "epistemic_type": { "const": "VERIFIED_FACT" } },
+            "required": ["epistemic_type"]
+          },
+          "then": {
+            "properties": { "evidence_ids": { "minItems": 1 } }
+          }
+        }
+      ]
+    }
+  }
+}

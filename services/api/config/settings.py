@@ -1,0 +1,187 @@
+from pathlib import Path
+
+import environ
+from corsheaders.defaults import default_headers
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = BASE_DIR.parent.parent
+
+env = environ.Env(
+    SHOWRA_DEBUG=(bool, False),
+    SHOWRA_ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1", "10.0.2.2"]),
+    SHOWRA_CORS_ALLOWED_ORIGINS=(list, ["http://localhost:3000", "http://localhost:5173"]),
+)
+environ.Env.read_env(REPO_ROOT / ".env")
+
+SECRET_KEY = env(
+    "SHOWRA_SECRET_KEY",
+    default="unsafe-development-key-change-before-production-32-bytes",
+)
+DEBUG = env("SHOWRA_DEBUG")
+ALLOWED_HOSTS = list(dict.fromkeys([*env("SHOWRA_ALLOWED_HOSTS"), "10.0.2.2"]))
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "corsheaders",
+    "rest_framework",
+    "rest_framework_simplejwt",
+    "channels",
+    "domains.accounts",
+    "domains.capture",
+    "domains.products",
+    "domains.assets",
+    "domains.channels.apps.ChannelsConfig",
+    "domains.integrations",
+    "domains.ai",
+    "domains.pages",
+    "domains.inquiries",
+    "domains.analytics",
+    "domains.transactions.apps.TransactionsConfig",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    }
+]
+
+if database_url := env("SHOWRA_DATABASE_URL", default=""):
+    database_config = env.db_url_config(database_url)
+    database_config["CONN_MAX_AGE"] = 60
+    DATABASES = {"default": database_config}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
+
+LANGUAGE_CODE = "zh-hans"
+TIME_ZONE = "Asia/Shanghai"
+USE_I18N = True
+USE_TZ = True
+STATIC_URL = "static/"
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+CORS_ALLOWED_ORIGINS = env("SHOWRA_CORS_ALLOWED_ORIGINS")
+CORS_ALLOW_HEADERS = (
+    *default_headers,
+    "idempotency-key",
+    "x-operator-reason",
+    "x-organization-id",
+    "x-page-password",
+)
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+    "EXCEPTION_HANDLER": "domains.common.api.showra_exception_handler",
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.CursorPagination",
+    "PAGE_SIZE": 50,
+}
+
+MEDIA_ROOT = BASE_DIR / "media"
+MEDIA_URL = "/media/"
+SHOWRA_STORAGE_BACKEND = env("SHOWRA_STORAGE_BACKEND", default="local")
+SHOWRA_MAX_UPLOAD_BYTES = env.int("SHOWRA_MAX_UPLOAD_BYTES", default=250 * 1024 * 1024)
+
+REDIS_URL = env("SHOWRA_REDIS_URL", default="redis://localhost:6379/0")
+CELERY_BROKER_URL = REDIS_URL
+CELERY_RESULT_BACKEND = REDIS_URL
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_TIME_LIMIT = 30 * 60
+CELERY_TASK_ALWAYS_EAGER = env.bool("SHOWRA_CELERY_EAGER", default=False)
+CELERY_TASK_EAGER_PROPAGATES = False
+CELERY_BEAT_SCHEDULE = {
+    "inventory-provider-schedules": {
+        "task": "domains.integrations.tasks.run_scheduled_inventory_syncs",
+        "schedule": 60.0,
+    },
+    "inventory-alert-evaluation": {
+        "task": "domains.integrations.tasks.evaluate_inventory_connection_alerts",
+        "schedule": 300.0,
+    },
+}
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {"hosts": [REDIS_URL]},
+    }
+}
+
+SHOWRA_MODEL_PROVIDER = env("SHOWRA_MODEL_PROVIDER", default="dashscope")
+SHOWRA_MODEL_ROUTING_PATH = Path(
+    env(
+        "SHOWRA_MODEL_ROUTING_PATH",
+        default=str(REPO_ROOT / "packages/model_schemas/model-routing.yaml"),
+    )
+)
+DASHSCOPE_API_KEY = env("DASHSCOPE_API_KEY", default="")
+DASHSCOPE_WORKSPACE_ID = env("DASHSCOPE_WORKSPACE_ID", default="")
+DASHSCOPE_REGION = env("DASHSCOPE_REGION", default="cn-beijing")
+SHOWRA_ASR_MODEL = env("SHOWRA_ASR_MODEL", default="qwen3-asr-flash-realtime")
+SHOWRA_MODEL_IMAGE_MAX_BYTES = env.int(
+    "SHOWRA_MODEL_IMAGE_MAX_BYTES",
+    default=7 * 1024 * 1024,
+)
+SHOWRA_MODEL_AUDIO_MAX_BYTES = env.int(
+    "SHOWRA_MODEL_AUDIO_MAX_BYTES",
+    default=10 * 1024 * 1024,
+)
+SHOWRA_ENABLE_3D = env.bool("SHOWRA_ENABLE_3D", default=False)
+TRIPO_API_KEY = env("TRIPO_API_KEY", default="")
+TRIPO_REGION = env("TRIPO_REGION", default="global")
+TRIPO_API_BASE_URL = env(
+    "TRIPO_API_BASE_URL",
+    default="https://api.tripo3d.ai/v2/openapi",
+)
+TRIPO_ALLOWED_DOWNLOAD_HOSTS = env.list(
+    "TRIPO_ALLOWED_DOWNLOAD_HOSTS",
+    default=["tripo3d.ai"],
+)
+
+EMAIL_BACKEND = env(
+    "SHOWRA_EMAIL_BACKEND",
+    default="django.core.mail.backends.console.EmailBackend",
+)
+EMAIL_HOST = env("SHOWRA_EMAIL_HOST", default="localhost")
+EMAIL_PORT = env.int("SHOWRA_EMAIL_PORT", default=25)
+EMAIL_HOST_USER = env("SHOWRA_EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("SHOWRA_EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("SHOWRA_EMAIL_USE_TLS", default=False)
+DEFAULT_FROM_EMAIL = env("SHOWRA_DEFAULT_FROM_EMAIL", default="notifications@showra.local")
+SHOWRA_PAGE_ACCESS_TTL_SECONDS = env.int("SHOWRA_PAGE_ACCESS_TTL_SECONDS", default=900)

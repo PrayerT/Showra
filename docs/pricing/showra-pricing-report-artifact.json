@@ -1,0 +1,274 @@
+{
+  "surface": "report",
+  "manifest": {
+    "version": 1,
+    "surface": "report",
+    "title": "Showra 定价建议：订阅 + 按量 AI",
+    "description": "基于 Showra 实测直接 AI 成本、产品边界与公开竞品价格形成的上线定价建议。",
+    "generatedAt": "2026-07-31T00:00:00+08:00",
+    "charts": [
+      {
+        "id": "ai_unit_prices",
+        "title": "建议 AI 用量单价",
+        "subtitle": "文字入库保持低价，图片生成按价值和质量分层；单位：人民币元",
+        "question": "不同 AI 操作应向客户收取多少费用？",
+        "rationale": "变量成本主要来自图片生成，因此按操作比较建议售价最能说明收入结构。",
+        "type": "bar",
+        "dataset": "usage_prices",
+        "sourceId": "usage_prices_query",
+        "encodings": {
+          "x": {
+            "field": "operation",
+            "type": "nominal",
+            "label": "操作"
+          },
+          "y": {
+            "field": "unit_price_cny",
+            "type": "quantitative",
+            "label": "建议售价",
+            "format": "number",
+            "unit": "元"
+          },
+          "tooltip": [
+            {
+              "field": "direct_cost_cny",
+              "type": "quantitative",
+              "label": "当前直接成本",
+              "format": "number",
+              "unit": "元"
+            },
+            {
+              "field": "direct_cost_margin_rate",
+              "type": "quantitative",
+              "label": "直接成本毛利率",
+              "format": "percent"
+            }
+          ]
+        },
+        "yAxisTitle": "人民币元 / 次",
+        "valueFormat": "number",
+        "unit": "元",
+        "layout": "full",
+        "maxRows": 8
+      }
+    ],
+    "tables": [
+      {
+        "id": "plan_table",
+        "title": "建议公开套餐",
+        "subtitle": "按在管 SPU 计费；AI 用量额度每月重置，免费版额度为一次性试用",
+        "dataset": "plans",
+        "sourceId": "plans_query",
+        "layout": "full",
+        "density": "dense",
+        "columns": [
+          { "field": "plan", "label": "套餐", "type": "text" },
+          { "field": "price_display", "label": "月付价格", "type": "text" },
+          { "field": "active_spu", "label": "在管 SPU", "type": "text" },
+          { "field": "storage", "label": "存储", "type": "text" },
+          { "field": "members", "label": "成员", "type": "text" },
+          { "field": "ai_intakes", "label": "AI 入库", "type": "text" },
+          { "field": "standard_image_packs", "label": "标准双图包", "type": "text" },
+          { "field": "best_for", "label": "适合", "type": "text" }
+        ]
+      },
+      {
+        "id": "usage_table",
+        "title": "套餐外 AI 单价与成本护栏",
+        "subtitle": "毛利率只扣当前直接 API 成本，尚未扣除存储、CDN、支付、客服和税费",
+        "dataset": "usage_prices",
+        "sourceId": "usage_prices_query",
+        "layout": "full",
+        "density": "dense",
+        "columns": [
+          { "field": "operation", "label": "操作", "type": "text" },
+          { "field": "billing_unit", "label": "计费单位", "type": "text" },
+          { "field": "unit_price_cny", "label": "售价（元）", "type": "number" },
+          { "field": "direct_cost_cny", "label": "直接成本（元）", "type": "number" },
+          { "field": "direct_cost_margin_rate", "label": "直接成本毛利率", "format": "percent" },
+          { "field": "notes", "label": "范围", "type": "text" }
+        ]
+      },
+      {
+        "id": "volume_table",
+        "title": "标准双图包大客户阶梯价",
+        "subtitle": "必须预付并锁定月度预算；不建议跌破 1 元/组的成交底价",
+        "dataset": "volume_prices",
+        "sourceId": "volume_prices_query",
+        "layout": "full",
+        "density": "dense",
+        "columns": [
+          { "field": "monthly_standard_image_packs", "label": "月度双图包数量", "type": "text" },
+          { "field": "unit_price_cny", "label": "单价（元/组）", "type": "number" },
+          { "field": "notes", "label": "条件", "type": "text" }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "id": "pricing_model",
+        "label": "Showra 定价测算模型（2026-07-31）",
+        "path": "docs/pricing/showra-pricing-model-2026-07-31.json",
+        "query": {
+          "description": "依据 Showra 当前实测 API 成本，对公开套餐、包含额度、超额单价和阶梯价进行测算。",
+          "executed_at": "2026-07-31T00:00:00+08:00",
+          "metric_definitions": [
+            "直接成本毛利率 =（售价 - 当前直接 API 成本）/ 售价",
+            "在管 SPU = 账期内可编辑、发布或被 API 访问的活跃商品主体",
+            "标准双图包 = 一张标准白底图加一张标准场景图"
+          ],
+          "tables_used": [
+            "docs/pricing/showra-pricing-model-2026-07-31.json"
+          ]
+        }
+      },
+      {
+        "id": "usage_prices_query",
+        "label": "AI 用量定价数据",
+        "path": "docs/pricing/queries/usage-prices.sql"
+      },
+      {
+        "id": "plans_query",
+        "label": "公开套餐定价数据",
+        "path": "docs/pricing/queries/plans.sql"
+      },
+      {
+        "id": "volume_prices_query",
+        "label": "双图包阶梯定价数据",
+        "path": "docs/pricing/queries/volume-prices.sql"
+      },
+      {
+        "id": "llm_benchmark",
+        "label": "Showra LLM 路由初测报告（2026-07-31）",
+        "path": "docs/llm-routing-benchmark-2026-07-31.md"
+      },
+      {
+        "id": "plytix_pricing",
+        "label": "Plytix 官方价格",
+        "href": "https://www.plytix.com/pricing/"
+      },
+      {
+        "id": "photoroom_pricing",
+        "label": "Photoroom API 官方价格",
+        "href": "https://www.photoroom.com/api/pricing"
+      },
+      {
+        "id": "pebblely_pricing",
+        "label": "Pebblely 官方价格",
+        "href": "https://pebblely.com/pricing/"
+      },
+      {
+        "id": "sortly_pricing",
+        "label": "Sortly 官方价格",
+        "href": "https://www.sortly.com/pricing/"
+      }
+    ],
+    "blocks": [
+      {
+        "id": "executive_summary",
+        "type": "markdown",
+        "layout": "full",
+        "sourceId": "pricing_model",
+        "body": "## Executive Summary\n\nShowra 最适合采用 **基础订阅 + 按量 AI**，而不是按 token、按席位或所谓无限 AI 收费。建议公开月付价格为 **¥0 / ¥299 / ¥999 / ¥2,999**，百万级目录进入 **¥8,000/月起的企业合同**。\n\n套餐按“在管 SPU 规模”体现 PIM、素材、分享页和团队协作的持续价值；AI 极速入库包含在套餐额度内，超额按 **¥0.20/SPU**；最常用的一白底一场景标准双图包按 **¥2/SPU**。这组价格让三档付费套餐在额度全用完时仍保留约 **76%–83% 的直接 AI 成本毛利率**。\n\n这不是最终愿付价格结论，而是一套可以安全上线做客户验证的价格表。正式销售前仍需要用 10–20 家设计伙伴验证转化率和付费意愿。"
+      },
+      {
+        "id": "key_findings",
+        "type": "markdown",
+        "layout": "full",
+        "sourceId": "llm_benchmark",
+        "body": "## 关键判断\n\n### 1. 不要把便宜的 LLM 变成复杂账单\n\nShowra 实测中，完整极速入库即使包含最长 60 秒语音，直接成本也约 **¥0.04/SPU**；不生图时只做文本结构化约 **¥0.004/SPU**。动态分类和属性调用对客户有价值，但成本很低，适合放进套餐并作为“自动整理”的产品卖点。\n\n### 2. 图片是主要变量成本，必须独立计量\n\n标准白底图与场景图的直接成本约 **¥0.20/张**，高质量图约 **¥0.50/张**。客户可能只给 1% 的商品生图，也可能一次生成百万组，不能用一个模糊的月费共同承担。\n\n### 3. 收费单位必须是客户能理解的结果\n\n前台展示“入库商品数、成功图片数、双图包数”，后台再换算供应商 token 和调用。模型重试、路由升级或 JSON 修复都不应重复向客户扣费。"
+      },
+      {
+        "id": "unit_price_chart",
+        "type": "chart",
+        "chartId": "ai_unit_prices",
+        "layout": "full"
+      },
+      {
+        "id": "usage_prices_table",
+        "type": "table",
+        "tableId": "usage_table",
+        "layout": "full"
+      },
+      {
+        "id": "packages_intro",
+        "type": "markdown",
+        "layout": "full",
+        "sourceId": "pricing_model",
+        "body": "## 套餐设计\n\n套餐层级主要由 **在管 SPU、存储、权限与 API 能力**拉开，而不是人为限制采集员和销售的日常协作。免费版需要让客户完整体验“拍摄 → 中文结构化 → 生成图片 → 分享”的闭环，但试用 AI 额度应为一次性，防止长期免费消耗。\n\n年付建议按 **付 10 个月用 12 个月**；早期设计伙伴可以首年七折，但应绑定真实使用反馈和案例授权，不应成为永久公开价格。"
+      },
+      {
+        "id": "plans",
+        "type": "table",
+        "tableId": "plan_table",
+        "layout": "full"
+      },
+      {
+        "id": "enterprise_intro",
+        "type": "markdown",
+        "layout": "full",
+        "sourceId": "pricing_model",
+        "body": "## 百万 SPU 与批量回填\n\n百万目录不能只靠月度信用点静默消耗。企业版应把 **平台订阅、一次性迁移治理、变量图片产量**拆开报价：\n\n- 平台订阅：¥8,000/月起，覆盖目录、权限、审计、API、SLA 和指定容量。\n- 首次迁移与属性治理：按项目报价，建议 **¥0.05–¥0.12/SPU，最低 ¥10,000**；复杂清洗、人工映射和私有化另计。\n- 系统新增属性引发的旧商品适配：每季度包含一次全目录等价额度；额外全量重算必须先展示预计商品数、调用数和金额。\n- 大批量生图：使用预付阶梯价和容量合同，100% 预算耗尽时停止可选生成，但继续保存原始采集数据。"
+      },
+      {
+        "id": "volume_prices",
+        "type": "table",
+        "tableId": "volume_table",
+        "layout": "full"
+      },
+      {
+        "id": "market_context",
+        "type": "markdown",
+        "layout": "full",
+        "sourceId": "plytix_pricing",
+        "body": "## 外部价格校准\n\n公开竞品支持“平台费与 AI 用量拆分”的方向：Plytix 目前提供 500 SKU 免费档和 50,000 SKU、499 美元/月的 Pro 档，并把文本和图片 AI 分别按信用点计费；Photoroom API 将去背景和生成式图片编辑分别按每张 0.02 美元和 0.10 美元计费；Pebblely 的 500 张/月套餐为 39 美元。\n\nShowra 的首发价格明显低于成熟海外 PIM，适合 MVP 阶段获取中国供应商客户，但不应再以“AI 成本很低”为由继续降基础订阅——客户购买的是采集效率、商品资产和销售链路，不是模型 token。"
+      },
+      {
+        "id": "next_steps",
+        "type": "markdown",
+        "layout": "full",
+        "sourceId": "pricing_model",
+        "body": "## 下一步\n\n1. 用这套价格向 10–20 家目标供应商做无折扣报价，再观察需要折扣才能成交的比例。\n2. 在成本账本中记录每个工作空间的入库数、语音秒数、成功图片数、重试成本、存储和 CDN，分别监控套餐毛利。\n3. 上线 70% / 90% / 100% 预算提醒、预付包与硬上限；默认不允许负余额。\n4. 30 天后按客户规模、月新增 SPU 和图片生成率复盘；若直接成本口径毛利低于 75%，先调整包含额度，不急于改公开月费。\n\n## 待验证问题\n\n- 客户更愿意按在管 SPU、月新增 SPU，还是按企业规模付费？\n- 标准双图包的真实启用率是多少，是否集中在重点商品？\n- 公开买家页、询价追踪和电商图分别能带来多少额外愿付价值？\n- 国内客户对 ¥999 与 ¥2,999 两档的权限、API 和服务预期分别是什么？\n\n## 限制与置信度\n\n**结论可用于受控试销，但应带上述限制共享。** API 成本来自当前价格与小样本实测，尚未覆盖大规模并发、全部重试、存储/CDN、支付、客服、发票税费与销售佣金；竞品是海外公开价，不能直接代表中国供应商的愿付价格；目前也没有客户访谈或成交数据。因此这里的 76%–83% 是“直接 AI 成本毛利率”，不是财务口径毛利率。"
+      }
+    ]
+  },
+  "snapshot": {
+    "version": 1,
+    "generatedAt": "2026-07-31T00:00:00+08:00",
+    "status": "ready",
+    "datasets": {
+      "plans": [
+        { "plan": "免费版", "price_display": "¥0", "active_spu": "500", "storage": "5 GB", "members": "2", "ai_intakes": "50 次（一次性）", "standard_image_packs": "10 组（一次性）", "best_for": "体验完整采集链路" },
+        { "plan": "起步版", "price_display": "¥299/月", "active_spu": "5,000", "storage": "100 GB", "members": "10", "ai_intakes": "1,000 次/月", "standard_image_packs": "30 组/月", "best_for": "小型工厂、贸易团队" },
+        { "plan": "团队版", "price_display": "¥999/月", "active_spu": "50,000", "storage": "500 GB", "members": "50", "ai_intakes": "5,000 次/月", "standard_image_packs": "100 组/月", "best_for": "多采集员、多销售协作" },
+        { "plan": "商业版", "price_display": "¥2,999/月", "active_spu": "200,000", "storage": "2 TB", "members": "不限", "ai_intakes": "10,000 次/月", "standard_image_packs": "300 组/月", "best_for": "多品牌、API 与权限治理" },
+        { "plan": "企业版", "price_display": "¥8,000/月起", "active_spu": "1,000,000+", "storage": "按需", "members": "不限", "ai_intakes": "按需预购", "standard_image_packs": "按需预购", "best_for": "SSO、SLA、私有化与大规模迁移" }
+      ],
+      "usage_prices": [
+        { "operation": "AI 极速入库超额", "billing_unit": "每个 SPU", "unit_price_cny": 0.20, "direct_cost_cny": 0.04, "direct_cost_margin_rate": 0.80, "notes": "含主体识别、中文结构化、分类与属性解析、最多 60 秒语音" },
+        { "operation": "标准白底图", "billing_unit": "每张成功图", "unit_price_cny": 1.20, "direct_cost_cny": 0.20, "direct_cost_margin_rate": 0.8333, "notes": "仅成功结果扣费" },
+        { "operation": "标准场景图", "billing_unit": "每张成功图", "unit_price_cny": 1.50, "direct_cost_cny": 0.20, "direct_cost_margin_rate": 0.8667, "notes": "按商品特性生成专业场景" },
+        { "operation": "标准双图包", "billing_unit": "白底图 + 场景图", "unit_price_cny": 2.00, "direct_cost_cny": 0.40, "direct_cost_margin_rate": 0.80, "notes": "相比分开购买优惠" },
+        { "operation": "高质量双图包", "billing_unit": "高质量白底图 + 场景图", "unit_price_cny": 5.00, "direct_cost_cny": 1.00, "direct_cost_margin_rate": 0.80, "notes": "用于重点商品和营销页" }
+      ],
+      "volume_prices": [
+        { "monthly_standard_image_packs": "1–9,999", "unit_price_cny": 2.00, "notes": "公开价" },
+        { "monthly_standard_image_packs": "10,000–99,999", "unit_price_cny": 1.60, "notes": "预付月包" },
+        { "monthly_standard_image_packs": "100,000–999,999", "unit_price_cny": 1.30, "notes": "年度容量合同" },
+        { "monthly_standard_image_packs": "1,000,000+", "unit_price_cny": 1.00, "notes": "建议最低成交价，需容量合同" }
+      ]
+    },
+    "accessIssues": []
+  },
+  "sources": [
+    { "id": "pricing_model", "label": "Showra 定价测算模型（2026-07-31）", "path": "docs/pricing/showra-pricing-model-2026-07-31.json" },
+    { "id": "usage_prices_query", "label": "AI 用量定价数据", "path": "docs/pricing/queries/usage-prices.sql" },
+    { "id": "plans_query", "label": "公开套餐定价数据", "path": "docs/pricing/queries/plans.sql" },
+    { "id": "volume_prices_query", "label": "双图包阶梯定价数据", "path": "docs/pricing/queries/volume-prices.sql" },
+    { "id": "llm_benchmark", "label": "Showra LLM 路由初测报告（2026-07-31）", "path": "docs/llm-routing-benchmark-2026-07-31.md" },
+    { "id": "plytix_pricing", "label": "Plytix 官方价格", "href": "https://www.plytix.com/pricing/" },
+    { "id": "photoroom_pricing", "label": "Photoroom API 官方价格", "href": "https://www.photoroom.com/api/pricing" },
+    { "id": "pebblely_pricing", "label": "Pebblely 官方价格", "href": "https://pebblely.com/pricing/" },
+    { "id": "sortly_pricing", "label": "Sortly 官方价格", "href": "https://www.sortly.com/pricing/" }
+  ]
+}

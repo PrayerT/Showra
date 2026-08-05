@@ -1,0 +1,3 @@
+product_id,external_product_id,external_sku_id,sku,product_name,model_number,description,category_key,category,product_attributes_json,variant_attributes_json,moq,price,currency,lead_time_days
+,ERP-P-200,ERP-P-200-B,KB-200-BLACK,工业键盘,KB-200,适用于仓库现场录入演示,keyboard,键盘,"{""material"":{""value"":""ABS"",""display_name"":""材质""}}","{""color"":{""value"":""黑色"",""display_name"":""颜色""}}",10,18.5,CNY,3
+,ERP-P-200,ERP-P-200-W,KB-200-WHITE,工业键盘,KB-200,适用于仓库现场录入演示,keyboard,键盘,"{""material"":{""value"":""ABS"",""display_name"":""材质""}}","{""color"":{""value"":""白色"",""display_name"":""颜色""}}",10,18.5,CNY,3
