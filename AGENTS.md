@@ -18,14 +18,21 @@
 
 - 事实、推断、假设和未知项必须分开存储和展示。
 - AI 生成内容不能反向成为事实证据。
-- 技术与合规硬门槛优先于机会评分；评分只用于资源排序，不表示采购或成交概率。
-- 权限、组织隔离、状态转换、计分、审计和外发许可必须由确定性服务端代码执行。
+- 产品准备度、产品市场判断、企业硬门槛和发送许可必须分层；ProductMarketScore 与 AccountMatchScore 只用于资源排序，不表示采购或成交概率。
+- 自动发送必须同时满足产品市场假设合格、企业硬门槛通过、渠道有效、页面与 Claim 审计通过、发送准备度和 `AutopilotPolicyEngine` 的 `ALLOW` 决策。
+- 权限、组织隔离、状态转换、计分、频率、预算、抑制、审计和外发许可必须由确定性服务端代码执行。
+- 只允许公开企业渠道或授权商业数据；不得抓取受限制个人信息、绕过验证码或自动化无正式接口的平台。
+- 回复、询价、索样、退订、投诉和复杂技术承诺必须停止相关自动跟进，并按规格转人工或永久抑制。
+- 工厂授权 `GrowthMandate` 经营边界，不逐产品创建 Campaign；AI 扫描全部允许产品并生成可解释的产品—市场假设，工厂只确认真实商业限制和范围外扩。
+- AI 推荐不能覆盖平台安全策略或确定性 `BLOCK/REVIEW/DEFER` 决策。
+- AI 不得自动增加总预算、进入新国家或仅根据页面访问率扩大资源；Demo 同时最多运行一个 MarketExperiment。
 
 ## 当前实施范围
 
-- Growth Phase 0 已通过本地与托管 CI 验收，当前进入 Phase 1：可信事实与能力模型。
-- Phase 1 首个垂直切片限定为 `EvidenceObject → Claim → 人工审核 → AuditEvent`；完成该切片验收后再扩展 SupplierProfile、Capability、Product Fact Snapshot 导入与验证任务。
-- 当前不得实现 Phase 2 及之后的 IndustryModel、TargetAccount、DemandSignal、Opportunity 或 EngagementPlay 业务功能。
+- Growth Phase 0 已通过验收；Portfolio Autopilot Slice 0 规格与约束已正式更新，本次不实施业务代码。
+- 当前产品根链路为 `PortfolioSnapshot → GrowthMandate → ProductMarketHypothesis → MarketExperiment → GraduationDecision → GrowthProgram → AutopilotCampaign → ProspectJourney`。
+- 下一次只有在用户明确要求实现后才进入 Slice 1；Slice 1 仅允许 PortfolioReadModel、PortfolioSnapshot、ProductSnapshot、GrowthMandate、Catalog fixture/事件 Contract、组织隔离、状态机和审计。
+- Slice 1 不实现假设、实验、GrowthProgram、真实页面、搜索、发送或跟进；不得提前实现多实验并行、复杂多 Agent、自动扩预算、多渠道、CRM 或自动报价。
 
 ## Growth 本地工作流
 
@@ -34,7 +41,7 @@
 - `make growth-migrate`：执行 Growth 独立数据库迁移。
 - `make growth-check`：执行 Growth CI 等价的 lint、迁移漂移、后端测试、Web 类型检查、测试和构建。
 - `make infra-down`：停止共享的本地 PostgreSQL/Redis 基础设施。
-- Phase 0 验收结果见 `docs/growth/phase-0-acceptance.md`；后续变更必须持续保持 Growth CI 绿色。
+- Phase 0 验收结果见 `docs/growth/phase-0-acceptance.md`；Portfolio Autopilot 规格与垂直切片见 `docs/growth/PROJECT_SPEC.md`，后续变更必须持续保持 Growth CI 绿色。
 
 ## 验证
 

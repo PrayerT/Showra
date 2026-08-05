@@ -9,7 +9,7 @@ Showra 是面向仓库现场的产品资产、专业图册和落地页平台。�
 - `apps/mobile_flutter`：Flutter 移动采集端
 - `apps/admin_web`：React + Vite 供应商管理后台
 - `apps/showroom_web`：Next.js 买家公开页与客户专属页
-- `apps/growth_web`：React + Vite 工业采购机会发现端（Growth 独立部署单元）
+- `apps/growth_web`：React + Vite 产品组合自主增长端（Growth 独立部署单元）
 - `services/api`：Python 3.12、Django 5、DRF、Channels、Celery
 - `services/growth_api`：Python 3.12、Django 5、DRF、Celery（独立数据库与迁移）
 - `domains/integrations`：外部系统连接、SKU 映射、只读库存快照、CSV 导入导出与展示策略

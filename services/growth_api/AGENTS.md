@@ -7,8 +7,15 @@
 - 所有组织数据必须带 `organization_id`，租户上下文来自认证和 Membership，不能相信客户端传入的组织归属字段。
 - API 错误统一返回 `code`、`message`、`details` 和 `request_id`。
 - 新模型必须同时提供迁移、权限/组织隔离测试和 API 或服务测试。
-- 当前实施 Phase 1，首个垂直切片只创建 `EvidenceObject`、`Claim`、必要关联和对应 `AuditEvent`；完成验收前不扩展后续业务实体。
-- 不得提前实现 Phase 2 及之后的 IndustryModel、TargetAccount、DemandSignal、Opportunity 或 EngagementPlay。
+- Portfolio Autopilot Slice 0 文档已正式更新；本次不得创建业务模型、迁移、任务或 Provider 实现。
+- 下一次只有在用户明确要求实现后才进入 Slice 1，并且只实现 `PortfolioReadModel`、`PortfolioSnapshot`、`ProductSnapshot`、`GrowthMandate`、Catalog fixture/事件 Contract、状态机、组织隔离和审计。
+- Catalog 事件必须使用事件 ID 幂等、产品序列防乱序、缺口检测和对账；Growth 只维护只读投影，不修改或直接读取 Catalog 数据库。
+- 不得在 Slice 1 创建 `ProductMarketHypothesis`、`MarketExperiment`、`GrowthProgram`、`AutopilotCampaign` 或 `ProspectJourney`。
+- 后续 AI 推荐、Mandate、实验、项目、策略与发送必须分别保存来源和版本；AI 推荐不得直接成为发送许可或预算扩展依据。
+- 自动发送许可、硬门槛、优先级、发送准备度、频率、预算、抑制和状态转换必须放在确定性服务层；AI 不得直接决定。
+- 外部写操作必须具备幂等键、有限重试、审计和发送前二次策略检查；Webhook 必须验签并幂等去重。
+- 不得提前实现多渠道、自动双向对话、自动报价、复杂 CRM、大型行业模型或自学习评分。
+- Demo 使用确定性 Orchestrator、角色 Prompt、Celery 和结构化 Schema；不得提前建设动态 Agent、常驻 Agent 或自由文本共享记忆。
 - 本地完整启动使用 `make growth-dev`，单独执行迁移使用 `make growth-migrate`。
 - 后端修改至少运行 `make growth-lint`、`make growth-migration-check` 和 `make growth-test`；完整门禁使用 `make growth-check`。
 - 真实运行态使用 `make growth-smoke` 验证 PostgreSQL、Redis、API、Celery Worker 和 Web。

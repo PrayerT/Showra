@@ -73,4 +73,4 @@ make infra-down
 3. `.github/workflows/growth-ci.yml` 首次托管运行全部绿色。
 4. 已更新根目录与 Growth 子项目 `AGENTS.md`，将允许范围切换到 Phase 1。
 
-Phase 1 的首个垂直切片为 `EvidenceObject → Claim → 人工审核 → AuditEvent`；完成该切片验收后再扩展 Phase 1 的其余能力。
+> 2026-08-05 方向更新：Phase 0 工程验收结论保持不变；后续业务阶段已正式重构为 Portfolio Autopilot Slice 0～7。产品根为 `GrowthMandate + Portfolio Autopilot`，实验可转正为 GrowthProgram；不再执行本记录原先建议的 Evidence/Claim 首切片。
