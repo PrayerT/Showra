@@ -23,8 +23,9 @@
 
 ## 当前实施范围
 
-- Growth 当前处于 Phase 0，只允许工程基线、Organization、Membership、基础 RBAC、健康检查、错误规范、日志与 CI。
-- 在 Phase 0 验收完成并更新本文件前，不实现 Claim、Capability、IndustryModel、TargetAccount、DemandSignal 或 Opportunity 业务功能。
+- Growth Phase 0 已通过本地与托管 CI 验收，当前进入 Phase 1：可信事实与能力模型。
+- Phase 1 首个垂直切片限定为 `EvidenceObject → Claim → 人工审核 → AuditEvent`；完成该切片验收后再扩展 SupplierProfile、Capability、Product Fact Snapshot 导入与验证任务。
+- 当前不得实现 Phase 2 及之后的 IndustryModel、TargetAccount、DemandSignal、Opportunity 或 EngagementPlay 业务功能。
 
 ## Growth 本地工作流
 
@@ -33,7 +34,7 @@
 - `make growth-migrate`：执行 Growth 独立数据库迁移。
 - `make growth-check`：执行 Growth CI 等价的 lint、迁移漂移、后端测试、Web 类型检查、测试和构建。
 - `make infra-down`：停止共享的本地 PostgreSQL/Redis 基础设施。
-- Phase 0 验收状态见 `docs/growth/phase-0-acceptance.md`；托管 CI 首次绿色前不得切换 Phase。
+- Phase 0 验收结果见 `docs/growth/phase-0-acceptance.md`；后续变更必须持续保持 Growth CI 绿色。
 
 ## 验证
 

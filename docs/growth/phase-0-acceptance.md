@@ -4,9 +4,9 @@
 
 ## 结论
 
-Phase 0 的工程基线已在本机真实 PostgreSQL、Redis 和 Celery 环境中通过验收。
+Phase 0 的工程基线已在本机真实 PostgreSQL、Redis 和 Celery 环境中通过验收，并在首次 GitHub Actions 托管运行中通过全部后端与前端门禁。
 
-当前结论为 **本地验收通过，托管 CI 待首次推送后确认**。仓库尚未配置 Git remote，因此本记录不把未实际发生的 GitHub Actions 运行标记为通过；在首次托管 CI 绿色前，根目录与 Growth 子项目 `AGENTS.md` 继续保持 Phase 0 边界。
+当前结论为 **Phase 0 验收通过，允许进入 Phase 1**。基线提交 `3af03e7` 已推送到私有仓库 `PrayerT/Showra` 的 `main` 分支；首次 [Growth CI](https://github.com/PrayerT/Showra/actions/runs/30991989650) 运行成功。
 
 ## 环境
 
@@ -41,7 +41,7 @@ Phase 0 的工程基线已在本机真实 PostgreSQL、Redis 和 Celery 环境�
 | Growth Web 测试 | 通过 | Vitest 1/1 通过 |
 | Growth Web 生产构建 | 通过 | Vite build 通过 |
 | 本地 CI 等价门禁 | 通过 | `make growth-check` |
-| GitHub Actions | 待验证 | 仓库尚无 remote，未执行托管工作流 |
+| GitHub Actions | 通过 | 首次 Growth CI：backend、web 全部成功（run `30991989650`） |
 
 ## 可复现命令
 
@@ -66,11 +66,11 @@ uv run --project services/growth_api pytest \
 make infra-down
 ```
 
-## 进入 Phase 1 前置条件
+## Phase 1 准入结果
 
-1. 建立并检查首次 Git 基线提交。
-2. 配置 Git remote 并推送基线。
-3. 确认 `.github/workflows/growth-ci.yml` 首次托管运行全部绿色。
-4. 再更新根目录与 Growth 子项目 `AGENTS.md`，将允许范围切换到 Phase 1。
+1. 已建立并检查首次 Git 基线提交 `3af03e7`。
+2. 已配置 Git remote，并将 `main` 推送到私有仓库 `PrayerT/Showra`。
+3. `.github/workflows/growth-ci.yml` 首次托管运行全部绿色。
+4. 已更新根目录与 Growth 子项目 `AGENTS.md`，将允许范围切换到 Phase 1。
 
-Phase 1 的首个垂直切片应为 `EvidenceObject → Claim → 人工审核 → AuditEvent`；在边界切换前不得提前实现这些业务实体。
+Phase 1 的首个垂直切片为 `EvidenceObject → Claim → 人工审核 → AuditEvent`；完成该切片验收后再扩展 Phase 1 的其余能力。
