@@ -311,6 +311,18 @@ class DashScopeProvider:
             if not isinstance(data_url, str) or not data_url.startswith("data:image/"):
                 raise ProviderInputError("Scene planning source must use an image Data URL")
             user_content.append({"type": "image_url", "image_url": {"url": data_url}})
+        validation_feedback = request.payload.get("validation_feedback")
+        if isinstance(validation_feedback, list) and validation_feedback:
+            user_content.append(
+                {
+                    "type": "text",
+                    "text": (
+                        "A previous scene plan failed validation. Correct every listed issue and "
+                        "keep all text comfortably below the declared limits: "
+                        f"{json.dumps(validation_feedback, ensure_ascii=False)}"
+                    ),
+                }
+            )
         user_content.append(
             {
                 "type": "text",

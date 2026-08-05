@@ -5,7 +5,7 @@ from statistics import median
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, UnidentifiedImageError
 
-WHITE_BACKGROUND_NORMALIZATION_VERSION = "white-square-v1"
+WHITE_BACKGROUND_NORMALIZATION_VERSION = "white-square-v2"
 WHITE_BACKGROUND_CANVAS_SIZE = 1600
 ANALYSIS_MAX_SIZE = 512
 
@@ -21,6 +21,13 @@ class WhiteBackgroundNormalizationResult:
     height: int
     applied: bool
     framing: dict
+
+
+@dataclass(frozen=True)
+class SubjectDetection:
+    bbox: tuple[int, int, int, int]
+    strong_bbox: tuple[int, int, int, int]
+    edge_artifact_ignored: bool = False
 
 
 def _rgb_image(source: Image.Image) -> Image.Image:
@@ -118,7 +125,18 @@ def _components(mask: Image.Image) -> list[dict]:
     return sorted(components, key=lambda item: item["area"], reverse=True)
 
 
-def _subject_bbox(difference: Image.Image) -> tuple[int, int, int, int] | None:
+def _bbox_touches_edge(
+    bbox: tuple[int, int, int, int], width: int, height: int, edge_guard: int
+) -> bool:
+    return (
+        bbox[0] <= edge_guard
+        or bbox[1] <= edge_guard
+        or bbox[2] >= width - edge_guard
+        or bbox[3] >= height - edge_guard
+    )
+
+
+def _subject_bbox(difference: Image.Image) -> SubjectDetection | None:
     strong = difference.point(lambda value: 255 if value >= 18 else 0)
     strong = strong.filter(ImageFilter.MedianFilter(3))
     strong = strong.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))
@@ -142,6 +160,7 @@ def _subject_bbox(difference: Image.Image) -> tuple[int, int, int, int] | None:
     top = min(item["bbox"][1] for item in relevant)
     right = max(item["bbox"][2] for item in relevant)
     bottom = max(item["bbox"][3] for item in relevant)
+    strong_bbox = (left, top, right, bottom)
     strong_long_side = max(right - left, bottom - top)
     if strong_long_side < max(width, height) * 0.08:
         return None
@@ -157,13 +176,34 @@ def _subject_bbox(difference: Image.Image) -> tuple[int, int, int, int] | None:
     weak = weak.filter(ImageFilter.MedianFilter(3)).filter(ImageFilter.MaxFilter(3))
     local_bbox = weak.crop(search).getbbox()
     if local_bbox is None:
-        return left, top, right, bottom
-    return (
+        return SubjectDetection(bbox=strong_bbox, strong_bbox=strong_bbox)
+    weak_bbox = (
         search[0] + local_bbox[0],
         search[1] + local_bbox[1],
         search[0] + local_bbox[2],
         search[1] + local_bbox[3],
     )
+    edge_guard = max(2, round(min(width, height) * 0.005))
+    if _bbox_touches_edge(weak_bbox, width, height, edge_guard) and not _bbox_touches_edge(
+        strong_bbox, width, height, edge_guard
+    ):
+        # Near-white gradients and soft shadows can form a weak component that
+        # reaches the canvas edge. The high-contrast subject remains safely
+        # inside the frame, so use a conservative padded strong box instead of
+        # treating the background artifact as cropped product geometry.
+        padding = max(2, round(strong_long_side * 0.08))
+        robust_bbox = (
+            max(edge_guard + 1, left - padding),
+            max(edge_guard + 1, top - padding),
+            min(width - edge_guard - 1, right + padding),
+            min(height - edge_guard - 1, bottom + padding),
+        )
+        return SubjectDetection(
+            bbox=robust_bbox,
+            strong_bbox=strong_bbox,
+            edge_artifact_ignored=True,
+        )
+    return SubjectDetection(bbox=weak_bbox, strong_bbox=strong_bbox)
 
 
 def _fallback(
@@ -223,8 +263,8 @@ def normalize_white_background(
         )
 
     difference = _maximum_channel_difference(analysis, background)
-    analysis_bbox = _subject_bbox(difference)
-    if analysis_bbox is None:
+    detection = _subject_bbox(difference)
+    if detection is None:
         return _fallback(
             image,
             canvas_size=canvas_size,
@@ -232,13 +272,9 @@ def normalize_white_background(
             background=background,
             edge_confidence=edge_confidence,
         )
+    analysis_bbox = detection.bbox
     edge_guard = max(2, round(min(analysis.size) * 0.005))
-    if (
-        analysis_bbox[0] <= edge_guard
-        or analysis_bbox[1] <= edge_guard
-        or analysis_bbox[2] >= analysis.width - edge_guard
-        or analysis_bbox[3] >= analysis.height - edge_guard
-    ):
+    if _bbox_touches_edge(analysis_bbox, analysis.width, analysis.height, edge_guard):
         mapped = [
             round(analysis_bbox[0] * image.width / analysis.width),
             round(analysis_bbox[1] * image.height / analysis.height),
@@ -303,6 +339,13 @@ def normalize_white_background(
         "output_size": [canvas_size, canvas_size],
         "background_rgb": list(background),
         "edge_confidence": round(edge_confidence, 4),
+        "edge_artifact_ignored": detection.edge_artifact_ignored,
+        "strong_subject_bbox": [
+            round(detection.strong_bbox[0] * image.width / analysis.width),
+            round(detection.strong_bbox[1] * image.height / analysis.height),
+            round(detection.strong_bbox[2] * image.width / analysis.width),
+            round(detection.strong_bbox[3] * image.height / analysis.height),
+        ],
         "subject_bbox": list(subject_bbox),
         "crop_box": list(crop_box),
         "source_padding": source_padding,

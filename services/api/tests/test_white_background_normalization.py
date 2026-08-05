@@ -12,6 +12,7 @@ def _png(
     background=(254, 254, 254),
     touches_edge=False,
     noise=False,
+    soft_edge_shadow=False,
 ):
     image = Image.new("RGB", size, background)
     draw = ImageDraw.Draw(image)
@@ -40,6 +41,8 @@ def _png(
         )
     if noise:
         draw.point((35, 35), fill=(20, 20, 20))
+    if soft_edge_shadow:
+        draw.rectangle((0, bottom - 8, left + 45, bottom + 28), fill=(247, 247, 247))
     output = BytesIO()
     image.save(output, format="PNG")
     return output.getvalue()
@@ -65,6 +68,14 @@ def test_normalization_ignores_a_distant_single_pixel_noise():
     assert result.applied is True
     assert result.framing["subject_bbox"][0] >= 100
     assert result.framing["subject_bbox"][1] >= 400
+
+
+def test_normalization_ignores_a_low_contrast_shadow_reaching_the_edge():
+    result = normalize_white_background(_png(soft_edge_shadow=True))
+
+    assert result.applied is True
+    assert result.framing["edge_artifact_ignored"] is True
+    assert result.framing["subject_bbox"][0] > 0
 
 
 def test_normalization_uses_safe_contain_fallback_for_uncertain_background():

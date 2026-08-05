@@ -14,6 +14,7 @@ from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.utils import timezone
+from jsonschema import Draft202012Validator
 
 from domains.accounts.models import AuditLog, Notification
 from domains.ai.factory import build_model_gateway
@@ -53,6 +54,16 @@ from .services import (
 
 User = get_user_model()
 
+SCENE_PLAN_MAX_ATTEMPTS = 2
+
+
+class ScenePlanValidationError(ProviderResponseError):
+    code = "scene_plan_schema_invalid"
+
+    def __init__(self, diagnostics: list[dict[str, Any]]) -> None:
+        super().__init__("Scene plan does not satisfy its response schema")
+        self.diagnostics = diagnostics
+
 TASKS = {
     LogicalTask.WHITE_BACKGROUND_EDIT.value: LogicalTask.WHITE_BACKGROUND_EDIT,
     LogicalTask.SCENE_GENERATION.value: LogicalTask.SCENE_GENERATION,
@@ -72,7 +83,7 @@ def _record_run(job: GenerationJob, request: ModelRequest, response: ModelRespon
         region=response.region,
         workspace_id=settings.DASHSCOPE_WORKSPACE_ID if response.provider == "dashscope" else "",
         prompt_version=request.prompt_version,
-        request_metadata={"trace_id": request.trace_id},
+        request_metadata={"trace_id": request.trace_id, **request.metadata},
         raw_response=response.raw,
         parsed_response=response.parsed,
         schema_valid=response.schema_valid,
@@ -229,11 +240,22 @@ def _request_for(
             )
         product_name = str(payload["product"].get("name") or "the target product")
         if logical_task == LogicalTask.WHITE_BACKGROUND_EDIT:
+            repair_instruction = ""
+            if job.input_payload.get("trigger") == "subject_isolation_repair":
+                repair_instruction = (
+                    " A previous isolation attempt placed detected foreground at the canvas edge. "
+                    "Retry from the original reference: keep the complete target product, "
+                    "including every real protrusion, inside the frame with clear white margin on "
+                    "all four sides. Remove cast shadows, background gradients, wires, neighboring "
+                    "parts, and low-contrast edge artifacts that do not belong to the target "
+                    "product."
+                )
             payload["prompt"] = (
                 f"{load_prompt('white_background/v2').strip()}\n\n"
                 f"The target product is {product_name}. Remove containers, pots, packaging, hands, "
                 "tables, tools, clutter, and every other non-target object. Do not retain or "
                 f"recreate anything except the target product.{focus_instruction}"
+                f"{repair_instruction}"
             )
         elif logical_task == LogicalTask.SCENE_GENERATION:
             if scene_plan is None:
@@ -263,24 +285,134 @@ def _request_for(
     )
 
 
+def _compact_scene_text(value: str, max_length: int) -> str:
+    compact = " ".join(value.split())
+    if len(compact) <= max_length:
+        return compact
+    clipped = compact[: max_length + 1]
+    boundary = clipped.rfind(" ", 0, max_length + 1)
+    clipped = (
+        clipped[:boundary]
+        if boundary >= round(max_length * 0.75)
+        else clipped[:max_length]
+    )
+    return clipped.rstrip(" ,;:-")
+
+
+def _repair_scene_plan(
+    candidate: dict[str, Any], schema: dict[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    properties = schema.get("properties", {})
+    repaired: dict[str, Any] = {}
+    changes: list[dict[str, Any]] = []
+    for key, field_schema in properties.items():
+        if key not in candidate:
+            continue
+        value = candidate[key]
+        if field_schema.get("type") == "string" and isinstance(value, str):
+            normalized = _compact_scene_text(value, int(field_schema.get("maxLength", len(value))))
+            repaired[key] = normalized
+            if normalized != value:
+                changes.append(
+                    {
+                        "path": key,
+                        "operation": "compact_and_clip",
+                        "before_length": len(value),
+                        "after_length": len(normalized),
+                    }
+                )
+            continue
+        if field_schema.get("type") == "array" and isinstance(value, list):
+            item_schema = field_schema.get("items", {})
+            max_items = int(field_schema.get("maxItems", len(value)))
+            max_item_length = int(item_schema.get("maxLength", 10_000))
+            normalized_items = []
+            for item in value:
+                if not isinstance(item, str):
+                    normalized_items.append(item)
+                    continue
+                normalized = _compact_scene_text(item, max_item_length)
+                if normalized not in normalized_items:
+                    normalized_items.append(normalized)
+            normalized_items = normalized_items[:max_items]
+            repaired[key] = normalized_items
+            if normalized_items != value:
+                changes.append(
+                    {
+                        "path": key,
+                        "operation": "normalize_deduplicate_and_clip",
+                        "before_items": len(value),
+                        "after_items": len(normalized_items),
+                    }
+                )
+            continue
+        repaired[key] = value
+    return repaired, changes
+
+
+def _scene_plan_diagnostics(
+    candidate: Any, schema: dict[str, Any]
+) -> list[dict[str, Any]]:
+    diagnostics = []
+    for error in Draft202012Validator(schema).iter_errors(candidate):
+        actual_length = (
+            len(error.instance) if isinstance(error.instance, (str, list, dict)) else None
+        )
+        diagnostics.append(
+            {
+                "path": "/".join(str(item) for item in error.absolute_path) or "$",
+                "validator": error.validator,
+                "expected": error.validator_value,
+                "actual_length": actual_length,
+            }
+        )
+    return diagnostics
+
+
 def _plan_scene(job: GenerationJob, product: Product) -> dict[str, Any]:
     quality = QualityMode.QUALITY if product.capture_profile == "QUALITY" else QualityMode.FAST
-    payload = _product_payload(product)
-    payload["media"] = _image_inputs(product, LogicalTask.SCENE_GENERATION)
-    request = ModelRequest(
-        logical_task=LogicalTask.SCENE_PLANNING,
-        quality_mode=quality,
-        payload=payload,
-        prompt_version="scene_planning/v1",
-        organization_id=str(job.organization_id),
-        trace_id=str(job.id),
-        response_schema=load_response_schema("scene-plan"),
-    )
-    response = async_to_sync(build_model_gateway().invoke)(request)
-    _record_run(job, request, response)
-    if not response.schema_valid or not isinstance(response.parsed, dict):
-        raise ProviderResponseError("Scene planner returned an invalid product-specific plan")
-    return response.parsed
+    schema = load_response_schema("scene-plan")
+    gateway = build_model_gateway()
+    validation_feedback: list[dict[str, Any]] = []
+    for attempt in range(1, SCENE_PLAN_MAX_ATTEMPTS + 1):
+        payload = _product_payload(product)
+        payload["media"] = _image_inputs(product, LogicalTask.SCENE_GENERATION)
+        if validation_feedback:
+            payload["validation_feedback"] = validation_feedback
+        request = ModelRequest(
+            logical_task=LogicalTask.SCENE_PLANNING,
+            quality_mode=quality,
+            payload=payload,
+            prompt_version="scene_planning/v1",
+            organization_id=str(job.organization_id),
+            trace_id=str(job.id),
+            response_schema=schema,
+            metadata={"scene_plan_attempt": attempt},
+        )
+        response = async_to_sync(gateway.invoke)(request)
+        model_run = _record_run(job, request, response)
+        if isinstance(response.parsed, dict):
+            repaired, repairs = _repair_scene_plan(response.parsed, schema)
+            validation_feedback = _scene_plan_diagnostics(repaired, schema)
+            model_run.request_metadata = {
+                **model_run.request_metadata,
+                "scene_plan_repairs": repairs,
+                "repaired_schema_valid": not validation_feedback,
+                "validation_errors": validation_feedback,
+            }
+            model_run.save(update_fields=["request_metadata", "updated_at"])
+            if not validation_feedback:
+                return repaired
+        else:
+            validation_feedback = [
+                {
+                    "path": "$",
+                    "validator": "type",
+                    "expected": "object",
+                    "actual_length": None,
+                }
+            ]
+    raise ScenePlanValidationError(validation_feedback)
 
 
 def _mock_svg(product: Product, kind: str) -> bytes:
@@ -551,6 +683,10 @@ def _persist_result(
     output = {"product_id": str(product.id), "asset_id": str(asset.id)}
     if framing_applied is not None:
         output["framing_applied"] = framing_applied
+    if framing_applied is False:
+        output["framing_failure_reason"] = review_metadata.get("automatic", {}).get(
+            "framing", {}
+        ).get("fallback_reason", "unknown")
     return output
 
 
@@ -568,6 +704,44 @@ def _enqueue_scene_after_white_background(
         return
     output = white_job.output_payload if isinstance(white_job.output_payload, dict) else {}
     if output.get("framing_applied") is not True:
+        if white_job.input_payload.get("trigger") == "fast_intake":
+            repair_job, created = GenerationJob.objects.get_or_create(
+                organization=product.organization,
+                logical_task=LogicalTask.WHITE_BACKGROUND_EDIT.value,
+                idempotency_key=f"white-framing-repair-{white_job.id}",
+                defaults={
+                    "input_payload": {
+                        "product_id": str(product.id),
+                        "actor_id": actor.pk if actor else None,
+                        "trigger": "subject_isolation_repair",
+                        "source_job_id": str(white_job.id),
+                        "failure_reason": output.get("framing_failure_reason", "unknown"),
+                    }
+                },
+            )
+            if created:
+                try:
+                    process_product_generation.delay(str(repair_job.id))
+                except Exception as error:
+                    repair_job.status = GenerationJobStatus.FAILED_RETRYABLE
+                    repair_job.last_error_code = str(
+                        getattr(error, "code", type(error).__name__)
+                    )[:80]
+                    repair_job.save(
+                        update_fields=["status", "last_error_code", "updated_at"]
+                    )
+            return
+        Notification.objects.create(
+            organization=product.organization,
+            type="PRODUCT_ATTENTION_REQUIRED",
+            title="白底图主体隔离需要审核",
+            message=(
+                "自动隔离修复后仍无法确认产品完整边界，场景图生成已安全停止。"
+            ),
+            entity_type="Product",
+            entity_id=product.id,
+            action_url=f"/products/{product.id}",
+        )
         return
 
     scene_job, created = GenerationJob.objects.get_or_create(
@@ -725,6 +899,7 @@ def process_product_generation(job_id: str) -> str:
             _enqueue_scene_after_white_background(job, product, actor)
     except Exception as error:
         retryable = isinstance(error, ModelProviderError) and error.retryable
+        diagnostics = getattr(error, "diagnostics", None)
         job.status = (
             GenerationJobStatus.FAILED_RETRYABLE
             if retryable and job.attempt < job.max_attempts
@@ -733,10 +908,17 @@ def process_product_generation(job_id: str) -> str:
         job.last_error_code = str(getattr(error, "code", type(error).__name__))[:80]
         job.failure_type = job.last_error_code
         job.retryable = retryable
-        job.progress_message = "生成失败，请检查失败类型后重试"
+        if isinstance(diagnostics, list):
+            job.output_payload = {"validation_errors": diagnostics}
+        job.progress_message = (
+            "场景规划格式校验失败，请根据字段诊断重试"
+            if job.last_error_code == ScenePlanValidationError.code
+            else "生成失败，请检查失败类型后重试"
+        )
         job.save(
             update_fields=[
                 "status",
+                "output_payload",
                 "last_error_code",
                 "failure_type",
                 "retryable",

@@ -74,7 +74,12 @@ class MockProvider:
                 "avoid": ["empty studio sweep", "duplicate product", "visual clutter"],
                 "render_prompt": (
                     "Create a context-specific commercial product photograph in a realistic "
-                    "workspace with layered depth, restrained props, and professional lighting."
+                    "workspace with layered depth, restrained props, and professional lighting. "
+                    "Keep the single supplied product centered, complete, unobstructed, and true "
+                    "to its reference image. Use an informative three-quarter camera view, soft "
+                    "directional light, natural fill, and a clean work surface. Do not add "
+                    "duplicate products, unsupported accessories, specifications, logos, or "
+                    "compatibility claims."
                 ),
             }
         elif request.logical_task == LogicalTask.COPY_GENERATION:

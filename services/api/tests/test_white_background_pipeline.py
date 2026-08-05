@@ -8,7 +8,7 @@ from django.core.management import call_command
 from django.test import override_settings
 from PIL import Image, ImageDraw
 
-from domains.accounts.models import AuditLog, Organization
+from domains.accounts.models import AuditLog, Notification, Organization
 from domains.ai.models import GenerationJob, ModelRun
 from domains.ai.types import LogicalTask, ModelRequest, ModelResponse, QualityMode, Usage
 from domains.assets.models import Asset, AssetType
@@ -133,10 +133,33 @@ def test_white_background_persistence_keeps_raw_and_gates_scene_on_framing(tmp_p
         assert fallback_output["framing_applied"] is False
         with patch("domains.products.tasks.process_product_generation.delay") as fallback_delay:
             _enqueue_scene_after_white_background(fallback_job, product, actor=None)
-        fallback_delay.assert_not_called()
+        fallback_delay.assert_called_once()
+        repair_job = GenerationJob.objects.get(
+            logical_task=LogicalTask.WHITE_BACKGROUND_EDIT.value,
+            input_payload__source_job_id=str(fallback_job.id),
+            input_payload__trigger="subject_isolation_repair",
+        )
+        assert repair_job.input_payload["failure_reason"] == (
+            "background_not_confidently_near_white"
+        )
         assert not GenerationJob.objects.filter(
             logical_task=LogicalTask.SCENE_GENERATION.value,
             input_payload__source_job_id=str(fallback_job.id),
+        ).exists()
+
+        repair_job.output_payload = {
+            "product_id": str(product.id),
+            "framing_applied": False,
+            "framing_failure_reason": "subject_touches_source_edge",
+        }
+        repair_job.save(update_fields=["output_payload", "updated_at"])
+        with patch("domains.products.tasks.process_product_generation.delay") as repair_delay:
+            _enqueue_scene_after_white_background(repair_job, product, actor=None)
+        repair_delay.assert_not_called()
+        assert Notification.objects.filter(
+            organization=organization,
+            type="PRODUCT_ATTENTION_REQUIRED",
+            entity_id=product.id,
         ).exists()
 
 

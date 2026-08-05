@@ -411,6 +411,8 @@ async def test_scene_planner_uses_product_facts_and_reference_image():
         content = body["messages"][1]["content"]
         assert "Gaming Mouse" in content[0]["text"]
         assert content[1]["type"] == "image_url"
+        assert "visual_story" in content[-2]["text"]
+        assert "comfortably below" in content[-2]["text"]
         assert "scene-plan JSON" in content[-1]["text"]
         assert '"render_prompt"' in content[-1]["text"]
         return httpx.Response(
@@ -428,6 +430,14 @@ async def test_scene_planner_uses_product_facts_and_reference_image():
         payload={
             "product": {"name": "Gaming Mouse", "model_number": "M-1"},
             "media": [{"data_url": "data:image/png;base64,iVBORw0KGgo="}],
+            "validation_feedback": [
+                {
+                    "path": "visual_story",
+                    "validator": "maxLength",
+                    "expected": 400,
+                    "actual_length": 420,
+                }
+            ],
         },
         prompt_version="scene_planning/v1",
         organization_id="org-id",
