@@ -11,6 +11,7 @@ from .views import (
     HandoffDetailView,
     HandoffListView,
     HandoffResolveView,
+    LatestSearchRoundStrategyView,
     MarketExperimentCampaignsView,
     MarketExperimentDetailView,
     MarketExperimentGraduationDecisionView,
@@ -23,6 +24,11 @@ from .views import (
 )
 
 urlpatterns = [
+    path(
+        "search-rounds/latest-strategy",
+        LatestSearchRoundStrategyView.as_view(),
+        name="growth-search-round-latest-strategy",
+    ),
     path(
         "market-experiments",
         MarketExperimentListView.as_view(),

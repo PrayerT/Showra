@@ -415,6 +415,19 @@ class GateResultSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class SearchRoundStrategyDecisionSerializer(serializers.Serializer):
+    search_run_id = serializers.UUIDField()
+    round_number = serializers.IntegerField()
+    run_status = serializers.CharField()
+    action = serializers.CharField()
+    reason_codes = serializers.ListField(child=serializers.CharField())
+    decision_input_hash = serializers.CharField()
+    decision_hash = serializers.CharField()
+    next_query_strategy_hash = serializers.CharField(allow_null=True)
+    next_scheduled_for = serializers.DateTimeField(allow_null=True)
+    evaluated_at = serializers.DateTimeField()
+
+
 class ScoreComponentSerializer(serializers.ModelSerializer):
     class Meta:
         model = ScoreComponent

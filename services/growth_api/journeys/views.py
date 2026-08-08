@@ -48,6 +48,7 @@ from .selectors import (
     get_growth_program,
     get_handoff,
     get_latest_graduation_decision,
+    get_latest_strategy_decision,
     get_market_experiment,
     get_prospect_journey,
     get_prospect_journey_timeline,
@@ -94,6 +95,7 @@ from .serializers import (
     SandboxSmtpCanaryMaterializeSerializer,
     SandboxSmtpCanaryResponseSerializer,
     ScoreComponentSerializer,
+    SearchRoundStrategyDecisionSerializer,
 )
 from .smtp_canary_services import (
     SmtpCanaryApplicationError,
@@ -397,6 +399,43 @@ class ProspectJourneyListView(OrganizationJourneyAPIView):
             resource="prospect-journeys.v1",
             query=query,
             scope_fields=("execution_mode", "scenario_id", "campaign_id", "status"),
+        )
+
+
+class LatestSearchRoundStrategyView(OrganizationJourneyAPIView):
+    """Read-only latest deterministic search-round strategy decision.
+
+    Surfaces the settlement of the last bounded research round for the
+    current LIVE scope: ITERATE (source switch scheduled), INCONCLUSIVE
+    (source exhausted without net-new candidates) or STOP (terminal or
+    ambiguous network attempt).  Non-LIVE scopes always receive null.
+    """
+
+    def get(self, request):
+        query = _validated_query(request, ModeScenarioQuerySerializer)
+        decision = get_latest_strategy_decision(
+            organization_id=request.organization.id,
+            scope=_read_scope(query),
+        )
+        if decision is None:
+            return Response({"latest": None})
+        return Response(
+            {
+                "latest": SearchRoundStrategyDecisionSerializer(
+                    {
+                        "search_run_id": decision.search_run_id,
+                        "round_number": decision.round_number,
+                        "run_status": decision.search_run.status,
+                        "action": decision.action,
+                        "reason_codes": decision.reason_codes,
+                        "decision_input_hash": decision.decision_input_hash,
+                        "decision_hash": decision.decision_hash,
+                        "next_query_strategy_hash": decision.next_query_strategy_hash,
+                        "next_scheduled_for": decision.next_scheduled_for,
+                        "evaluated_at": decision.evaluated_at,
+                    }
+                ).data
+            }
         )
 
 

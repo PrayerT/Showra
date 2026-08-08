@@ -547,15 +547,12 @@ def create_live_shadow_campaign(
     if not isinstance(target_count, int) or isinstance(target_count, bool) or target_count < 1:
         _fail("EXPERIMENT_INPUT_INVALID", "target_count must be a positive integer")
     try:
-        study = (
-            LiveShadowStudy.objects.select_related(
-                "mandate__company_growth_team",
-                "runtime_binding",
-                "product_snapshot",
-                "product_market_hypothesis",
-            )
-            .get(organization_id=organization_id, id=study_id)
-        )
+        study = LiveShadowStudy.objects.select_related(
+            "mandate__company_growth_team",
+            "runtime_binding",
+            "product_snapshot",
+            "product_market_hypothesis",
+        ).get(organization_id=organization_id, id=study_id)
     except LiveShadowStudy.DoesNotExist:
         _fail("LIVE_SHADOW_STUDY_NOT_FOUND", "study was not found in the organization")
     if study.execution_mode != ExecutionMode.LIVE or study.simulation:

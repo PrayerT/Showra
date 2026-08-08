@@ -14,6 +14,7 @@ from experiments.models import (
     GrowthProgram,
     MarketExperiment,
 )
+from market_research.models import LiveShadowStrategyDecision
 from teams.models import ExecutionMode
 
 from .models import (
@@ -722,4 +723,25 @@ def get_prospect_journey_timeline(
                 str(entry.resource.pk),
             ),
         )
+    )
+
+
+def get_latest_strategy_decision(
+    *,
+    organization_id,
+    scope: JourneyReadScope,
+) -> LiveShadowStrategyDecision | None:
+    """Latest deterministic search-round strategy decision (read-only).
+
+    Strategy decisions are LIVE-only ledger rows keyed to a study; a
+    non-LIVE scope can never see them.  The newest round wins, tie-broken
+    by evaluated_at then id for deterministic ordering.
+    """
+    if scope.execution_mode != ExecutionMode.LIVE or scope.scenario_id is not None:
+        return None
+    return (
+        LiveShadowStrategyDecision.objects.select_related("search_run__study")
+        .filter(organization_id=organization_id)
+        .order_by("-round_number", "-evaluated_at", "-id")
+        .first()
     )

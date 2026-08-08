@@ -3623,9 +3623,7 @@ def commit_source_fetch_receipt(
             "updated_at",
         ]
     )
-    fetched_evidence_level = FETCHED_EVIDENCE_LEVEL_BY_SNAPSHOT_LEVEL.get(
-        snapshot.evidence_level
-    )
+    fetched_evidence_level = FETCHED_EVIDENCE_LEVEL_BY_SNAPSHOT_LEVEL.get(snapshot.evidence_level)
     if fetched_evidence_level is None or (
         fetched_evidence_level.value
         not in binding.source_policy_document.get("allowed_evidence_levels", [])
@@ -4339,8 +4337,7 @@ def derive_shadow_qualification(
     if signal is not None:
         signal_evidence = signal.source_evidence
         if signal_evidence.captured_at > evaluated_at or (
-            signal_evidence.expires_at is not None
-            and signal_evidence.expires_at <= evaluated_at
+            signal_evidence.expires_at is not None and signal_evidence.expires_at <= evaluated_at
         ):
             signal = None
     if signal is None:
@@ -4356,9 +4353,8 @@ def derive_shadow_qualification(
         active_signal_outcome = PredicateOutcome.PASS
         if signal.published_at is None:
             signal_freshness_outcome = PredicateOutcome.UNKNOWN
-        elif (
-            signal.published_at > evaluated_at
-            or (signal.expires_at is not None and signal.expires_at <= evaluated_at)
+        elif signal.published_at > evaluated_at or (
+            signal.expires_at is not None and signal.expires_at <= evaluated_at
         ):
             signal_freshness_outcome = PredicateOutcome.FAIL
         else:
