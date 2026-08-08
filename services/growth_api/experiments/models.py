@@ -417,8 +417,11 @@ class MarketExperiment(ExperimentModeBoundModel):
                 errors["hypothesis"] = "Experiment hypothesis mandate lineage mismatch."
             if hypothesis.product_snapshot_id != self.product_snapshot_id:
                 errors["product_snapshot"] = "Product must match the hypothesis snapshot."
-            if self._state.adding and hypothesis.status != ProductMarketHypothesisStatus.TESTING:
-                errors["hypothesis"] = "A new experiment requires a TESTING hypothesis."
+            if self._state.adding and hypothesis.status not in {
+                ProductMarketHypothesisStatus.TESTING,
+                ProductMarketHypothesisStatus.SELECTED,
+            }:
+                errors["hypothesis"] = "A new experiment requires a TESTING or SELECTED hypothesis."
         if self.product_snapshot_id:
             errors.update(_mode_scope_errors(self, "product_snapshot", self.product_snapshot))
         if self.runtime_binding_id:

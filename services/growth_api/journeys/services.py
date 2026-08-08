@@ -17,7 +17,7 @@ from experiments.models import (
 )
 from portfolio.models import ProductMarketHypothesisStatus
 from team_runtime.models import RuntimeDesiredState, RuntimeObservedState
-from teams.models import MandateStatus, TeamStatus
+from teams.models import ExecutionMode, MandateStatus, TeamStatus
 
 from .account_decisions import (
     AccountDecisionStatus,
@@ -25,7 +25,10 @@ from .account_decisions import (
 )
 from .contracts import EvidenceObjectInputV1, JourneyAccountInputV1
 from .models import (
+    DeliveryReadiness,
+    EpistemicType,
     EvidenceObject,
+    EvidenceScope,
     GateOutcome,
     GateResult,
     Handoff,
@@ -80,9 +83,13 @@ def _assert_campaign_fence(campaign: AutopilotCampaign) -> None:
         _fail("CAMPAIGN_NOT_RUNNABLE", "campaign and its parent must be running")
     if campaign.hypothesis.status not in {
         ProductMarketHypothesisStatus.TESTING,
+        ProductMarketHypothesisStatus.SELECTED,
         ProductMarketHypothesisStatus.VALIDATED,
     }:
-        _fail("HYPOTHESIS_NOT_TESTABLE", "campaign hypothesis is not TESTING or VALIDATED")
+        _fail(
+            "HYPOTHESIS_NOT_TESTABLE",
+            "campaign hypothesis is not TESTING, SELECTED or VALIDATED",
+        )
     if team.status != TeamStatus.ACTIVE or team.active_runtime_binding_id != binding.id:
         _fail("TEAM_RUNTIME_INACTIVE", "team does not own the campaign runtime binding")
     if (
@@ -449,3 +456,342 @@ def transition_prospect_journey(
         request_id=request_id,
     )
     return journey
+
+
+@dataclass(frozen=True, slots=True)
+class JourneyAdmissionResult:
+    journey_id: UUID
+    status: str
+    created: bool
+    evidence_count: int
+    gate_count: int
+    score_component_count: int
+    handoff_id: UUID | None
+
+
+_SHADOW_PREDICATE_SCOPE = {
+    "LEGAL_ENTITY_STATUS": EvidenceScope.ENTITY_IDENTITY,
+    "REGISTRATION_IDENTITY": EvidenceScope.ENTITY_IDENTITY,
+    "OFFICIAL_DOMAIN_OWNERSHIP": EvidenceScope.ENTITY_IDENTITY,
+    "DIRECT_ACCOUNT_ROLE": EvidenceScope.DIRECT_CHAIN,
+    "ONE_HOP_DOWNSTREAM": EvidenceScope.DIRECT_CHAIN,
+    "MAKE_OR_BUY": EvidenceScope.MAKE_BUY,
+    "ACTIVE_BUYER_SIGNAL": EvidenceScope.DEMAND,
+    "SIGNAL_FRESHNESS": EvidenceScope.DEMAND,
+}
+
+
+@transaction.atomic
+def admit_qualified_prospect_journey(
+    *,
+    organization_id: UUID | str,
+    campaign_id: UUID | str,
+    search_run_id: UUID | str,
+    legal_entity_id: UUID | str,
+    request_id: str = "",
+) -> JourneyAdmissionResult:
+    """Idempotently materialise one qualified entity as a ProspectJourney.
+
+    Admission consumes the *latest* ``ShadowQualificationDecision`` of the
+    given LIVE search run for the given legal entity.  The hard gate is
+    deterministic: the recommendation must be ``CANARY_CANDIDATE`` (all eight
+    qualification predicates PASS with fetch-verified evidence) and the
+    campaign must share the study's LIVE lineage (mandate / hypothesis /
+    product snapshot / runtime binding).  One qualified entity yields exactly
+    one Journey per campaign: the ``(campaign, normalized_account_key)``
+    unique constraint backs the idempotent replay, so a duplicate enterprise
+    (or a re-run) returns the existing Journey instead of creating a second
+    one.
+
+    The admission freezes the decision's evidence links as Journey evidence
+    and predicate gate rows.  It creates no channel endpoint, page, delivery
+    intent, message, send authorization, or external side effect.
+    """
+    try:
+        campaign = (
+            AutopilotCampaign.objects.select_for_update(of=("self",))
+            .select_related(
+                "team",
+                "mandate",
+                "hypothesis",
+                "product_snapshot",
+                "runtime_binding",
+                "experiment",
+            )
+            .get(id=campaign_id, organization_id=organization_id)
+        )
+    except AutopilotCampaign.DoesNotExist:
+        _fail("CAMPAIGN_NOT_FOUND", "campaign was not found in the organization")
+    now = timezone.now()
+    team = campaign.team
+    mandate = campaign.mandate
+    binding = campaign.runtime_binding
+    if (
+        campaign.execution_mode != ExecutionMode.LIVE
+        or campaign.simulation
+        or campaign.status != AutopilotCampaignStatus.RUNNING
+    ):
+        _fail("CAMPAIGN_NOT_RUNNABLE", "live shadow admission requires a RUNNING LIVE campaign")
+    if campaign.hypothesis.status not in {
+        ProductMarketHypothesisStatus.TESTING,
+        ProductMarketHypothesisStatus.SELECTED,
+        ProductMarketHypothesisStatus.VALIDATED,
+    }:
+        _fail(
+            "HYPOTHESIS_NOT_TESTABLE",
+            "campaign hypothesis is not TESTING, SELECTED or VALIDATED",
+        )
+    if not _campaign_parent_is_running(campaign):
+        _fail("CAMPAIGN_NOT_RUNNABLE", "campaign and its parent must be running")
+    if team.status != TeamStatus.ACTIVE:
+        _fail("TEAM_RUNTIME_INACTIVE", "campaign team is not ACTIVE")
+    if (
+        mandate.status != MandateStatus.ACTIVE
+        or mandate.version != campaign.mandate_version
+        or mandate.effective_from > now
+        or (mandate.expires_at is not None and mandate.expires_at <= now)
+    ):
+        _fail("MANDATE_FENCE_MISMATCH", "campaign mandate is not effective and ACTIVE")
+    if (
+        binding.desired_state != RuntimeDesiredState.RUNNING
+        or binding.observed_state != RuntimeObservedState.RUNNING
+        or binding.activation_epoch != campaign.activation_epoch
+        or binding.generation != campaign.binding_generation
+    ):
+        _fail("RUNTIME_BINDING_FENCE_MISMATCH", "campaign binding fence is stale")
+
+    from market_research.models import (
+        LegalEntityIdentity,
+        QualificationPredicate,
+        SearchRun,
+        SearchRunStatus,
+        ShadowQualificationDecision,
+    )
+
+    try:
+        run = SearchRun.objects.select_related(
+            "study__mandate",
+            "study__product_snapshot",
+            "study__runtime_binding",
+        ).get(
+            id=search_run_id,
+            organization_id=organization_id,
+        )
+    except SearchRun.DoesNotExist:
+        _fail("SEARCH_RUN_NOT_FOUND", "search run was not found in the organization")
+    if run.execution_mode != ExecutionMode.LIVE or run.simulation:
+        _fail("ADMISSION_REQUIRES_LIVE_RUN", "admission requires a LIVE shadow search run")
+    if run.status != SearchRunStatus.COMPLETED:
+        _fail("ADMISSION_RUN_NOT_COMPLETED", "admission requires a completed search run")
+    try:
+        entity = LegalEntityIdentity.objects.get(
+            id=legal_entity_id,
+            organization_id=organization_id,
+        )
+    except LegalEntityIdentity.DoesNotExist:
+        _fail("LEGAL_ENTITY_NOT_FOUND", "legal entity was not found in the organization")
+    study = run.study
+    if (
+        campaign.mandate_id != study.mandate_id
+        or campaign.mandate_version != study.mandate_version
+        or campaign.hypothesis_id != study.product_market_hypothesis_id
+        or campaign.product_snapshot_id != study.product_snapshot_id
+        or campaign.runtime_binding_id != study.runtime_binding_id
+    ):
+        _fail("ADMISSION_CAMPAIGN_LINEAGE_MISMATCH", "campaign lineage does not match the study")
+    if now < study.admitted_at or now >= study.expires_at:
+        _fail("LIVE_SHADOW_RUNTIME_FENCE_CHANGED", "study is outside its admission window")
+
+    decision = (
+        ShadowQualificationDecision.objects.select_related("buyer_signal")
+        .prefetch_related("evidence_links__evidence_snapshot")
+        .filter(
+            organization_id=organization_id,
+            search_run=run,
+            legal_entity=entity,
+        )
+        .order_by("-decision_version", "-created_at", "-id")
+        .first()
+    )
+    if decision is None:
+        _fail("QUALIFICATION_DECISION_REQUIRED", "no qualification decision exists for the entity")
+    if (
+        decision.recommendation != "CANARY_CANDIDATE"
+        or decision.qualification_level != "ACTIVE_BUYER_SIGNAL"
+        or not decision.shadow_only
+        or decision.customer_side_effects
+    ):
+        _fail(
+            "ADMISSION_CANARY_GATE_NOT_MET",
+            "only a CANARY_CANDIDATE decision can be admitted",
+        )
+
+    stable_key = entity.registration_identifier or entity.official_domain
+    if not stable_key:
+        _fail("ADMISSION_ENTITY_UNSTABLE", "entity has no stable registration or domain key")
+    normalized_account_key = f"legal-entity:{entity.jurisdiction}:{stable_key}"
+    legal_entity_key = f"legal-entity:{entity.id}"
+    account_profile = {
+        "identity_hash": entity.identity_hash,
+        "jurisdiction": entity.jurisdiction,
+        "legal_name": entity.legal_name,
+        "normalized_legal_name": entity.normalized_legal_name,
+        "official_domain": entity.official_domain,
+        "operating_status": entity.operating_status,
+        "registration_identifier": entity.registration_identifier,
+        "verified_at": entity.verified_at.isoformat(),
+    }
+
+    existing = (
+        ProspectJourney.objects.select_for_update()
+        .filter(campaign=campaign, normalized_account_key=normalized_account_key)
+        .first()
+    )
+    if existing is not None:
+        existing_hashes = set(existing.gate_results.values_list("input_hash", flat=True))
+        if existing.account_profile != account_profile or existing_hashes != {
+            decision.decision_input_hash
+        }:
+            _fail(
+                "JOURNEY_ADMISSION_KEY_REUSED",
+                "campaign/account key already exists with different inputs",
+            )
+        return JourneyAdmissionResult(
+            journey_id=existing.id,
+            status=existing.status,
+            created=False,
+            evidence_count=existing.evidence_objects.count(),
+            gate_count=existing.gate_results.count(),
+            score_component_count=existing.score_components.count(),
+            handoff_id=existing.handoff_id,
+        )
+    if campaign.journeys.count() >= campaign.target_count:
+        _fail("CAMPAIGN_TARGET_REACHED", "campaign target count is already satisfied")
+
+    journey = ProspectJourney.objects.create(
+        organization_id=campaign.organization_id,
+        execution_mode=ExecutionMode.LIVE,
+        correlation_id=campaign.correlation_id,
+        simulation=False,
+        scenario_id=None,
+        campaign=campaign,
+        mandate=campaign.mandate,
+        mandate_version=campaign.mandate_version,
+        hypothesis=campaign.hypothesis,
+        product_snapshot=campaign.product_snapshot,
+        runtime_binding=campaign.runtime_binding,
+        activation_epoch=campaign.activation_epoch,
+        binding_generation=campaign.binding_generation,
+        normalized_account_key=normalized_account_key,
+        legal_entity_key=legal_entity_key,
+        account_profile=account_profile,
+        account_type="LEGAL_ENTITY",
+        evidence_refs=[],
+        account_gate_status=GateOutcome.PASS,
+        account_match_score=Decimal("100.000"),
+        priority_band="A",
+        risks=[],
+        unknowns=[],
+        delivery_readiness=DeliveryReadiness.NOT_READY,
+        status=JourneyStatus.DISCOVERED,
+        version=1,
+    )
+    links = list(decision.evidence_links.all())
+    evidence_rows: list[EvidenceObject] = []
+    evidence_refs_by_predicate: dict[str, set[str]] = {}
+    for link in links:
+        evidence = link.evidence_snapshot
+        # 同一证据可支撑多个谓词（registry 记录同时支撑身份与状态谓词）；
+        # 每条 (evidence, predicate) 物化一行，evidence_ref 以谓词限定以
+        # 满足 journey_evidence_ref_uniq(journey, evidence_ref) 约束。
+        evidence_ref = f"shadow-evidence:{evidence.id}:{link.predicate_code}"
+        evidence_refs_by_predicate.setdefault(link.predicate_code, set()).add(evidence_ref)
+        row = EvidenceObject(
+            organization_id=journey.organization_id,
+            execution_mode=journey.execution_mode,
+            correlation_id=journey.correlation_id,
+            simulation=journey.simulation,
+            scenario_id=journey.scenario_id,
+            journey=journey,
+            evidence_ref=evidence_ref,
+            scope=_SHADOW_PREDICATE_SCOPE[link.predicate_code],
+            source_type=evidence.source_id,
+            source_tier=evidence.evidence_level,
+            provider_name=evidence.source_id,
+            provider_version=evidence.source_policy_version,
+            source_url=evidence.source_uri,
+            canonical_url=evidence.source_uri,
+            external_source_id=evidence.document_id,
+            fetched_at=evidence.captured_at,
+            published_at=evidence.published_at,
+            observed_at=evidence.captured_at,
+            content_hash=evidence.source_content_hash,
+            locator=evidence.source_ref,
+            excerpt=evidence.sanitized_content[:2000],
+            legal_basis=evidence.authorization_basis,
+            license_ref="",
+            retention_policy=evidence.source_policy_version,
+            language="",
+            country=entity.jurisdiction,
+            subject_entity_ref=legal_entity_key,
+            predicate=link.predicate_code,
+            object_value={},
+            epistemic_type=EpistemicType.VERIFIED_FACT,
+            confidence=Decimal("1.0000"),
+            valid_until=evidence.expires_at,
+            contradiction_refs=[],
+            extraction_model_version="",
+            extraction_prompt_version="",
+        )
+        evidence_rows.append(row)
+    for row in evidence_rows:
+        row.save()
+    journey.evidence_refs = [str(row.id) for row in evidence_rows]
+    journey.save(update_fields=["evidence_refs", "updated_at"])
+
+    for code in QualificationPredicate.values:
+        outcome = decision.predicate_outcomes[code]
+        GateResult.objects.create(
+            organization_id=journey.organization_id,
+            execution_mode=journey.execution_mode,
+            correlation_id=journey.correlation_id,
+            simulation=journey.simulation,
+            scenario_id=journey.scenario_id,
+            journey=journey,
+            gate_code=code,
+            critical=True,
+            outcome=GateOutcome(outcome),
+            required_predicates=[code],
+            evidence_refs=sorted(evidence_refs_by_predicate.get(code, set())),
+            contrary_evidence_refs=[],
+            reason_codes=[f"{code}_{outcome}"],
+            rule_version=decision.rule_version,
+            input_hash=decision.decision_input_hash,
+            evaluated_at=decision.evaluated_at,
+        )
+    AuditEvent.objects.create(
+        organization_id=journey.organization_id,
+        execution_mode=journey.execution_mode,
+        actor_type=ActorType.SYSTEM,
+        actor_id="growth-journey-service",
+        action="prospect_journey.admitted",
+        entity_type="ProspectJourney",
+        entity_id=journey.id,
+        before={},
+        after={
+            "campaign_id": str(campaign.id),
+            "decision_input_hash": decision.decision_input_hash,
+            "decision_version": decision.decision_version,
+            "normalized_account_key": normalized_account_key,
+        },
+        request_id=request_id,
+    )
+    return JourneyAdmissionResult(
+        journey_id=journey.id,
+        status=journey.status,
+        created=True,
+        evidence_count=len(evidence_rows),
+        gate_count=len(links),
+        score_component_count=0,
+        handoff_id=None,
+    )

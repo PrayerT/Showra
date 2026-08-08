@@ -40,6 +40,7 @@ from .pii_safety import (
 
 LIVE_SOURCE_FETCH_CONTRACT_VERSION = "live-source-fetch-contract-v1"
 ORIGIN_FETCH_RECEIPT = "ORIGIN_FETCH_RECEIPT"
+REGISTRY_RECORD = "REGISTRY_RECORD"
 
 HttpsUrlText = Annotated[StrictStr, Field(min_length=9, max_length=2048)]
 SanitizedDocumentText = Annotated[StrictStr, Field(min_length=1, max_length=100_000)]
@@ -264,7 +265,7 @@ class SourceFetchSnapshotV1(StrictProviderDTO):
     source_uri: HttpsUrlText
     execution_mode: Literal[ExecutionMode.LIVE] = ExecutionMode.LIVE
     scenario_id: Literal[None] = None
-    evidence_level: Literal["ORIGIN_FETCH_RECEIPT"] = ORIGIN_FETCH_RECEIPT
+    evidence_level: Literal["ORIGIN_FETCH_RECEIPT", "REGISTRY_RECORD"] = ORIGIN_FETCH_RECEIPT
     media_type: Literal["application/pdf"] = "application/pdf"
     authorization_basis: Literal[DataAuthorizationBasis.PUBLIC_CORPORATE] = (
         DataAuthorizationBasis.PUBLIC_CORPORATE

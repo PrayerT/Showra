@@ -509,3 +509,211 @@ def create_dry_run_experiment_campaign(
         request_fingerprint=fingerprint,
         created=True,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class LiveShadowCampaignCreationResult:
+    experiment_id: UUID
+    campaign_id: UUID
+    study_id: UUID
+    operation_key: str
+    request_fingerprint: str
+    experiment_created: bool
+    campaign_created: bool
+
+
+@transaction.atomic
+def create_live_shadow_campaign(
+    *,
+    organization_id: UUID | str,
+    study_id: UUID | str,
+    target_count: int,
+    daily_delivery_limit: int | None = None,
+) -> LiveShadowCampaignCreationResult:
+    """Turn one Live Shadow study lineage into its first LIVE campaign.
+
+    The study already pins the LIVE lineage (mandate, runtime binding,
+    product snapshot, hypothesis); this service materialises that lineage as
+    one LIVE ``MarketExperiment`` + ``AutopilotCampaign`` so qualified
+    entities can be admitted as ``ProspectJourney`` records.  It creates no
+    Journey, Provider request, page, message, delivery intent, or external
+    side effect, and it never touches a simulation or DRY_RUN lineage.
+
+    Idempotent per ``(organization, study)``: a second call with the same
+    inputs returns the existing experiment/campaign with ``created=False``.
+    """
+    from market_research.models import LiveShadowStudy
+
+    if not isinstance(target_count, int) or isinstance(target_count, bool) or target_count < 1:
+        _fail("EXPERIMENT_INPUT_INVALID", "target_count must be a positive integer")
+    try:
+        study = (
+            LiveShadowStudy.objects.select_related(
+                "mandate__company_growth_team",
+                "runtime_binding",
+                "product_snapshot",
+                "product_market_hypothesis",
+            )
+            .get(organization_id=organization_id, id=study_id)
+        )
+    except LiveShadowStudy.DoesNotExist:
+        _fail("LIVE_SHADOW_STUDY_NOT_FOUND", "study was not found in the organization")
+    if study.execution_mode != ExecutionMode.LIVE or study.simulation:
+        _fail("LIVE_SHADOW_MODE_FENCE", "study lineage must be LIVE and not simulated")
+    hypothesis = study.product_market_hypothesis
+    if hypothesis is None:
+        _fail("LIVE_SHADOW_HYPOTHESIS_REQUIRED", "study has no selected hypothesis")
+    mandate = study.mandate
+    team = mandate.company_growth_team
+    binding = study.runtime_binding
+    now = timezone.now()
+    if now < study.admitted_at or now >= study.expires_at:
+        _fail("LIVE_SHADOW_RUNTIME_FENCE_CHANGED", "study is outside its admission window")
+    if (
+        mandate.status != MandateStatus.ACTIVE
+        or team.status != TeamStatus.ACTIVE
+        or binding.desired_state != RuntimeDesiredState.RUNNING
+        or binding.observed_state != RuntimeObservedState.RUNNING
+        or binding.activation_epoch != study.runtime_activation_epoch
+        or binding.generation != study.runtime_generation
+    ):
+        _fail("LIVE_SHADOW_RUNTIME_FENCE_CHANGED", "study runtime or mandate fence is stale")
+    if hypothesis.status not in {
+        ProductMarketHypothesisStatus.TESTING,
+        ProductMarketHypothesisStatus.SELECTED,
+    }:
+        _fail(
+            "LIVE_SHADOW_HYPOTHESIS_NOT_TESTABLE",
+            "study hypothesis is not TESTING or SELECTED",
+        )
+    study_budget = (Decimal(study.budget_limit_micros) / Decimal(1_000_000)).quantize(
+        Decimal("0.01")
+    )
+    if (
+        study_budget <= 0
+        or study_budget > mandate.experiment_budget_cap
+        or study_budget > mandate.total_budget
+    ):
+        _fail(
+            "LIVE_SHADOW_BUDGET_EXCEEDS_MANDATE",
+            "study budget must be positive and inside the mandate caps",
+        )
+    resolved_daily_limit = (
+        daily_delivery_limit if daily_delivery_limit is not None else mandate.daily_delivery_limit
+    )
+    if (
+        not isinstance(resolved_daily_limit, int)
+        or isinstance(resolved_daily_limit, bool)
+        or resolved_daily_limit < 1
+        or resolved_daily_limit > mandate.daily_delivery_limit
+    ):
+        _fail("LIVE_SHADOW_DAILY_LIMIT_INVALID", "daily limit must be positive and inside mandate")
+
+    experiment_key = f"live-shadow:{study.id}:experiment:v1"
+    campaign_key = f"live-shadow:{study.id}:campaign:v1"
+    fingerprint = _request_fingerprint(
+        {
+            "campaign_key": campaign_key,
+            "experiment_key": experiment_key,
+            "study_id": str(study.id),
+            "target_count": target_count,
+        }
+    )
+    experiment = (
+        MarketExperiment.objects.select_for_update()
+        .filter(
+            organization_id=organization_id,
+            team=team,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            operation_key=experiment_key,
+        )
+        .first()
+    )
+    experiment_created = False
+    if experiment is None:
+        experiment = MarketExperiment.objects.create(
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            correlation_id=binding.correlation_id,
+            team=team,
+            mandate=mandate,
+            mandate_version=mandate.version,
+            hypothesis=hypothesis,
+            product_snapshot=study.product_snapshot,
+            runtime_binding=binding,
+            activation_epoch=binding.activation_epoch,
+            binding_generation=binding.generation,
+            operation_key=experiment_key,
+            request_fingerprint=fingerprint,
+            version=1,
+            experiment_budget=study_budget,
+            target_sample_size=target_count,
+            daily_delivery_limit=resolved_daily_limit,
+            success_criteria={"qualified_outcomes": 1},
+            stop_conditions={"claim_violations": 1},
+            started_at=now,
+            evaluation_due_at=study.expires_at,
+            statistics={},
+            status=MarketExperimentStatus.RUNNING,
+        )
+        experiment_created = True
+    campaign = (
+        AutopilotCampaign.objects.select_for_update()
+        .filter(
+            organization_id=organization_id,
+            team=team,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            operation_key=campaign_key,
+        )
+        .first()
+    )
+    campaign_created = False
+    if campaign is None:
+        campaign = AutopilotCampaign.objects.create(
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            correlation_id=binding.correlation_id,
+            simulation=False,
+            scenario_id=None,
+            team=team,
+            mandate=mandate,
+            mandate_version=mandate.version,
+            hypothesis=hypothesis,
+            experiment=experiment,
+            growth_program=None,
+            product_snapshot=study.product_snapshot,
+            runtime_binding=binding,
+            activation_epoch=binding.activation_epoch,
+            binding_generation=binding.generation,
+            operation_key=campaign_key,
+            request_fingerprint=fingerprint,
+            version=1,
+            batch_ordinal=1,
+            execution_plan={
+                "lineage": "live-shadow-study",
+                "study_id": str(study.id),
+                "provider_binding_id": (
+                    str(study.search_provider_binding_id)
+                    if study.search_provider_binding_id is not None
+                    else None
+                ),
+            },
+            target_count=target_count,
+            budget_cap=study_budget,
+            status=AutopilotCampaignStatus.RUNNING,
+            started_at=now,
+            statistics={},
+        )
+        campaign_created = True
+    return LiveShadowCampaignCreationResult(
+        experiment_id=experiment.id,
+        campaign_id=campaign.id,
+        study_id=study.id,
+        operation_key=campaign_key,
+        request_fingerprint=fingerprint,
+        experiment_created=experiment_created,
+        campaign_created=campaign_created,
+    )

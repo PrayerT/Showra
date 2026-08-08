@@ -45,6 +45,8 @@ from providers.live_search_contracts import (
     LiveSourcePolicyV1,
 )
 from providers.live_source_fetch_contracts import (
+    ORIGIN_FETCH_RECEIPT,
+    REGISTRY_RECORD,
     LiveSourceFetchProviderV1,
     SourceFetchProviderConfigV1,
     SourceFetchRequestV1,
@@ -123,6 +125,12 @@ class MarketResearchConflict(MarketResearchLedgerError):
 
 class MarketResearchQualificationError(MarketResearchLedgerError):
     pass
+
+
+FETCHED_EVIDENCE_LEVEL_BY_SNAPSHOT_LEVEL = {
+    ORIGIN_FETCH_RECEIPT: EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
+    REGISTRY_RECORD: EvidenceLevel.OFFICIAL_REGISTRY_RECORD,
+}
 
 
 _LEDGER_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
@@ -3615,6 +3623,14 @@ def commit_source_fetch_receipt(
             "updated_at",
         ]
     )
+    fetched_evidence_level = FETCHED_EVIDENCE_LEVEL_BY_SNAPSHOT_LEVEL.get(
+        snapshot.evidence_level
+    )
+    if fetched_evidence_level is None or (
+        fetched_evidence_level.value
+        not in binding.source_policy_document.get("allowed_evidence_levels", [])
+    ):
+        raise MarketResearchScopeError("SOURCE_FETCH_EVIDENCE_LEVEL_NOT_ALLOWED")
     # 数据库 lineage trigger(0005)要求 source_document 完整复刻 fetched
     # 文档属性;attempt.source_document_hash 保持 intent 的 5 字段 digest,
     # evidence 自身的 source_document_hash 覆盖完整 10 字段内容。
@@ -3624,7 +3640,7 @@ def commit_source_fetch_receipt(
         "source_policy_hash": binding.source_policy_hash,
         "source_ref": attempt.source_ref,
         "source_uri": snapshot.source_uri,
-        "evidence_level": EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
+        "evidence_level": fetched_evidence_level.value,
         "source_content_hash": snapshot.snapshot_hash,
         "sanitized_content_hash": snapshot.sanitized_text_hash,
         "persisted_personal_data": False,
@@ -3664,7 +3680,7 @@ def commit_source_fetch_receipt(
         "source_ref": attempt.source_ref,
         "source_ref_document_hash": canonical_sha256(frozen_document),
         "source_uri": snapshot.source_uri,
-        "evidence_level": EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
+        "evidence_level": fetched_evidence_level.value,
         "source_document_hash": canonical_sha256(source_document),
     }
     evidence = _clean_save(
@@ -3686,7 +3702,7 @@ def commit_source_fetch_receipt(
             access_method=SourceAccessMethod(binding.access_method),
             captured_at=snapshot.captured_at,
             media_type=snapshot.media_type,
-            evidence_level=EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
+            evidence_level=fetched_evidence_level,
             source_content_hash=snapshot.snapshot_hash,
             sanitized_content=snapshot.sanitized_text,
             sanitized_content_hash=snapshot.sanitized_text_hash,
@@ -4240,6 +4256,160 @@ def evaluate_shadow_qualification(
                 )
             )
     return decision
+
+
+@transaction.atomic
+def derive_shadow_qualification(
+    *,
+    organization_id: UUID | str,
+    search_run_id: UUID | str,
+    legal_entity_id: UUID | str,
+    rule_version: str,
+    evaluated_at: datetime,
+) -> ShadowQualificationDecision:
+    """Deterministically derive the qualification gate from verified facts.
+
+    Predicate outcomes are derived only from ledger facts that carry their
+    own verification:
+    * the legal group (legal entity status / registration identity / official
+      domain ownership) from ``LegalEntityIdentity.verification_evidence``,
+      which must be a fetch-verified ``OFFICIAL_REGISTRY_RECORD``;
+    * the direct-account group (direct account role / one-hop downstream /
+      make-or-buy) and the active-buyer-signal group from the entity's most
+      recent buyer signal whose origin snapshot is fetch-verified.
+
+    Missing or unverified facts never fabricate a PASS — they resolve to
+    UNKNOWN (the recommendation becomes REVIEW, fail closed) and verified
+    contradictions resolve to FAIL (BLOCK).  The frozen
+    ``ShadowQualificationDecision`` is then produced by
+    ``evaluate_shadow_qualification``, which re-checks scope, freshness,
+    evidence levels and receipts before hashing and versioning the decision.
+    """
+    if evaluated_at.tzinfo is None:
+        raise MarketResearchConflict("QUALIFICATION_EVALUATION_TIME_MUST_BE_AWARE")
+    evaluated_at = evaluated_at.astimezone(UTC)
+    run = _get_scoped(SearchRun, organization_id=organization_id, object_id=search_run_id)
+    if run.execution_mode != ExecutionMode.LIVE or run.simulation:
+        raise MarketResearchScopeError("QUALIFICATION_REQUIRES_LIVE_SEARCH_RUN")
+    entity = _get_scoped(
+        LegalEntityIdentity,
+        organization_id=organization_id,
+        object_id=legal_entity_id,
+    )
+    if not run.candidate_observations.filter(resolved_identity=entity).exists():
+        raise MarketResearchScopeError("QUALIFICATION_ENTITY_OUTSIDE_RUN")
+
+    verification = entity.verification_evidence
+    verification_valid = (
+        verification.fetch_receipt_verified
+        and verification.evidence_level == EvidenceLevel.OFFICIAL_REGISTRY_RECORD
+        and verification.captured_at <= evaluated_at
+        and (verification.expires_at is None or verification.expires_at > evaluated_at)
+    )
+    if not verification_valid:
+        legal_status_outcome = PredicateOutcome.UNKNOWN
+        registration_outcome = PredicateOutcome.UNKNOWN
+        domain_outcome = PredicateOutcome.UNKNOWN
+    else:
+        legal_status_outcome = (
+            PredicateOutcome.PASS
+            if entity.operating_status == LegalEntityOperatingStatus.ACTIVE
+            else PredicateOutcome.FAIL
+        )
+        registration_outcome = (
+            PredicateOutcome.PASS if entity.registration_identifier else PredicateOutcome.UNKNOWN
+        )
+        domain_outcome = (
+            PredicateOutcome.PASS if entity.official_domain else PredicateOutcome.UNKNOWN
+        )
+
+    signal = (
+        BuyerSignalObservation.objects.select_related("source_evidence")
+        .filter(
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            legal_entity=entity,
+            source_evidence__fetch_receipt_verified=True,
+            source_evidence__evidence_level=EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
+        )
+        .order_by("-captured_at", "-id")
+        .first()
+    )
+    if signal is not None:
+        signal_evidence = signal.source_evidence
+        if signal_evidence.captured_at > evaluated_at or (
+            signal_evidence.expires_at is not None
+            and signal_evidence.expires_at <= evaluated_at
+        ):
+            signal = None
+    if signal is None:
+        direct_role_outcome = PredicateOutcome.UNKNOWN
+        one_hop_outcome = PredicateOutcome.UNKNOWN
+        make_or_buy_outcome = PredicateOutcome.UNKNOWN
+        active_signal_outcome = PredicateOutcome.UNKNOWN
+        signal_freshness_outcome = PredicateOutcome.UNKNOWN
+    else:
+        direct_role_outcome = PredicateOutcome.PASS
+        one_hop_outcome = PredicateOutcome.PASS
+        make_or_buy_outcome = PredicateOutcome.PASS
+        active_signal_outcome = PredicateOutcome.PASS
+        if signal.published_at is None:
+            signal_freshness_outcome = PredicateOutcome.UNKNOWN
+        elif (
+            signal.published_at > evaluated_at
+            or (signal.expires_at is not None and signal.expires_at <= evaluated_at)
+        ):
+            signal_freshness_outcome = PredicateOutcome.FAIL
+        else:
+            signal_freshness_outcome = PredicateOutcome.PASS
+
+    predicate_outcomes = {
+        QualificationPredicate.LEGAL_ENTITY_STATUS: legal_status_outcome,
+        QualificationPredicate.REGISTRATION_IDENTITY: registration_outcome,
+        QualificationPredicate.OFFICIAL_DOMAIN_OWNERSHIP: domain_outcome,
+        QualificationPredicate.DIRECT_ACCOUNT_ROLE: direct_role_outcome,
+        QualificationPredicate.ONE_HOP_DOWNSTREAM: one_hop_outcome,
+        QualificationPredicate.MAKE_OR_BUY: make_or_buy_outcome,
+        QualificationPredicate.ACTIVE_BUYER_SIGNAL: active_signal_outcome,
+        QualificationPredicate.SIGNAL_FRESHNESS: signal_freshness_outcome,
+    }
+    evidence_by_predicate = {
+        QualificationPredicate.LEGAL_ENTITY_STATUS: (verification.id,)
+        if legal_status_outcome == PredicateOutcome.PASS
+        else (),
+        QualificationPredicate.REGISTRATION_IDENTITY: (verification.id,)
+        if registration_outcome == PredicateOutcome.PASS
+        else (),
+        QualificationPredicate.OFFICIAL_DOMAIN_OWNERSHIP: (verification.id,)
+        if domain_outcome == PredicateOutcome.PASS
+        else (),
+        QualificationPredicate.DIRECT_ACCOUNT_ROLE: (signal.source_evidence_id,)
+        if direct_role_outcome == PredicateOutcome.PASS
+        else (),
+        QualificationPredicate.ONE_HOP_DOWNSTREAM: (signal.source_evidence_id,)
+        if one_hop_outcome == PredicateOutcome.PASS
+        else (),
+        QualificationPredicate.MAKE_OR_BUY: (signal.source_evidence_id,)
+        if make_or_buy_outcome == PredicateOutcome.PASS
+        else (),
+        QualificationPredicate.ACTIVE_BUYER_SIGNAL: (signal.source_evidence_id,)
+        if active_signal_outcome == PredicateOutcome.PASS
+        else (),
+        QualificationPredicate.SIGNAL_FRESHNESS: (signal.source_evidence_id,)
+        if signal_freshness_outcome == PredicateOutcome.PASS
+        else (),
+    }
+    return evaluate_shadow_qualification(
+        organization_id=organization_id,
+        search_run_id=run.id,
+        legal_entity_id=entity.id,
+        predicate_outcomes=predicate_outcomes,
+        evidence_by_predicate=evidence_by_predicate,
+        rule_version=rule_version,
+        evaluated_at=evaluated_at,
+        buyer_signal_id=signal.id if signal is not None else None,
+    )
 
 
 @transaction.atomic
@@ -5438,6 +5608,7 @@ __all__ = [
     "complete_search_run",
     "create_live_shadow_study",
     "create_search_provider_binding",
+    "derive_shadow_qualification",
     "evaluate_shadow_qualification",
     "fail_search_attempt",
     "fail_production_search_attempt",
