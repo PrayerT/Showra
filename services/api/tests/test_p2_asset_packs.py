@@ -85,9 +85,7 @@ def test_fixed_asset_pack_private_idempotent_and_approved_zip(pack_context):
         with Image.open(Path(tmp_path) / "private" / item.asset.storage_key) as image:
             assert image.size == (item.width, item.height)
 
-    before_approval = client.get(
-        reverse("asset-pack-download", args=[first.data["id"]]), **headers
-    )
+    before_approval = client.get(reverse("asset-pack-download", args=[first.data["id"]]), **headers)
     assert before_approval.status_code == 400
     for item in items:
         approved = client.post(
@@ -97,9 +95,7 @@ def test_fixed_asset_pack_private_idempotent_and_approved_zip(pack_context):
             **headers,
         )
         assert approved.status_code == 200
-    archive = client.get(
-        reverse("asset-pack-download", args=[first.data["id"]]), **headers
-    )
+    archive = client.get(reverse("asset-pack-download", args=[first.data["id"]]), **headers)
     assert archive.status_code == 200
     with zipfile.ZipFile(BytesIO(archive.content)) as bundle:
         names = bundle.namelist()

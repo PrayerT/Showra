@@ -8,7 +8,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("accounts", "0004_remove_idempotencyrecord_unique_idempotency_scope_and_more"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

@@ -86,8 +86,7 @@ class ExternalSystemConnectionSerializer(serializers.ModelSerializer):
         exposed = find_sensitive_config_keys(value)
         if exposed:
             raise serializers.ValidationError(
-                "普通连接配置不能保存明文密钥，请填写 credentials 凭据字段："
-                + ", ".join(exposed)
+                "普通连接配置不能保存明文密钥，请填写 credentials 凭据字段：" + ", ".join(exposed)
             )
         return value
 
@@ -178,9 +177,10 @@ class InventoryAlertRuleSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         rule_type = attrs.get("type", getattr(self.instance, "type", None))
-        if rule_type == "LOW_STOCK" and attrs.get(
-            "threshold", getattr(self.instance, "threshold", 0)
-        ) < 0:
+        if (
+            rule_type == "LOW_STOCK"
+            and attrs.get("threshold", getattr(self.instance, "threshold", 0)) < 0
+        ):
             raise serializers.ValidationError({"threshold": "库存阈值不能为负数。"})
         stale = attrs.get(
             "stale_after_minutes",

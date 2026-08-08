@@ -91,11 +91,7 @@ class NotificationSerializer(serializers.ModelSerializer):
         if request is None:
             return None
         receipt = next(
-            (
-                item
-                for item in notification.read_receipts.all()
-                if item.user_id == request.user.id
-            ),
+            (item for item in notification.read_receipts.all() if item.user_id == request.user.id),
             None,
         )
         return receipt.read_at if receipt else None

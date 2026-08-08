@@ -18,9 +18,7 @@ def test_cors_preflight_allows_workspace_headers(client, settings):
         reverse("capture-session-list"),
         HTTP_ORIGIN=origin,
         HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",
-        HTTP_ACCESS_CONTROL_REQUEST_HEADERS=(
-            "authorization,idempotency-key,x-organization-id"
-        ),
+        HTTP_ACCESS_CONTROL_REQUEST_HEADERS=("authorization,idempotency-key,x-organization-id"),
     )
 
     assert response.status_code == 200

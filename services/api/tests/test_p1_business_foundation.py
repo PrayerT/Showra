@@ -97,8 +97,17 @@ def test_owner_dashboard_uses_business_tables_date_range_and_role_scope():
 
     contact = BuyerContact.objects.create(organization=organization, name="Buyer")
 
-    def inquiry(number, *, assignee, created, due, acknowledged=None, status_value="SUBMITTED",
-                    closed=None, reason=""):
+    def inquiry(
+        number,
+        *,
+        assignee,
+        created,
+        due,
+        acknowledged=None,
+        status_value="SUBMITTED",
+        closed=None,
+        reason="",
+    ):
         item = Inquiry.objects.create(
             organization=organization,
             number=number,

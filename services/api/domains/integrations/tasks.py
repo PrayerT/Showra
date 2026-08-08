@@ -127,9 +127,7 @@ def run_scheduled_inventory_syncs():
             busy = locked.sync_runs.filter(
                 status__in=[SyncRunStatus.RUNNING, SyncRunStatus.RETRYING]
             ).exists()
-            locked.next_scheduled_at = now + timedelta(
-                minutes=locked.schedule_interval_minutes
-            )
+            locked.next_scheduled_at = now + timedelta(minutes=locked.schedule_interval_minutes)
             locked.save(update_fields=["next_scheduled_at", "updated_at"])
             if busy:
                 continue

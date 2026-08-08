@@ -94,9 +94,7 @@ class AssetPackItemStatus(models.TextChoices):
 
 class AssetPackItem(OrganizationScopedModel):
     pack = models.ForeignKey(AssetPack, on_delete=models.CASCADE, related_name="items")
-    asset = models.OneToOneField(
-        Asset, on_delete=models.CASCADE, related_name="asset_pack_item"
-    )
+    asset = models.OneToOneField(Asset, on_delete=models.CASCADE, related_name="asset_pack_item")
     ratio = models.CharField(max_length=16)
     width = models.PositiveIntegerField()
     height = models.PositiveIntegerField()

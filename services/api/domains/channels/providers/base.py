@@ -52,4 +52,3 @@ class ChannelProvider(Protocol):
         external_id: str,
         idempotency_key: str,
     ) -> dict: ...
-

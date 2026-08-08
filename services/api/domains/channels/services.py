@@ -89,9 +89,7 @@ def build_channel_content(*, connection, page, language):
             errors.append(
                 _error(
                     code="PAGE_LOCALIZATION_INCOMPLETE",
-                    message=(
-                        f"{language} 页面文案不完整：{', '.join(missing_page_fields)}。"
-                    ),
+                    message=(f"{language} 页面文案不完整：{', '.join(missing_page_fields)}。"),
                     field="page.configuration.localizations",
                     language=language,
                     fix_url=f"/pages/{page.id}?step=content&language={language}",
@@ -160,8 +158,7 @@ def build_channel_content(*, connection, page, language):
             (
                 item
                 for item in product.localizations.all()
-                if item.language == language
-                and item.status == ProductLocalizationStatus.PUBLISHED
+                if item.language == language and item.status == ProductLocalizationStatus.PUBLISHED
             ),
             None,
         )

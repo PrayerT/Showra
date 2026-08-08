@@ -97,9 +97,7 @@ def _normalize_import_error(error):
         "row": row_number,
         "field": str(error.get("field", "__row__")),
         "message": str(error.get("message", "")),
-        "original_row": {
-            str(key): str(value) for key, value in original_row.items()
-        }
+        "original_row": {str(key): str(value) for key, value in original_row.items()}
         if isinstance(original_row, dict)
         else {},
     }
@@ -213,9 +211,7 @@ class ExternalSystemConnectionTestView(OrganizationContextMixin, APIView):
         connection.tested_at = now
         connection.last_error_code = ""
         connection.last_health = health
-        connection.save(
-            update_fields=["tested_at", "last_error_code", "last_health", "updated_at"]
-        )
+        connection.save(update_fields=["tested_at", "last_error_code", "last_health", "updated_at"])
         AuditLog.objects.create(
             organization=request.organization,
             actor=request.user,
@@ -325,14 +321,8 @@ class ExternalSystemConnectionScheduleView(OrganizationContextMixin, APIView):
         serializer = IntegrationScheduleSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         connection.schedule_enabled = serializer.validated_data["enabled"]
-        connection.schedule_interval_minutes = serializer.validated_data[
-            "interval_minutes"
-        ]
-        connection.next_scheduled_at = (
-            timezone.now()
-            if connection.schedule_enabled
-            else None
-        )
+        connection.schedule_interval_minutes = serializer.validated_data["interval_minutes"]
+        connection.next_scheduled_at = timezone.now() if connection.schedule_enabled else None
         connection.save(
             update_fields=[
                 "schedule_enabled",
@@ -617,9 +607,7 @@ class FixtureWmsEventView(OrganizationContextMixin, APIView):
         )
         scenario = str(request.data.get("scenario", "update")).strip().lower()
         if scenario == "bad_signature":
-            event_id = str(
-                request.data.get("event_id") or f"fixture-rejected-{uuid.uuid4()}"
-            )[:160]
+            event_id = str(request.data.get("event_id") or f"fixture-rejected-{uuid.uuid4()}")[:160]
             _record_webhook_rejection(
                 connection=connection,
                 event_id=event_id,
@@ -636,9 +624,7 @@ class FixtureWmsEventView(OrganizationContextMixin, APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
         if scenario in {"rate_limited", "timeout"}:
-            classification = (
-                "RATE_LIMITED" if scenario == "rate_limited" else "UPSTREAM_TIMEOUT"
-            )
+            classification = "RATE_LIMITED" if scenario == "rate_limited" else "UPSTREAM_TIMEOUT"
             run = IntegrationSyncRun.objects.create(
                 organization=request.organization,
                 connection=connection,
@@ -863,6 +849,7 @@ class FixtureWmsEventView(OrganizationContextMixin, APIView):
         result.data["simulated"] = True
         result.data["scenario"] = scenario
         return result
+
 
 class ExternalSkuMappingListCreateView(OrganizationContextMixin, APIView):
     def get_connection(self, request, connection_id):
@@ -1173,9 +1160,11 @@ class InventoryAlertRuleListCreateView(OrganizationContextMixin, APIView):
     required_roles = WRITE_ROLES
 
     def get(self, request):
-        rules = InventoryAlertRule.objects.filter(
-            organization=request.organization
-        ).select_related("connection").order_by("name")
+        rules = (
+            InventoryAlertRule.objects.filter(organization=request.organization)
+            .select_related("connection")
+            .order_by("name")
+        )
         return Response(InventoryAlertRuleSerializer(rules, many=True).data)
 
     def post(self, request):
@@ -1239,9 +1228,9 @@ class InventoryAlertRuleDetailView(OrganizationContextMixin, APIView):
 
 class InventoryAlertListView(OrganizationContextMixin, APIView):
     def get(self, request):
-        alerts = InventoryAlert.objects.filter(
-            organization=request.organization
-        ).select_related("rule", "variant", "connection", "assigned_to", "assigned_by")
+        alerts = InventoryAlert.objects.filter(organization=request.organization).select_related(
+            "rule", "variant", "connection", "assigned_to", "assigned_by"
+        )
         if request.organization_membership.role not in {"OWNER", "ADMIN", "SALES"}:
             alerts = alerts.filter(assigned_to=request.user)
         if request.query_params.get("status"):
@@ -1268,9 +1257,7 @@ class InventoryAlertAcknowledgeView(OrganizationContextMixin, APIView):
         if alert.acknowledged_at is None:
             alert.acknowledged_by = request.user
             alert.acknowledged_at = timezone.now()
-            alert.save(
-                update_fields=["acknowledged_by", "acknowledged_at", "updated_at"]
-            )
+            alert.save(update_fields=["acknowledged_by", "acknowledged_at", "updated_at"])
             AuditLog.objects.create(
                 organization=request.organization,
                 actor=request.user,
@@ -1305,9 +1292,7 @@ class InventoryAlertAssignView(OrganizationContextMixin, APIView):
         alert.assigned_to = assignee
         alert.assigned_by = request.user
         alert.assigned_at = timezone.now()
-        alert.save(
-            update_fields=["assigned_to", "assigned_by", "assigned_at", "updated_at"]
-        )
+        alert.save(update_fields=["assigned_to", "assigned_by", "assigned_at", "updated_at"])
         AuditLog.objects.create(
             organization=request.organization,
             actor=request.user,

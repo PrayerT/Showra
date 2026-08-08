@@ -46,9 +46,7 @@ def _onboarding_actual_state(organization):
     from domains.products.models import Product, SourceType
 
     contact = (
-        organization.contact_settings
-        if isinstance(organization.contact_settings, dict)
-        else {}
+        organization.contact_settings if isinstance(organization.contact_settings, dict) else {}
     )
     company_profile = bool(organization.brand_name.strip()) and any(
         str(contact.get(key, "")).strip()
@@ -65,8 +63,7 @@ def _onboarding_actual_state(organization):
             and bool(str(product.name.get("value") or "").strip())
         )
         evidence_backed = bool(product.capture_session_id) or any(
-            attribute.source_type == SourceType.IMPORTED
-            for attribute in product.attributes.all()
+            attribute.source_type == SourceType.IMPORTED for attribute in product.attributes.all()
         )
         if product.status == "ACTIVE" or (confirmed_name and evidence_backed):
             has_real_product = True
@@ -86,9 +83,7 @@ def _onboarding_actual_state(organization):
 
 def _onboarding_payload(organization):
     business_defaults = (
-        organization.business_defaults
-        if isinstance(organization.business_defaults, dict)
-        else {}
+        organization.business_defaults if isinstance(organization.business_defaults, dict) else {}
     )
     onboarding = business_defaults.get("onboarding", {})
     stored_steps = onboarding.get("steps", {}) if isinstance(onboarding, dict) else {}
@@ -100,11 +95,7 @@ def _onboarding_payload(organization):
         if stored_status not in ONBOARDING_STATUSES:
             stored_status = "PENDING"
         effective_status = (
-            "COMPLETED"
-            if actual[key]
-            else "SKIPPED"
-            if stored_status == "SKIPPED"
-            else "PENDING"
+            "COMPLETED" if actual[key] else "SKIPPED" if stored_status == "SKIPPED" else "PENDING"
         )
         steps.append(
             {
@@ -365,12 +356,14 @@ class NotificationListView(OrganizationContextMixin, APIView):
     }
 
     def get(self, request):
-        notifications = Notification.objects.filter(organization=request.organization).filter(
-            models.Q(user__isnull=True) | models.Q(user=request.user)
-        ).prefetch_related(
-            models.Prefetch(
-                "read_receipts",
-                queryset=NotificationReadReceipt.objects.filter(user=request.user),
+        notifications = (
+            Notification.objects.filter(organization=request.organization)
+            .filter(models.Q(user__isnull=True) | models.Q(user=request.user))
+            .prefetch_related(
+                models.Prefetch(
+                    "read_receipts",
+                    queryset=NotificationReadReceipt.objects.filter(user=request.user),
+                )
             )
         )
         return Response(

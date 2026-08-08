@@ -18,6 +18,7 @@ class LogicalTask(StrEnum):
     ATTRIBUTE_RESOLUTION = "attribute_resolution"
     ATTRIBUTE_BACKFILL = "attribute_backfill"
     CATEGORY_CLASSIFICATION = "category_classification"
+    PROMOTION_PROFILE_DRAFT = "promotion_profile_draft"
     SCENE_PLANNING = "scene_planning"
     COPY_GENERATION = "copy_generation"
     WHITE_BACKGROUND_EDIT = "white_background_edit"

@@ -57,8 +57,7 @@ class ChannelConnectionSerializer(serializers.ModelSerializer):
         exposed = find_sensitive_config_keys(value)
         if exposed:
             raise serializers.ValidationError(
-                "普通渠道配置不能保存明文密钥，请填写 credentials 凭据字段："
-                + ", ".join(exposed)
+                "普通渠道配置不能保存明文密钥，请填写 credentials 凭据字段：" + ", ".join(exposed)
             )
         return value
 

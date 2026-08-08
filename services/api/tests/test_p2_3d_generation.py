@@ -188,9 +188,7 @@ def test_fixture_3d_success_review_then_explicit_public(three_d_context):
         ("oversize", GenerationJobStatus.FAILED_FINAL, "fixture_3d_oversize", False),
     ],
 )
-def test_fixture_3d_failure_types(
-    three_d_context, scenario, status_value, failure_type, retryable
-):
+def test_fixture_3d_failure_types(three_d_context, scenario, status_value, failure_type, retryable):
     client, _, _, product, headers, _ = three_d_context
     with patch("domains.products.views.process_product_generation.delay"):
         response = client.post(
@@ -259,14 +257,10 @@ def test_wrong_product_cannot_pass_human_review_and_preview_hq_are_independent(
 
 
 @pytest.mark.django_db(transaction=True)
-def test_default_provider_requires_distinct_capture_angle_evidence(
-    three_d_context, settings
-):
+def test_default_provider_requires_distinct_capture_angle_evidence(three_d_context, settings):
     client, _, organization, product, headers, _ = three_d_context
     session = CaptureSession.objects.create(organization=organization, profile="QUALITY")
-    assets = list(
-        product.assets.filter(type=AssetType.ORIGINAL_IMAGE).order_by("created_at")
-    )
+    assets = list(product.assets.filter(type=AssetType.ORIGINAL_IMAGE).order_by("created_at"))
     for index, asset in enumerate(assets[:2]):
         media = CaptureMedia.objects.create(
             organization=organization,

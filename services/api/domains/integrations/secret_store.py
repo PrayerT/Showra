@@ -58,9 +58,7 @@ class LocalProtectedSecretStore:
             if not hmac.compare_digest(signature, expected):
                 raise ValueError
             stream = cls._keystream(nonce, len(ciphertext))
-            plaintext = bytes(
-                left ^ right for left, right in zip(ciphertext, stream, strict=True)
-            )
+            plaintext = bytes(left ^ right for left, right in zip(ciphertext, stream, strict=True))
             return json.loads(plaintext)
         except (ValueError, TypeError, json.JSONDecodeError) as error:
             raise SecretStoreError("Stored integration secret is invalid") from error

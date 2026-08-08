@@ -8,9 +8,7 @@ class FixtureWmsProvider:
 
     key = "fixture_wms"
     sandbox_token = "showra-sandbox-token"
-    capabilities = frozenset(
-        {"health", "warehouses.locations", "inventory.pull.incremental"}
-    )
+    capabilities = frozenset({"health", "warehouses.locations", "inventory.pull.incremental"})
     unsupported_capabilities = frozenset(
         {"sku.mapping.push", "inventory.export", "inventory.subscribe"}
     )
@@ -101,9 +99,7 @@ class FixtureWmsProvider:
             and (not selected or str(item.get("warehouse_id", "")) in selected)
         ]
         records.sort(key=lambda item: int(item.get("cursor", 0)))
-        next_cursor = str(
-            max([cursor_number, *(int(item.get("cursor", 0)) for item in records)])
-        )
+        next_cursor = str(max([cursor_number, *(int(item.get("cursor", 0)) for item in records)]))
         return {
             "records": records,
             "next_cursor": next_cursor,

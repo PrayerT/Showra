@@ -127,9 +127,9 @@ class ChannelConnectionListCreateView(OrganizationContextMixin, APIView):
     required_roles_by_method = {"POST": CONNECTION_ROLES}
 
     def get(self, request):
-        connections = ChannelConnection.objects.filter(
-            organization=request.organization
-        ).order_by("name")
+        connections = ChannelConnection.objects.filter(organization=request.organization).order_by(
+            "name"
+        )
         return Response(ChannelConnectionSerializer(connections, many=True).data)
 
     def post(self, request):
@@ -198,9 +198,7 @@ class ChannelConnectionActionView(OrganizationContextMixin, APIView):
                     credentials=connection_credentials(connection),
                 )
             except (ChannelProviderError, SecretStoreError) as error:
-                connection.last_error_code = str(
-                    getattr(error, "code", type(error).__name__)
-                )[:80]
+                connection.last_error_code = str(getattr(error, "code", type(error).__name__))[:80]
                 connection.last_error_message = str(error)
                 connection.last_error_at = now
                 connection.tested_at = now
@@ -266,9 +264,7 @@ class ChannelPublicationPublishView(OrganizationContextMixin, APIView):
 
     def post(self, request):
         def create():
-            connection, page, language, built, _ = _publication_validation(
-                request, request.data
-            )
+            connection, page, language, built, _ = _publication_validation(request, request.data)
             if not built["valid"]:
                 raise ValidationError({"publication": built["errors"]})
             publication, created = ChannelPublication.objects.get_or_create(
@@ -288,9 +284,7 @@ class ChannelPublicationPublishView(OrganizationContextMixin, APIView):
                 ChannelPublicationStatus.UNPUBLISHED,
                 ChannelPublicationStatus.FAILED,
             }:
-                raise ValidationError(
-                    {"publication": "该页面语言已有发布记录，请使用 update。"}
-                )
+                raise ValidationError({"publication": "该页面语言已有发布记录，请使用 update。"})
             publication.status = ChannelPublicationStatus.PUBLISHING
             publication.content_hash = built["content_hash"]
             publication.updated_by = request.user
@@ -321,9 +315,7 @@ class ChannelPublicationPublishView(OrganizationContextMixin, APIView):
                 content_hash=built["content_hash"],
                 actor=request.user,
             )
-            transaction.on_commit(
-                lambda: execute_channel_publication_run.delay(str(run.id))
-            )
+            transaction.on_commit(lambda: execute_channel_publication_run.delay(str(run.id)))
             AuditLog.objects.create(
                 organization=request.organization,
                 actor=request.user,
@@ -418,9 +410,7 @@ class ChannelPublicationActionView(OrganizationContextMixin, APIView):
                 content_hash=publication.content_hash,
                 actor=request.user,
             )
-            transaction.on_commit(
-                lambda: execute_channel_publication_run.delay(str(run.id))
-            )
+            transaction.on_commit(lambda: execute_channel_publication_run.delay(str(run.id)))
             AuditLog.objects.create(
                 organization=request.organization,
                 actor=request.user,
@@ -464,9 +454,7 @@ class ChannelPublicationDetailView(OrganizationContextMixin, APIView):
 
     def get(self, request, publication_id):
         publication = get_object_or_404(
-            ChannelPublication.objects.prefetch_related(
-                "items__product__variants", "runs"
-            ),
+            ChannelPublication.objects.prefetch_related("items__product__variants", "runs"),
             id=publication_id,
             organization=request.organization,
         )
@@ -643,9 +631,7 @@ class PublicChannelCallbackView(APIView):
                     payload=payload,
                     occurred_at=occurred_at,
                     status=(
-                        CallbackInboxStatus.IGNORED
-                        if rejection
-                        else CallbackInboxStatus.RECEIVED
+                        CallbackInboxStatus.IGNORED if rejection else CallbackInboxStatus.RECEIVED
                     ),
                     error_code=rejection or "",
                     processed_at=timezone.now() if rejection else None,
@@ -663,18 +649,14 @@ class PublicChannelCallbackView(APIView):
                         },
                     )
                 else:
-                    transaction.on_commit(
-                        lambda: process_channel_callback.delay(str(inbox.id))
-                    )
+                    transaction.on_commit(lambda: process_channel_callback.delay(str(inbox.id)))
         except IntegrityError:
             existing = ChannelCallbackInbox.objects.get(
                 connection=connection,
                 event_id=event_id,
             )
             classification = (
-                "DUPLICATE"
-                if existing.payload_hash == payload_hash
-                else "EVENT_ID_CONFLICT"
+                "DUPLICATE" if existing.payload_hash == payload_hash else "EVENT_ID_CONFLICT"
             )
             return Response(
                 {"accepted": False, "classification": classification},

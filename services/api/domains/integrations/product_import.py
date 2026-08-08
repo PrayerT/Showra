@@ -177,9 +177,7 @@ def parse_product_csv(uploaded_file, *, organization, connection, conflict_polic
     records = []
     seen_skus = set()
     seen_external_skus = set()
-    original_rows = {
-        row_number: row for row_number, row in enumerate(rows, start=2)
-    }
+    original_rows = {row_number: row for row_number, row in enumerate(rows, start=2)}
 
     for row_number, row in enumerate(rows, start=2):
         try:
@@ -231,7 +229,7 @@ def parse_product_csv(uploaded_file, *, organization, connection, conflict_polic
                 if existing_variant.sku != sku:
                     raise ProductImportRowError(
                         "external_sku_id",
-                        f"external_sku_id 已映射到 {existing_variant.sku}，与本行 sku 冲突"
+                        f"external_sku_id 已映射到 {existing_variant.sku}，与本行 sku 冲突",
                     )
                 if existing_product and existing_variant.product_id != existing_product.id:
                     raise ProductImportRowError(
@@ -270,7 +268,7 @@ def parse_product_csv(uploaded_file, *, organization, connection, conflict_polic
             if not (product_id or external_product_id or model_number):
                 raise ProductImportRowError(
                     "external_product_id",
-                    "必须填写 external_product_id、product_id 或 model_number 作为商品分组依据"
+                    "必须填写 external_product_id、product_id 或 model_number 作为商品分组依据",
                 )
             group_key = (
                 f"product:{product_id}"

@@ -483,8 +483,7 @@ def test_product_csv_errors_are_structured_downloadable_and_never_partially_writ
     assert Product.objects.filter(organization=organization).count() == before["products"]
     assert ProductVariant.objects.filter(organization=organization).count() == before["variants"]
     assert (
-        ExternalSkuMapping.objects.filter(organization=organization).count()
-        == before["mappings"]
+        ExternalSkuMapping.objects.filter(organization=organization).count() == before["mappings"]
     )
 
 

@@ -422,8 +422,7 @@ class OwnerCommandCenterView(OrganizationContextMixin, APIView):
                 continue
             accepted_amounts[currency] = str(
                 (
-                    Decimal(accepted_amounts.get(currency, "0"))
-                    + Decimal(row["value"] or 0)
+                    Decimal(accepted_amounts.get(currency, "0")) + Decimal(row["value"] or 0)
                 ).quantize(Decimal("0.01"))
             )
 
@@ -500,10 +499,9 @@ class OwnerCommandCenterView(OrganizationContextMixin, APIView):
                 )
             )
 
-        unassigned_rows = (
-            unassigned_inquiries.select_related("contact")
-            .order_by(F("effective_due_at").asc(nulls_last=True), "created_at", "id")[:5]
-        )
+        unassigned_rows = unassigned_inquiries.select_related("contact").order_by(
+            F("effective_due_at").asc(nulls_last=True), "created_at", "id"
+        )[:5]
         three_days_from_now = as_of + timedelta(days=3)
         for inquiry in unassigned_rows:
             buyer = inquiry.contact.company or inquiry.contact.name or "未填写客户"

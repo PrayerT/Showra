@@ -123,9 +123,7 @@ def normalize_provider_records(*, connection, payloads):
                 "on_hand_quantity": on_hand,
                 "available_quantity": available,
                 "reserved_quantity": reserved,
-                "inventory_status": _inventory_status(
-                    payload.get("inventory_status"), available
-                ),
+                "inventory_status": _inventory_status(payload.get("inventory_status"), available),
                 "source_updated_at": _source_time(payload.get("source_updated_at")),
                 "raw_payload": payload,
             }
@@ -222,8 +220,7 @@ def evaluate_inventory_alerts(connection, *, connection_failed=False):
             ).select_related("variant")
             for snapshot in snapshots:
                 key = (
-                    f"low:{snapshot.external_sku_id}:{snapshot.warehouse_id}:"
-                    f"{snapshot.location_id}"
+                    f"low:{snapshot.external_sku_id}:{snapshot.warehouse_id}:{snapshot.location_id}"
                 )
                 active[key] = {
                     "variant": snapshot.variant,
@@ -243,9 +240,7 @@ def evaluate_inventory_alerts(connection, *, connection_failed=False):
             )["value"]
             cutoff = timezone.now() - timedelta(minutes=rule.stale_after_minutes)
             if latest is None or latest < cutoff:
-                active["stale"] = {
-                    "details": {"latest_source_updated_at": latest}
-                }
+                active["stale"] = {"details": {"latest_source_updated_at": latest}}
         _reconcile_rule(rule, connection, active)
 
 

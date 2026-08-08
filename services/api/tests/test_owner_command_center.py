@@ -501,10 +501,13 @@ def test_owner_command_center_is_tenant_isolated_and_empty_safe():
         "accepted_quote_amounts_by_currency": {},
     }
     assert response.data["action_items"] == []
-    assert second_client.get(
-        reverse("owner-command-center"),
-        HTTP_X_ORGANIZATION_ID=str(first.id),
-    ).status_code == 401
+    assert (
+        second_client.get(
+            reverse("owner-command-center"),
+            HTTP_X_ORGANIZATION_ID=str(first.id),
+        ).status_code
+        == 401
+    )
 
 
 @pytest.mark.django_db

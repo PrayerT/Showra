@@ -8,7 +8,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("accounts", "0005_notificationreadreceipt"),
         ("assets", "0002_asset_review_metadata_asset_reviewed_at_and_more"),

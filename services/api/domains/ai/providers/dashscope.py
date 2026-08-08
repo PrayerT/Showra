@@ -83,6 +83,7 @@ class DashScopeProvider:
             LogicalTask.ATTRIBUTE_RESOLUTION,
             LogicalTask.ATTRIBUTE_BACKFILL,
             LogicalTask.CATEGORY_CLASSIFICATION,
+            LogicalTask.PROMOTION_PROFILE_DRAFT,
         }
         if request.logical_task not in structured_tasks:
             raise ProviderInputError(f"DashScope task {request.logical_task} is not implemented")

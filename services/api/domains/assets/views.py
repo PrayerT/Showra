@@ -143,9 +143,7 @@ def _pack_payload(pack):
         "generated_with_ai": pack.generated_with_ai,
         "items": [_pack_item_payload(item) for item in items],
         "download_ready": download_ready,
-        "download_url": (
-            f"/api/v1/asset-packs/{pack.id}/download" if download_ready else None
-        ),
+        "download_url": (f"/api/v1/asset-packs/{pack.id}/download" if download_ready else None),
         "created_at": pack.created_at,
         "updated_at": pack.updated_at,
     }
@@ -198,9 +196,7 @@ class ProductAssetPackListCreateView(OrganizationContextMixin, APIView):
 
 class AssetPackDetailView(OrganizationContextMixin, APIView):
     def get(self, request, pack_id):
-        pack = get_object_or_404(
-            AssetPack, id=pack_id, organization=request.organization
-        )
+        pack = get_object_or_404(AssetPack, id=pack_id, organization=request.organization)
         return Response(_pack_payload(pack))
 
 
@@ -258,9 +254,7 @@ class AssetPackItemApproveView(OrganizationContextMixin, APIView):
         item.status = AssetPackItemStatus.APPROVED
         item.reviewed_by = request.user
         item.reviewed_at = timezone.now()
-        item.save(
-            update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"]
-        )
+        item.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
         item.asset.qa_status = "PASSED"
         item.asset.public_visibility = "PRIVATE"
         item.asset.reviewed_by = request.user
@@ -290,9 +284,7 @@ class AssetPackItemApproveView(OrganizationContextMixin, APIView):
 
 class AssetPackDownloadView(OrganizationContextMixin, APIView):
     def get(self, request, pack_id):
-        pack = get_object_or_404(
-            AssetPack, id=pack_id, organization=request.organization
-        )
+        pack = get_object_or_404(AssetPack, id=pack_id, organization=request.organization)
         items = list(pack.items.select_related("asset").order_by("filename"))
         if pack.status != AssetPackStatus.APPROVED or len(items) != len(PACK_SPECS):
             raise ValidationError({"pack": "三张套图全部审批通过后才能下载 ZIP。"})
@@ -310,7 +302,5 @@ class AssetPackDownloadView(OrganizationContextMixin, APIView):
                     resolve_private_path(item.asset.storage_key).read_bytes(),
                 )
         response = HttpResponse(archive.getvalue(), content_type="application/zip")
-        response["Content-Disposition"] = (
-            f'attachment; filename="showra-asset-pack-{pack.id}.zip"'
-        )
+        response["Content-Disposition"] = f'attachment; filename="showra-asset-pack-{pack.id}.zip"'
         return response
