@@ -1,0 +1,411 @@
+# Showra Growth 甲方真实试点交付计划
+
+状态：`ACTIVE`  
+修订日期：2026-08-08  
+交付性质：`CLIENT PILOT / LIMITED LIVE`  
+核心原则：范围可以小，但甲方看到的业务值必须真实
+
+当前事实、运行快照和续接任务以 [`CURRENT_STATUS_AND_PLAN.md`](./CURRENT_STATUS_AND_PLAN.md) 为准；
+本文件保留详细交付顺序和验收边界。
+
+## 0. 当前交付预估（2026-08-08）
+
+本轮按四条互不重叠的工作线并行推进：运行基线与业务启动链、甲方可操作 Web、真实只读研究与
+Showra 页面、真实渠道与事件。停止新增与首个 Pilot 无关的安全抽象和未来协议。
+
+| 从当前时点计算 | 状态 | 可验收结果 |
+| --- | --- | --- |
+| `现在` | **已完成/部分完成** | PostgreSQL/Redis/Temporal/API/Web/三类 Worker 运行基线；Catalog 正式产品准备度；全新 Root 垂直 DRY_RUN；SANDBOX `CHANNEL_READY → PAGE_READY`；零副作用 LIVE 研究授权能力/边界；真实 Showra Page Provider；可消费既有 DELIVERY_READY 的 SMTP 持久账本与 Canary。LIVE Study/Search 尚未准入运行，服务器侧 `PAGE_READY → Message/Policy → DELIVERY_READY` 尚未实现 |
+| `+13～20h` | **进行中** | 真实 Account Discovery 进入 LIVE exact-operation 账本并在 Web 展示；候选明确标为 `UNVERIFIED / UNKNOWN / 不可发送` |
+| `+36～52h` | **待完成** | 官方来源复取与主体/直接客户核验、标准 Journey、真实页面与企业渠道进入 `DELIVERY_READY`；补齐 Campaign 活动级授权与最小操作 UI |
+| `+52～68h` | **待完成** | 受控真实发送、Provider receipt、页面/渠道事件、一次跟进、Handoff、异常恢复和交付回归 |
+
+预计从本次 R4 验收后再用 `13～20` 个有效开发小时形成“真实搜索候选可查看”的首个甲方版本；
+这些候选仍然只是带签名来源的企业主体线索，不伪装成已核验客户。并行推进 SourceFetch、Journey
+应用链和 Campaign 授权 UI 后，预计累计 `36～52` 个有效开发小时进入 `DELIVERY_READY`；预计累计
+`52～68` 个有效开发小时（多工作线并行约 `5～7` 个工作日）完成受控真实发送和事件闭环。
+其中 `AccountResearcher → SourceVerifier → 确定性资格门` 的最小接线约需 `16～22` 个有效开发小时；
+补齐完整状态、失败分支、只读 UI 与恢复测试约需 `20～30` 小时，已包含在上述累计区间内，不额外叠加。
+基础 SourceFetch Adapter 约需 `8～12` 小时，但要用官方登记与域名归属证据真正达到
+`VERIFIED_LEGAL_ENTITY / VERIFIED_DIRECT_ACCOUNT`，预计需要 `2～4` 个开发日，另加 `2～3` 小时的
+fresh PostgreSQL、Replay 与恢复验证。域名 DNS、邮件
+服务商审核、外部数据权限和甲方业务事实确认的等待时间不计入工程工时。
+
+当前审计基线：
+
+- P0 运行基线已通过、Git 基线仍进行中：已有 PostgreSQL 数据卷可幂等补齐六个最小权限运行角色，
+  `market_research.0012` 已在真实
+  PostgreSQL 应用；迁移漂移、49 项迁移/生命周期测试、模式隔离与 Broker 三 RPC 门禁通过。启动 Growth
+  API 后，`make growth-smoke` 已完整通过 PostgreSQL、Catalog/Growth 数据库隔离、Redis、Temporal、
+  API liveness/readiness、Celery、Agent Worker、Company Worker、Runtime probe 与 latest binding 的 5 条
+  history replay；全 binding Replay 使用 `make growth-runtime-check`，不能归因给 smoke。外部客户副作用
+  保持为 `0`。
+- 当前 Catalog 中 `50/50` 个 `PM-BATCH-*` 产品均为 `ACTIVE` 且存在当前 `PUBLISHED` snapshot head，
+  可以通过正式契约同步。
+- 这 50 个批量快照当前 `approved_claims`、`applications`、已知商业约束、已知产能和 CTA 均为
+  `0/50`；因此全部扫描，但不能伪造为全部 `READY`。组合中另有已发布的黄金产品
+  `PM-GEROTOR-001 粉末冶金内外转子组件`：当前快照已包含 1 条批准 Claim、1 个应用、已确认商业
+  约束、有效的 `AVAILABLE` 产能快照和 2 个 CTA，可直接用于首个准备度与营销链路。其余产品保持
+  真实的 `REVIEW/NOT_READY`，后续由 AI 提出草案、甲方只确认无法可靠推断的真实事实。
+- DashScope 与 Catalog 服务签名配置已存在；尚未发现真实邮件服务商、发信域名和 LIVE Webhook 配置。
+  第三方发送继续等待产品内 Campaign 授权。
+- 真实 DashScope Web Search 探针已收到正式接口 `200` 且 Provider receipt 校验通过。已修复客户端默认请求
+  压缩、适配器却禁止编码响应的矛盾，并补充随机 hash 不应误判为手机号的回归门禁（Provider 定向测试
+  `71 passed`）。当前粉末冶金查询的真实搜索元数据能返回 `3～9` 条原始命中，但旧 Buyer Evidence
+  路径在缺少可信发布时间时为 `0` 条可接纳 observation；不得把原始命中伪装成合格企业。独立的
+  `live-account-discovery-contract-v1` 与 DashScope `discover_accounts()` 已实现并通过定向测试，允许
+  常青企业页面以 `captured_at + SEARCH_METADATA_HINT` 进入未验证企业候选层，且固定 Buyer Signal 为
+  `UNKNOWN`、无发送权限。P2 当前缺口是把该独立结果类型接入 LIVE exact-operation 账本、加密 transfer、
+  PostgreSQL 持久化和 SourceFetch/主体核验，而不是放宽旧 Buyer Evidence 契约。
+- Catalog 已提供真实 Growth 页面服务边界：创建、发布、校验和停用均使用组织绑定的短期服务令牌；页面
+  冻结 ProductSnapshot、批准 Claim、证据 hash 与已通过 QA 的公开素材。2026-08-08 已用正式产品
+  `PM-GEROTOR-001` 和真实企业主体“江苏恒立液压股份有限公司”完成 HTTP 实测：创建 `201`、发布
+  `200`、校验 `READY/reachable=true`、公开读取 `200`。该企业仅用于隔离的 PageProvider SANDBOX
+  集成验证，不构成 LIVE 候选、客户证据或发送许可；若进入 Pilot，仍必须由 Agent 自主发现并由
+  SourceVerifier 重新核验。该次未执行外部发送。
+- 正式 Catalog 产品 `PM-GEROTOR-001` 已通过 Growth 的 LIVE readiness HTTP 线性化边界完成物化：
+  `execution_mode=LIVE` 且 `simulation=false`，`STRICT_V2` 的 11 个产品准备度门槛全部 `PASS`，最终为
+  `READY`。重复请求使用同一幂等键返回同一 run/snapshot，未重复写入。该预评估固定为
+  `authorization_effect=NONE` 且 `delivery_limit=0`，不授权市场研究或客户触达。
+- 已为该正式产品建立一份 `LIVE / DRAFT` 研究型 Mandate：范围仅限 `CN-JS` 和液压设备 OEM，
+  `allowed_channels=[]`、预算与发送额度均为 0、禁止客户触达。它仅作为 DRY_RUN 编排验收后切换到真实
+  产品研究链的已冻结边界，尚未激活；当前数据库 `SearchAttempt=0`、`SourceEvidenceSnapshot=0`，因此
+  不能表述为实际 LIVE 研究已经开始。
+- `authorize-and-start` 的正式 START 已由 Company Worker 送达 Temporal，固定 Mandate v2、Scenario v1
+  和 runtime binding，接管 4 个 Agent WorkItem/Artifact 并返回所选产品—市场假设；重复派发同一
+  outbox 返回 `noop`。失败分支 execution 已通过精确 Workflow ID/Run ID/epoch/generation/STOP intent
+  fence 收口，不会卡死控制面。2026-08-08 的全新 R4 lineage 已由一次 Mandate/团队启动命令自动产出 1 个
+  `PROMOTED` Experiment、1 个 `PROMOTE` GraduationDecision、1 个 `RAMPING` GrowthProgram、2 个
+  Completed Campaign、16 条 Journey、14 条 Delivered 模拟账本、12 个行为事件和 6 个 Handoff；
+  幂等重放返回原 START command，标准 STOP 后 Binding=`STOPPED`、Team=`READY`，客户侧外部副作用为 0。
+- 新版 Root 已在 Temporal 测试中打通 `Portfolio → Experiment/Journey v1 → Graduation →
+  GrowthProgram → Program Supervisor/Journey v2`。新 START 显式开启垂直切片；旧输入保持 Portfolio-only，
+  只有管理员在新 patch marker 下发出 WAKE 才会升级。完整 history Replayer 已通过；Worker 滚动发布
+  也已增加“同 build 由新 Worker 接管时不回退 current”的保护。R4 已在 PostgreSQL 最小权限 Worker
+  下验收该完整链；同时移除了只读 Team/Mandate 与 append-only Graduation/Event/Clock receipt 上错误的
+  `FOR UPDATE`，没有扩大数据库授权。该证据仍严格属于 `DRY_RUN/OFFLINE_REPLAY`，外部影响为 0。
+- Catalog Showra PageProvider 已完成跨 Worker 重启一致性：create/publish/validate 均回显并校验
+  组织、mode、simulation、content hash 和 controlled preview ref；disable 在服务端持锁校验后返回严格
+  `204`。狭范围 SANDBOX 页面服务已经能从标准 `CHANNEL_READY` Journey 调用 Catalog
+  `create → publish → validate`，持久化版本化 `PersonalizedPageVersion` 并进入 `PAGE_READY`；全程
+  不创建消息或发送。当前没有 SANDBOX/LIVE 的服务器侧消息、策略和 DeliveryReadiness 准备服务，
+  因此不能表述为标准 Journey 已自动到 `DELIVERY_READY`。SMTP Provider 已具备严格 TLS、企业身份、
+  收件人白名单、不可变审计内容、CAS at-most-once 持久账本和 `UNKNOWN` 禁止盲重试语义，默认关闭；
+  它只能消费已经存在的 SANDBOX DELIVERY_READY Journey，尚未进行任何真实网络发信。
+- 已新增零客户副作用的 LIVE 边界：管理员可把严格零预算、零渠道、零发送额度的研究型 Mandate 激活，
+  并从正式 Catalog 物化只读运行上下文；API 在 SourceFetch、页面、渠道和发送对象出现时 fail closed。
+- 甲方 Web 所依赖的组织上下文、Mandate、Portfolio dashboard、Journey 列表/详情/时间线与 Handoff
+  列表/详情已用真实 JWT 和组织头逐项 HTTP 验证，均返回 `200`；当前组织可读取 8 条 DRY_RUN Journey
+  和 3 条 Handoff。
+
+## 1. “Demo”的正式定义
+
+本项目中的 Demo 不是用假产品、假企业、假发送和假事件制作的展示环境，而是供甲方真实使用的受控
+试点版。它应当使用真实产品事实、真实公开企业来源、真实企业渠道、真实 Showra 页面和真实行为回传，
+并在甲方活动级授权后进行低频真实触达。
+
+Simulation Provider、fixture、TestModel 和 MockProvider 继续用于开发、回归和故障测试，但不得混入
+甲方 Pilot 的业务对象、指标或页面，不得被展示为真实企业、真实买家、真实发送或真实互动。
+
+甲方 Pilot 的目标用户旅程：
+
+```text
+登录并选择供应商企业
+→ Growth 通过版本化 Catalog API 读取全部真实可推广产品
+→ AI 生成并解释产品—市场机会与 GrowthMandate 建议
+→ 甲方确认真实商业边界并激活 Mandate
+→ AI 对多个产品—市场组合排序，并在授权并发度内启动实验
+→ AccountResearcher 自主生成查询并运行三轮真实公开信息研究
+→ SourceVerifier 独立复取官方/获准来源，核验企业主体、直接客户关系和企业渠道
+→ 为目标企业生成真实客户专属 Showra 页面
+→ 完成 Claim、渠道、频率、抑制和内容审计
+→ 甲方对本次 Campaign 进行一次活动级授权
+→ 系统按 Campaign 授权额度发送，并根据质量与风险动态调节后续批次
+→ 接收真实送达、页面访问、回复、询价或退订事件
+→ 自动执行一次允许的跟进，或创建真实 Handoff
+→ AI 根据真实结果继续、调整或停止下一轮
+```
+
+## 2. 真实值规则
+
+甲方可见业务结果必须同时满足：
+
+- `execution_mode = LIVE`、`simulation = false`，并使用独立 LIVE lineage。
+- 产品来自 Catalog 版本化 HTTP API 的真实 `ProductSnapshot`，保留 snapshot ID、版本和 hash。
+- 企业由 Agent 通过获准 Search Provider 自主发现，再由独立 SourceVerifier 复取真实公开来源；同时
+  保留 discovery/verification 两条 receipt、URL、抓取时间、Provider/version 和证据 hash。
+- `VERIFIED_LEGAL_ENTITY`、`VERIFIED_DIRECT_ACCOUNT` 与 `ACTIVE_BUYER_SIGNAL` 分层展示，不把公司名单
+  称为买家意向。
+- 企业渠道只能是公开企业渠道或甲方已授权的商业数据，保留来源、验证时间和授权依据。
+- Showra 页面真实创建、可访问、版本化并绑定企业、Campaign 和产品快照。
+- 发送必须有真实 Provider receipt；页面、送达、退信、回复、询价和退订必须来自真实 Provider/Webhook。
+- AI 推断、应用假设和未知项继续明确标注，不能伪装为企业事实。
+- Pilot 页面不得读取或汇总 DRY_RUN/SANDBOX 对象；测试结果只能出现在测试报告中。
+
+### 2.1 企业来源必须由 Agent 自主发现并独立验证
+
+正常路径的业务输入只有 Catalog 产品事实、GrowthMandate 与活动级授权，不包含用户上传的企业名单、
+网址、搜索结果或证据正文：
+
+```text
+AccountResearcher
+→ 自主生成 query 并调用获准 Search Provider
+→ 只产生 UNVERIFIED candidate + opaque source locator
+→ SourceVerifier 使用独立 SourceFetch/官方登记/官网归属来源重新取证
+→ 确定性 Evidence Gate 计算主体、直接客户关系和渠道资格
+→ PASS 才能创建后续 Journey；UNKNOWN 自动换来源/换企业或进入异常
+```
+
+Search metadata、摘要和发现 Agent 的判断只能用于排队，不能直接升级为企业事实。用户只处理真正的
+商业事实冲突、高价值机会和超出 Mandate 的异常，不承担日常找来源与验证工作。任何产品 API 都不得
+接收由浏览器提交的任意 source/evidence JSON；只能接受服务端签发并可追溯的引用。
+
+## 3. 首个 Pilot 的启动范围与扩展能力
+
+系统能力从首版就必须支持：
+
+- 多个甲方组织；每个组织有独立 `CompanyGrowthTeam`、Mandate、预算、Provider binding 和数据 lineage。
+- Catalog 全产品组合、多个产品—市场假设、可配置的实验并发度和跨实验企业去重。
+- 多地区、多直接客户类型、多价值主张和多语言模板；所有范围都受版本化 Mandate 约束。
+- 可替换并可并存的 Search、Showra Page、Channel 和 Event Provider registry。
+- 可配置 `target_count`、每日上限、总预算、企业频率、最大跟进次数和活动截止时间，不在代码中硬编码
+  “最多 10 家”。
+- 统一页面模块、Claim 审计、渠道能力、事件和 Handoff 契约，使新产品、行业和 Provider 通过配置与
+  conformance 接入，而不是复制业务链路。
+
+首个甲方从当前粉末冶金企业启动。系统不得设置永久的产品数量上限；每个运行窗口的有效额度由多层
+授权和实时状态共同计算：
+
+```text
+EffectiveCapacity = min(
+    Mandate允许额度,
+    Campaign授权额度,
+    剩余预算可支持额度,
+    Provider当前配额与并发容量,
+    企业级频率与抑制后可用额度,
+    当前合格目标企业数量,
+    风险与质量控制允许额度
+)
+```
+
+长期团队可以无限期持续工作，但每个 Campaign、批次、时间窗和 Provider 调用必须有界，以便暂停、
+对账、重试、去重和重新验证事实。下一批只重复同一任务模板，不修改领域模型或重新开发“大规模版本”。
+新国家、新渠道、预算上调和并发度提升需要新的 Mandate/Campaign 授权；AI 不能越权自行扩张。
+
+## 4. 当前代码基线与断点
+
+已经存在且应复用：
+
+- `CompanyGrowthTeam`、`GrowthMandate`、多 Agent WorkItem/Artifact/Event/Memory。
+- PostgreSQL 领域账本、Temporal Workflow、Activity、Replay 和 Continue-As-New。
+- ProductSnapshot、准备度、产品市场假设、Experiment、GraduationDecision、GrowthProgram、Campaign、
+  Journey、Followup、Suppression 和 Handoff。
+- Search、Showra Page、Channel、Event Provider 契约和 Simulation conformance suite。
+- LIVE Product Truth、Provider admission、operation fence、加密 transfer 和 Broker 安全基础。
+- Autopilot 设置、AI 经营看板和接管中心三个控制页面。
+
+必须补齐的产品断点：
+
+- Web 已具备登录、组织选择、Mandate 编辑/授权启动、Journey 详情/时间线和 Handoff 接受/解决；仍缺
+  自主发现/验证双来源链、LIVE-only 漏斗、Campaign 外发授权和完整甲方 Pilot 验收。
+- “授权并启动”已支持显式 `execution_profile + scenario_id`，能校验并幂等绑定正式 START outbox；
+  Autopilot Root 输入已改为 ref-only，Temporal dispatcher、Root Workflow、Worker 注册、真实 START
+  派发与状态查询已完成。Worker 自检已与 `market_research.0012` exact-operation ACL 对齐，未放宽权限。
+- DRY_RUN 50 产品验收仍使用测试 fixture；当前 Catalog 的 50 个 `PM-BATCH-*` 与黄金产品均已有真实
+  ACTIVE/PUBLISHED 快照，且黄金产品已完成 LIVE readiness 物化，但尚未接入完整 LIVE 获客链。
+- DRY_RUN Agent 使用 FunctionModel/TestModel；甲方 Pilot 尚未接入获准真实模型配置。
+- Root 已能通过 `authorize-and-start` 进入 Experiment、Graduation、GrowthProgram 和后续 Campaign；
+  仍需将长期 Program 控制、停止和 LIVE Pilot 状态完整暴露到甲方控制面。
+- 真实 Search/SourceFetch、发送和事件 Provider 尚未形成完整准入链；真实 Showra 页面服务边界和
+  SANDBOX `CHANNEL_READY→PAGE_READY` 已接入，LIVE verifier-PASS Journey 仍未接入。
+- Journey 详情/时间线和 Handoff 接受/解决已实现；当前缺口是让它们承载真实、独立验证后的 LIVE 数据。
+
+## 5. 实施顺序
+
+| 阶段 | 当前状态 | 主要剩余结论 |
+| --- | --- | --- |
+| P0 | 进行中 | 运行基线通过，但大量实现尚未形成可 review 的 Git 提交 |
+| P1 | 部分完成 | 真实产品/黄金产品/Mandate 基础存在；真实模型 lineage 和组合 Pilot 未闭环 |
+| P2 | 当前最高优先级 | 真实发现契约存在；缺独立 SourceVerifier、SourceFetch verified sink 和 Journey admission |
+| P3 | 部分完成 | Page/SMTP 能力存在；缺 verifier-PASS LIVE Journey 到 DELIVERY_READY |
+| P4 | 未准入 | Campaign 外发授权与真实 Canary 继续 HARD-BLOCK |
+| P5 | DRY_RUN 完成 | 真实 Webhook、一次跟进和 Handoff 尚未闭环 |
+| P6 | 界面主要能力完成 | 尚未用 LIVE 数据完成甲方端到端验收 |
+
+### P0：Git 与运行基线
+
+- 停止扩展与首个 Pilot 无关的安全抽象、V3 协议和通用平台能力。
+- 盘点 tracked/untracked 改动，按可审查边界建立基线提交。
+- 在一次性 PostgreSQL 17 环境完成现有 P0 安全迁移测试，但不让 P1 证明矩阵阻塞业务主线。
+- 运行 Ruff、迁移漂移、后端测试、Growth Web 门禁和当前 DRY_RUN 回归。
+
+完成标准：工作树可 review、bisect 和回退，现有 DRY_RUN 能力没有回归。
+
+### P1：真实产品组合与甲方授权
+
+1. 创建或复用甲方用户、供应商组织、Membership 和唯一 `CompanyGrowthTeam`。
+2. 通过 Catalog 版本化 HTTP API 同步全部真实可推广产品，不直接读取 Catalog 数据库。
+3. 对真实 ProductSnapshot 执行准备度评估；不完整产品保持 `REVIEW/NOT_READY`，不得为了展示通过。
+4. 使用获准真实模型生成 GrowthMandate 和产品—市场建议，保存模型、Prompt、输入和输出版本。
+5. AI 提议客户类型和渠道策略；甲方只确认禁止/允许边界、预算、可用发送身份、供应商自身产能事实和
+   转人工条件，不提供目标企业、来源或正向适配证据。
+6. `authorize-and-start` 必须启动正式 Portfolio Autopilot，而不是 `RUNTIME_PROBE`。
+
+完成标准：甲方不手选产品，AI 能根据真实产品事实排序多个产品—市场组合，并在 Mandate 允许的并发度
+内启动、暂停或替换实验。
+
+### P2：真实企业发现与验证
+
+- 首先接入一个获准、只读的 Search Provider 跑通真实链路，同时保持 registry 可注册多个 Provider；
+  每个新增 Provider 必须通过同一 conformance、数据许可、版本、限额和来源政策门禁。
+- 默认拒绝代理环境和任意外网，只允许 Provider 精确域名/IP/端口及安全重定向策略。
+- 运行三个独立定时研究轮次，冻结 query、cursor、Provider/version、来源、抓取时间和 content hash。
+- 归一化企业主体、官方域名和登记标识，保存直接采购关系证据，过滤竞争企业和产业链错层。
+- 禁止摄取受限制个人邮箱、电话或个人资料；只保留公开企业渠道或授权商业数据。
+- 重复企业不创建第二个 Journey；来源无净新增时输出 `ITERATE | STOP | INCONCLUSIVE`。
+- AccountResearcher 必须自主生成 query/cursor，不接受用户提供的企业或 URL；SourceVerifier 必须以
+  独立 WorkItem 和 Artifact 复取原始来源，不能复述 Search snippet 作为验证。
+- 主体、直接客户和渠道任一关键 predicate 为 UNKNOWN 时，系统在限额内自动尝试其他来源或企业；
+  日常来源不足不要求用户补链接，只有预算耗尽、来源冲突或高价值异常才创建 Handoff。
+
+实现顺序与有效开发工时：
+
+1. 新建可回放的 roster/runtime contract v2，增加 `SOURCE_VERIFIER`、WorkItem、Artifact 和数据库迁移：
+   `3～4h`。
+2. 将已有 `discover_accounts()` 接入 LIVE exact-operation 账本、加密 transfer 和
+   `SearchCandidateObservation` 持久化：`4～5h`。
+3. 接通 SourceFetch registry、Temporal Activity、`SourceFetchAttempt`、签名 receipt 和
+   `SourceEvidenceSnapshot` verified sink：`6～8h`。
+4. 复用 `LegalEntityIdentity` 与 `ShadowQualificationDecision` 完成确定性证据门和 Journey 幂等物化：
+   `3～5h`。
+5. 补只读双来源链 UI、换源/耗尽/歧义失败分支及恢复测试：额外 `4～8h`。
+
+前四项构成 `16～22h` 的最小自主发现与独立验证链；第五项完成后为 `20～30h` 的甲方可观察版本。
+
+完成标准：至少形成 5～10 个证据可复取的真实直接目标企业，且所有硬门槛和未知项有明确结果。
+
+### P3：真实 Showra 页面与企业渠道
+
+- 接通真实 `ShowraPageProvider`，为每个目标企业创建独立、版本化、可停用和可过期的页面。
+- 页面只使用批准 Claim；企业适配判断使用“可能适配”“建议验证”等边界表述。
+- 首先接通一个真实企业渠道 Provider，发现并验证公开企业邮箱或甲方授权渠道；统一能力契约必须支持
+  继续注册多个渠道，并由策略引擎为每个企业选择首选和最多一个备选渠道。
+- 建立真实发信身份、退订入口、抑制名单、企业级去重、每日限额和 Campaign 预算。
+- 完成页面可访问性、Claim 审计、内容审计和 DeliveryReadiness。
+
+完成标准：目标 Journey 达到 `DELIVERY_READY`，页面和渠道均可真实使用，但此时仍不得自行发送。
+
+### P4：活动级授权与真实 Canary
+
+- 甲方在界面明确看到产品、地区、客户类型、目标数、渠道、预算、每日上限和消息样例。
+- 甲方点击一次“授权本次 Campaign”，形成不可变授权快照和审计记录。
+- 授权冻结 SourceVerifier PASS 选择规则和额度；UI 不提供上传企业名单或逐家勾选批准作为正常路径，
+  REVIEW 企业不会进入自动发送集合。
+- Canary 批次大小由甲方和平台策略共同配置；`target_count`、每日额度和并发度来自 Campaign 授权，
+  不写死任何企业数量。
+- 发送前重新验证产品当前性、技术门槛、Claim、页面、渠道、频率、抑制、预算和策略决定。
+- 每个 DeliveryAttempt 使用幂等键和 Provider receipt；未知提交结果必须先查询或转人工，不能盲重发。
+- 真实拒绝、退订或投诉立即停止并进入跨 Campaign 抑制名单。
+
+说明：本计划授权实现真实发送能力，但不等于现在替甲方联系第三方。首次真实发送仍必须由甲方在产品
+内完成上述 Campaign 授权；开发测试不得代替该授权。
+
+扩量门根据甲方配置和观测指标决定，至少包括：直接客户证据覆盖、去重、受限制个人数据、退信、退订、
+投诉、重复发送、Provider 错误、预算和频率。安全关键指标不合格时自动降级或暂停；合格时可以从
+后续批次动态调节流量，不需要修改代码。
+
+完成标准：至少一封真实企业触达成功提交并可追溯；系统能够在不重新部署的情况下调整授权目标数，
+且重复发送和未授权发送均为 0。
+
+### P5：真实行为、跟进与 Handoff
+
+- 接收真实页面事件和 Channel webhook，验签并以 Provider event ID 幂等去重。
+- 已送达且达到跟进条件时最多自动跟进一次；回复、询价、索样、退订或投诉立即停止自动流程。
+- 真实高价值事件创建 Handoff，保存 Journey 时间线、原因码、证据和建议动作。
+- 接管中心支持详情、accept、resolve；只有服务端成功回执后更新界面。
+- AI 根据真实结果提出 `CONTINUE | ITERATE | STOP | PAUSE`，但不能自行扩大国家、渠道或总预算。
+
+完成标准：至少接收一个真实行为或渠道状态事件，并正确执行一次后续决策或人工接管。
+
+### P6：甲方可操作 Web 与试点验收
+
+- 完成登录、组织上下文和角色权限。
+- Autopilot 页面支持 Mandate 建议、确认、启动、暂停、恢复、唤醒和停止。
+- 经营看板有限轮询真实运行状态，展示来源、选择理由、漏斗、预算和 Provider 健康度。
+- Web 展示 discovery receipt 与独立 verification receipt，不提供把人工录入直接标成 VERIFIED 的入口。
+- 增加 Journey 列表、详情、证据、页面、DeliveryAttempt、事件和时间线。
+- 接管中心完成真实 Handoff 操作。
+- 每个数值显示 `LIVE`、来源和更新时间；不得混入 fixture 或 Simulation 数据。
+- 提供甲方账号、五分钟试用说明、授权说明、停止开关和已知限制。
+
+完成标准：甲方无需终端命令即可完成从激活 Mandate 到查看真实 Journey、授权 Campaign 和处理 Handoff
+的完整路径。
+
+## 6. Pilot 验收标准
+
+### 真实性
+
+- 所有产品来自真实 Catalog ProductSnapshot。
+- 所有企业和渠道有真实来源、时间戳和 Provider receipt。
+- 所有页面、发送和事件来自真实 Provider，`simulation=false`。
+- 不把企业名单、页面访问或普通回复表述为真实采购意向。
+- 甲方页面中 DRY_RUN/SANDBOX 业务记录数量必须为 0。
+
+### 自动化
+
+- 用户没有提供企业候选、来源网址、搜索结果或目标企业正向证据。
+- 所有普通 Journey 均由 AccountResearcher 自主发现并经独立 SourceVerifier 复取验证；人工参与只计入
+  异常和 Handoff。
+- 用户不手选产品或企业，不逐企业批准普通账户。
+- 用户或 CRM 导入的企业只能作为 `USER_ASSERTED_SEED`，不能直接变为 `VERIFIED` 或绕过验证；Campaign
+  授权冻结自动选择规则和额度，由系统从 SourceVerifier 通过的候选中自动选取。
+- 一个 Mandate 激活后，AI 自动完成产品选择、企业发现、筛选、页面和发送准备。
+- 每个 Campaign 最多一次甲方外发授权。
+- 三轮研究能够摄取净新增企业；没有新增时不重复创建 Journey。
+- pause/stop、回复、退订和投诉能及时停止后续动作。
+
+### 风险护栏
+
+- 未授权真实发送、重复发送、退订后发送和无证据 Claim 外发均为 0。
+- 技术门槛 FAIL、关键 UNKNOWN、渠道无效或页面不可用的 Journey 不得发送。
+- 价格、认证、交期、样品、合同和复杂适配必须转人工。
+- 受限制个人数据摄取为 0。
+
+## 7. 数量扩展与通用化要求
+
+数量和通用性属于交付能力，不作为“以后重写”的后续版本：
+
+- 组织、产品、假设、实验、Campaign 和 Journey 必须支持多租户、有界并发、分页和批处理。
+- 同一企业跨产品、跨 Campaign、跨渠道必须使用统一 legal-entity key 去重并共享频率/抑制状态。
+- Provider 通过 capability registry 和 conformance 接入；业务服务不能出现针对某个厂商的分支。
+- 行业差异通过版本化产品事实、硬门槛、页面模块、Prompt 和策略模板表达，不复制状态机。
+- 调度器必须同时支持探索新产品市场与利用已验证市场，并受组织预算和最大并发度约束。
+- Web 必须允许甲方配置目标量、批次、地区、客户类型、渠道、预算和并发度，并展示预计成本与风险。
+- 使用多个数量级完成容量、并发与恢复测试；具体测试规模是压测参数而非产品上限。测试数据可以模拟，
+  但甲方 Pilot 页面只展示真实 LIVE Journey。
+- 分级放量失败时保留已完成真实证据，暂停新增外部动作，不回退成模拟数据。
+
+自动报价、自动合同/NDA、无人监督复杂技术答复仍属于人工接管范围；这不是通用性不足，而是明确的
+责任边界。
+
+## 8. 停止规则
+
+以下事件立即暂停相关 Campaign 或整个 Pilot：
+
+- 产品事实、认证、产能或批准 Claim 失效。
+- 未授权发送、重复发送、跨租户访问、受限制个人数据或凭据泄漏。
+- 退订后仍发送、投诉、异常退信率或 Provider 数据许可变化。
+- 页面内容与冻结产品快照不一致。
+- AI 尝试扩大地区、渠道、预算或绕过 `BLOCK/REVIEW/DEFER`。
+
+除可复现 P0 外，不得用与首个 Pilot 无关的通用安全抽象或未来平台能力中断 P1～P6。
+
+## 9. 交付物
+
+- 可审查的 Git Pilot 基线。
+- 真实 Catalog、模型、Search、Showra Page、Channel 和 Event Provider 配置。
+- 甲方可操作的三个 Growth Web 页面。
+- 三轮真实研究、可配置批次的真实 Journey 和真实来源证据。
+- Campaign 授权、Canary 发送、事件、跟进和 Handoff 审计链。
+- 多租户、多产品市场、多 Provider 和多数量级 Journey 的容量与恢复证据。
+- Pilot 账号、试用说明、停止/恢复手册和已知限制。
