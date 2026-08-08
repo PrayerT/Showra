@@ -169,7 +169,7 @@ Catalog 尚未完成或不能宣称：
 | 多租户/数量 | DRY_RUN 已验收 | 3 租户 × 50 产品、共享 Worker、有界并发、稳定账本和零外发 | 不证明无限扩量、长期运行或真实获客 |
 | LIVE Shadow 安全基础 | `FOUNDATION_ACCEPTED` | split roles、RLS、operation fence、配额、transfer DTO、Broker/Provider 契约 | Slice 7 未完成；真实 Network/SourceFetch/Canary/发送不因该结论解锁 |
 | 真实产品准备度 | 部分完成 | `PM-GEROTOR-001` 已通过 LIVE `STRICT_V2` 11 门槛并物化 READY | READY 只说明产品事实，不授权研究或发送 |
-| 真实 Account Discovery | Provider 基础通过、生产未接线 | DashScope Web Search 探针 200、签名 receipt；`discover_accounts()` 合约可产出 UNVERIFIED 候选 | AccountResearcher 仍是无工具固定 proposal；新结果未接 LIVE exact-operation、持久化、SourceVerifier 和 Journey |
+| 真实 Account Discovery | `PG_ACCEPTED`（P2-2） | `discover_accounts()` 已接入 LIVE exact-operation 账本（reserve→broker START→receipt 幂等链）、加密 transfer、SearchCandidateObservation 持久化；operation_kind 冻结 ACCOUNT_DISCOVERY，候选强制 UNVERIFIED/UNKNOWN/metadata-only；search/discovery loader 双向 hard-block；DB 层 page/candidate scope trigger 按 operation_kind 分支；PG 集成套件 9/9 通过 | AccountResearcher 仍是无工具固定 proposal；候选固定 UNVERIFIED，SourceVerifier（P2-3）、资格门（P2-4）、Web 双来源链（P2-5）未接线 |
 | Showra 页面 | 部分完成 | Catalog 页面 Provider 已实测 create/publish/validate/disable；SANDBOX Journey 可到 PAGE_READY | 没有 SANDBOX/LIVE 的 Message、Policy 和 PAGE_READY→DELIVERY_READY 服务；固定企业实测不是 LIVE 候选证据 |
 | SMTP Channel | SANDBOX 能力已实现、默认关闭 | TLS、企业身份、白名单、持久账本、CAS at-most-once、UNKNOWN 禁止盲重试 | 只能消费已存在的 DELIVERY_READY Journey；没有服务端准备链、真实服务商/域名或 LIVE 发信；SMTP `SENT` 不等于最终送达 |
 | Webhook/跟进 | DRY_RUN 规则已实现 | HMAC、幂等、停止/抑制/Handoff 与一次跟进规则 | 入口拒绝 SANDBOX/LIVE；普通事件无 Inbox→Temporal 消费链；没有 LIVE timer/发送接线 |
@@ -263,7 +263,7 @@ LegalEntityIdentity、BuyerSignalObservation 和 ShadowQualificationDecision，�
 | 子项 | 状态 |
 | --- | --- |
 | 未验证企业候选契约 + DashScope Adapter | `FOUNDATION_ACCEPTED` |
-| Account Discovery 进入 LIVE exact-operation/PostgreSQL | `NOT_IMPLEMENTED / HARD_BLOCKED` |
+| Account Discovery 进入 LIVE exact-operation/PostgreSQL | `PG_ACCEPTED`（P2-2，9/9 集成测试） |
 | AccountResearcher 自主 query/cursor | `NOT_IMPLEMENTED`；当前是无工具固定 proposal |
 | SourceFetch Contract/Registry/Temporal 骨架 | `CONFORMANCE_FOUNDATION_ACCEPTED` |
 | 独立 SourceVerifier WorkItem/Artifact | `NOT_IMPLEMENTED` |

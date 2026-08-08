@@ -36,6 +36,11 @@ from .contracts import (
     StrictProviderDTO,
     canonical_sha256,
 )
+from .live_account_discovery_contracts import (
+    LiveAccountDiscoveryExecutionRequestV1,
+    LiveAccountDiscoveryProviderV1,
+    LiveAccountDiscoveryResultPageV1,
+)
 from .live_search_contracts import (
     LiveSearchCapabilitiesV1,
     LiveSearchExecutionRequestV1,
@@ -422,6 +427,67 @@ class _PinnedLiveSearchProvider:
             page.provider_capabilities_hash == self._capabilities_hash
             and self._provider.verify_search_receipt(page)
         )
+
+    def verify_account_discovery_receipt(
+        self,
+        page: LiveAccountDiscoveryResultPageV1,
+    ) -> bool:
+        self.assert_pinned()
+        if not isinstance(self._provider, LiveAccountDiscoveryProviderV1):
+            return False
+        return (
+            page.provider_capabilities_hash == self._capabilities_hash
+            and self._provider.verify_account_discovery_receipt(page)
+        )
+
+    def discover_accounts(
+        self,
+        request: LiveAccountDiscoveryExecutionRequestV1,
+    ) -> LiveAccountDiscoveryResultPageV1:
+        """Pinned account-discovery call gate, mirroring ``search``.
+
+        Only providers that implement the discovery protocol are callable;
+        buyer-evidence-only providers fail closed.  The discovery result must
+        pin to the exact attempt, binding, nonce, capabilities and query, and
+        must pass the provider's own discovery receipt verification.
+        """
+
+        self.assert_pinned()
+        try:
+            validated_request = LiveAccountDiscoveryExecutionRequestV1.model_validate(
+                request.model_dump(mode="python")
+            )
+        except (AttributeError, ValidationError) as exc:
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_REQUEST_INVALID",
+                "LIVE account discovery request failed the pinned registry boundary",
+            ) from exc
+        if validated_request.provider_capabilities_hash != self._capabilities_hash:
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_PROVIDER_BINDING_MISMATCH",
+                "LIVE account discovery request does not match the pinned capabilities",
+            )
+        if not isinstance(self._provider, LiveAccountDiscoveryProviderV1):
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_PROVIDER_UNSUPPORTED",
+                "pinned LIVE provider does not implement account discovery",
+            )
+        result = self._provider.discover_accounts(validated_request)
+        self.assert_pinned()
+        if (
+            result.query_id != validated_request.query.query_id
+            or result.search_attempt_ref != validated_request.search_attempt_ref
+            or result.provider_binding_ref != validated_request.provider_binding_ref
+            or result.request_nonce != validated_request.request_nonce
+            or result.provider_capabilities_hash != self._capabilities_hash
+            or result.query_hash != validated_request.query_hash
+            or not self._provider.verify_account_discovery_receipt(result)
+        ):
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_RECEIPT_INVALID",
+                "LIVE account discovery result failed exact attempt/provider verification",
+            )
+        return result
 
     def fetch(self, source: LiveSearchSourceRefV1) -> LiveSourceDocumentV1:
         self.assert_pinned()

@@ -4,7 +4,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("organizations", "0002_add_operator_role"),
         ("team_runtime", "0012_program_supervisor_child_ledger_access"),

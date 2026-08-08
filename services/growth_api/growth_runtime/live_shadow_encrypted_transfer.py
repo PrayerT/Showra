@@ -65,6 +65,11 @@ from pydantic import (
 )
 
 from providers.contracts import ExecutionMode, ProviderKind, canonical_sha256
+from providers.live_account_discovery_contracts import (
+    LiveAccountDiscoveryExecutionRequestV1,
+    LiveAccountDiscoveryProviderV1,
+    LiveAccountDiscoveryResultPageV1,
+)
 from providers.live_search_contracts import (
     LiveSearchExecutionRequestV1,
     LiveSearchResultPageV1,
@@ -3977,6 +3982,122 @@ class DeterministicNoSocketSearchProviderV1:
             expected_hmac,
         )
 
+    def discover_accounts(
+        self,
+        *,
+        request: LiveAccountDiscoveryExecutionRequestV1,
+        captured_at: datetime,
+    ) -> LiveAccountDiscoveryResultPageV1:
+        """Side-effect-free zero-candidate discovery page.
+
+        The no-socket provider can never produce a candidate: it exists to
+        prove the encrypted discovery call gate and receipt shape without any
+        network I/O.  The result stays pinned to the exact attempt/nonce.
+        """
+
+        self.search_call_count += 1
+        captured_at = _validate_now(captured_at)
+        provider_response_hash = canonical_sha256(
+            {
+                "execution_request_hash": canonical_sha256(request),
+                "no_socket": True,
+                "provider_id": self.provider_id,
+                "raw_results": [],
+            }
+        )
+        result_projection = {
+            "contract_version": "live-account-discovery-contract-v1",
+            "query_id": request.query.query_id,
+            "provider_id": self.provider_id,
+            "execution_mode": "LIVE",
+            "scenario_id": None,
+            "observations": [],
+            "next_cursor": None,
+            "raw_hit_count": 0,
+            "accepted_hit_count": 0,
+            "rejected_hit_count": 0,
+            "rejection_reason_counts": [],
+            "provider_response_hash": provider_response_hash,
+        }
+        result_set_hash = canonical_sha256(result_projection)
+        unsigned = {
+            "contract_version": "live-account-discovery-contract-v1",
+            "query_id": request.query.query_id,
+            "provider_id": self.provider_id,
+            "search_attempt_ref": request.search_attempt_ref,
+            "provider_binding_ref": request.provider_binding_ref,
+            "request_nonce": request.request_nonce,
+            "provider_capabilities_hash": request.provider_capabilities_hash,
+            "query_hash": request.query_hash,
+            "captured_at": captured_at.isoformat().replace("+00:00", "Z"),
+            "response_receipt_key_id": self.response_receipt_key_id,
+            "response_receipt_key_version": self.response_receipt_key_version,
+            "execution_mode": "LIVE",
+            "scenario_id": None,
+            "observations": [],
+            "next_cursor": None,
+            "raw_hit_count": 0,
+            "accepted_hit_count": 0,
+            "rejected_hit_count": 0,
+            "rejection_reason_counts": [],
+            "provider_response_hash": provider_response_hash,
+            "result_set_hash": result_set_hash,
+        }
+        payload_hash = canonical_sha256(unsigned)
+        receipt_hmac = (
+            "hmac-sha256:"
+            + hmac.new(
+                self.__receipt_key,
+                _PROVIDER_RECEIPT_DOMAIN + _canonical_bytes(unsigned),
+                hashlib.sha256,
+            ).hexdigest()
+        )
+        strict_unsigned = {
+            **unsigned,
+            "captured_at": captured_at,
+            "execution_mode": ExecutionMode.LIVE,
+            "observations": (),
+            "rejection_reason_counts": (),
+        }
+        return LiveAccountDiscoveryResultPageV1.model_validate(
+            {
+                **strict_unsigned,
+                "provider_receipt_payload_hash": payload_hash,
+                "provider_receipt_hmac": receipt_hmac,
+            }
+        )
+
+    def verify_account_discovery_receipt(
+        self,
+        page: LiveAccountDiscoveryResultPageV1,
+    ) -> bool:
+        if (
+            page.provider_id != self.provider_id
+            or page.response_receipt_key_id != self.response_receipt_key_id
+            or page.response_receipt_key_version != self.response_receipt_key_version
+        ):
+            return False
+        unsigned = page.model_dump(
+            mode="json",
+            exclude={"provider_receipt_payload_hash", "provider_receipt_hmac"},
+        )
+        expected_payload_hash = canonical_sha256(unsigned)
+        expected_hmac = (
+            "hmac-sha256:"
+            + hmac.new(
+                self.__receipt_key,
+                _PROVIDER_RECEIPT_DOMAIN + _canonical_bytes(unsigned),
+                hashlib.sha256,
+            ).hexdigest()
+        )
+        return hmac.compare_digest(
+            page.provider_receipt_payload_hash,
+            expected_payload_hash,
+        ) and hmac.compare_digest(
+            page.provider_receipt_hmac,
+            expected_hmac,
+        )
+
 
 def _provider_callable_artifact_hash_v2(value: object) -> str:
     if type(value) is not FunctionType:
@@ -3988,6 +4109,12 @@ _PINNED_NO_SOCKET_SEARCH_PROVIDER_CLASS_V2 = DeterministicNoSocketSearchProvider
 _PINNED_NO_SOCKET_SEARCH_CALLABLE_V2 = DeterministicNoSocketSearchProviderV1.search
 _PINNED_NO_SOCKET_SEARCH_CALLABLE_HASH_V2 = _provider_callable_artifact_hash_v2(
     _PINNED_NO_SOCKET_SEARCH_CALLABLE_V2
+)
+_PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_V2 = (
+    DeterministicNoSocketSearchProviderV1.discover_accounts
+)
+_PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_HASH_V2 = _provider_callable_artifact_hash_v2(
+    _PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_V2
 )
 _PINNED_NO_SOCKET_DESCRIPTOR_INTEGRITY_CALLABLE_V2 = (
     DeterministicNoSocketSearchProviderV1._v2_descriptor_integrity
@@ -4404,6 +4531,33 @@ class NetworkDispatchSearchProviderRegistryV2:
         runtime = self._resolve_runtime(lineage=lineage)
         provider = runtime.provider
         page = _PINNED_NO_SOCKET_SEARCH_CALLABLE_V2(
+            provider,
+            request=request,
+            captured_at=captured_at,
+        )
+        verified_runtime = self._resolve_runtime(lineage=lineage)
+        if verified_runtime is not runtime or verified_runtime.provider is not provider:
+            raise EncryptedTransferError("TRANSFER_V2_PROVIDER_INSTANCE_MISMATCH")
+        return page
+
+    def invoke_account_discovery(
+        self,
+        *,
+        lineage: SearchExecutionLineageV2,
+        request: LiveAccountDiscoveryExecutionRequestV1,
+        captured_at: datetime,
+    ) -> LiveAccountDiscoveryResultPageV1:
+        """Closed account-discovery consumption route through the same registry.
+
+        The operation kind is frozen by the ledger lineage and the pinned
+        discovery callable; the Worker/Provider cannot choose it.
+        """
+
+        runtime = self._resolve_runtime(lineage=lineage)
+        provider = runtime.provider
+        if not isinstance(provider, LiveAccountDiscoveryProviderV1):
+            raise EncryptedTransferError("TRANSFER_V2_ACCOUNT_DISCOVERY_UNSUPPORTED")
+        page = _PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_V2(
             provider,
             request=request,
             captured_at=captured_at,

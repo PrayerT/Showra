@@ -136,6 +136,20 @@ class SearchAttemptStatus(models.TextChoices):
     CANCELLED = "CANCELLED", "Cancelled"
 
 
+class SearchOperationKind(models.TextChoices):
+    """Exact-operation discriminator frozen on every SearchAttempt.
+
+    ``ACCOUNT_DISCOVERY`` runs the evergreen account-discovery contract: its
+    execution request, result page and candidate observations are parsed with
+    the live-account-discovery DTO family and every candidate stays
+    permanently UNVERIFIED.  ``BUYER_EVIDENCE_SEARCH`` is the pre-existing
+    buyer-evidence contract and must never be re-read as discovery.
+    """
+
+    BUYER_EVIDENCE_SEARCH = "BUYER_EVIDENCE_SEARCH", "Buyer evidence search"
+    ACCOUNT_DISCOVERY = "ACCOUNT_DISCOVERY", "Account discovery"
+
+
 class LiveShadowStrategyAction(models.TextChoices):
     ITERATE = "ITERATE", "Iterate"
     STOP = "STOP", "Stop"
@@ -1890,6 +1904,11 @@ class SearchAttempt(LiveShadowLedgerModel):
         on_delete=models.PROTECT,
         related_name="attempts",
     )
+    operation_kind = models.CharField(
+        max_length=32,
+        choices=SearchOperationKind,
+        default=SearchOperationKind.BUYER_EVIDENCE_SEARCH,
+    )
     quota_window = models.ForeignKey(
         LiveProviderQuotaWindow,
         on_delete=models.PROTECT,
@@ -1976,6 +1995,10 @@ class SearchAttempt(LiveShadowLedgerModel):
             models.CheckConstraint(
                 condition=Q(status__in=SearchAttemptStatus.values),
                 name="market_research_attempt_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(operation_kind__in=SearchOperationKind.values),
+                name="market_research_attempt_operation_kind_valid",
             ),
             models.CheckConstraint(
                 condition=Q(charged_cost_micros__lte=models.F("reserved_cost_micros")),
@@ -2163,9 +2186,17 @@ class SearchAttempt(LiveShadowLedgerModel):
         if canonical_sha256(reservation_document) != self.reservation_hash:
             errors["reservation_hash"] = "Attempt reservation hash mismatch."
         try:
+            from providers.live_account_discovery_contracts import (
+                LiveAccountDiscoveryExecutionRequestV1,
+            )
             from providers.live_search_contracts import LiveSearchExecutionRequestV1
 
-            execution_request = LiveSearchExecutionRequestV1.model_validate_json(
+            request_model = (
+                LiveAccountDiscoveryExecutionRequestV1
+                if self.operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY
+                else LiveSearchExecutionRequestV1
+            )
+            execution_request = request_model.model_validate_json(
                 json.dumps(
                     self.execution_request_document,
                     ensure_ascii=False,
@@ -2983,22 +3014,43 @@ class SearchPageReceipt(LiveShadowLedgerModel):
             "search_run_id": str(self.search_run_id),
             "source_policy_hash": self.source_policy_hash,
         }
+        if attempt.operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
+            from providers.live_account_discovery_contracts import (
+                LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION,
+            )
+
+            receipt_document["contract_version"] = LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION
         if canonical_sha256(receipt_document) != self.receipt_hash:
             errors["receipt_hash"] = "Page receipt hash does not match frozen receipt fields."
         if self.receipt_document != receipt_document:
             errors["receipt_document"] = "Page receipt document mismatch."
         try:
-            from providers.live_search_contracts import LiveSearchResultPageV1
-
-            result_page = LiveSearchResultPageV1.model_validate_json(
-                json.dumps(
-                    self.result_page_document,
-                    ensure_ascii=False,
-                    allow_nan=False,
-                    sort_keys=True,
-                    separators=(",", ":"),
+            if attempt.operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
+                from providers.live_account_discovery_contracts import (
+                    LiveAccountDiscoveryResultPageV1,
                 )
-            )
+
+                result_page = LiveAccountDiscoveryResultPageV1.model_validate_json(
+                    json.dumps(
+                        self.result_page_document,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                )
+            else:
+                from providers.live_search_contracts import LiveSearchResultPageV1
+
+                result_page = LiveSearchResultPageV1.model_validate_json(
+                    json.dumps(
+                        self.result_page_document,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                )
         except (TypeError, ValueError):
             errors["result_page_document"] = "Result page does not satisfy the frozen V1 DTO."
         else:
@@ -3199,17 +3251,35 @@ class SearchCandidateObservation(LiveShadowLedgerModel):
         if self.observation_document != expected_observation:
             errors["observation_document"] = "Observation indexes do not match frozen content."
         try:
-            from providers.live_search_contracts import LiveSearchCandidateObservationV1
-
-            observation = LiveSearchCandidateObservationV1.model_validate_json(
-                json.dumps(
-                    self.observation_document,
-                    ensure_ascii=False,
-                    allow_nan=False,
-                    sort_keys=True,
-                    separators=(",", ":"),
+            if (
+                self.page_receipt.search_attempt.operation_kind
+                == SearchOperationKind.ACCOUNT_DISCOVERY
+            ):
+                from providers.live_account_discovery_contracts import (
+                    LiveAccountDiscoveryCandidateObservationV1,
                 )
-            )
+
+                observation = LiveAccountDiscoveryCandidateObservationV1.model_validate_json(
+                    json.dumps(
+                        self.observation_document,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                )
+            else:
+                from providers.live_search_contracts import LiveSearchCandidateObservationV1
+
+                observation = LiveSearchCandidateObservationV1.model_validate_json(
+                    json.dumps(
+                        self.observation_document,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                )
         except (TypeError, ValueError):
             errors["observation_document"] = (
                 "Observation does not satisfy the complete frozen V1 DTO."

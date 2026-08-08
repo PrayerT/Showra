@@ -24,6 +24,14 @@ from django.utils.dateparse import parse_datetime
 from pydantic import ValidationError as PydanticValidationError
 
 from providers.contracts import canonical_sha256 as provider_canonical_sha256
+from providers.live_account_discovery_contracts import (
+    LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION,
+    LiveAccountDiscoveryCandidateObservationV1,
+    LiveAccountDiscoveryExecutionRequestV1,
+    LiveAccountDiscoveryProviderV1,
+    LiveAccountDiscoveryResultPageV1,
+    LiveAccountDiscoverySourceRefV1,
+)
 from providers.live_search_contracts import (
     LiveBuyerEvidenceSearchQueryV1,
     LiveEvidenceLevel,
@@ -76,6 +84,7 @@ from .models import (
     SearchCandidateObservation,
     SearchExecutionGrant,
     SearchExecutionGrantStatus,
+    SearchOperationKind,
     SearchPageReceipt,
     SearchProviderAdmission,
     SearchProviderBinding,
@@ -112,6 +121,12 @@ _LEDGER_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 _REASON_CODE_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _CANONICAL_SEARCH_OPERATION_KEY_PATTERN = re.compile(
     r"^live-search:"
+    r"(?P<run_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+    r":page:(?P<page_ordinal>[1-9][0-9]*)"
+    r":attempt:(?P<attempt_ordinal>[1-9][0-9]*)$"
+)
+_CANONICAL_ACCOUNT_DISCOVERY_OPERATION_KEY_PATTERN = re.compile(
+    r"^live-account-discovery:"
     r"(?P<run_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
     r":page:(?P<page_ordinal>[1-9][0-9]*)"
     r":attempt:(?P<attempt_ordinal>[1-9][0-9]*)$"
@@ -1971,12 +1986,17 @@ def begin_search_attempt_network(
     return attempt
 
 
+@transaction.atomic
 def load_frozen_search_execution_request(
     *,
     organization_id: UUID | str,
     search_attempt_id: UUID | str,
 ) -> LiveSearchExecutionRequestV1:
-    """Return the only payload visible to the untrusted network activity role."""
+    """Return the only buyer-evidence payload visible to the network role.
+
+    Account-discovery attempts are hard-blocked here: the network role must
+    pick the loader that matches the frozen operation discriminator.
+    """
 
     organization_id = _set_live_shadow_organization_context(organization_id)
     try:
@@ -1985,6 +2005,7 @@ def load_frozen_search_execution_request(
             "organization_id",
             "execution_mode",
             "simulation",
+            "operation_kind",
             "status",
             "network_started_at",
             "execution_request_document",
@@ -2001,6 +2022,11 @@ def load_frozen_search_execution_request(
         raise MarketResearchScopeError(
             "SearchAttempt is outside LIVE organization scope"
         ) from error
+    if attempt.operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
+        raise MarketResearchConflict(
+            "SEARCH_LOADER_OPERATION_KIND_MISMATCH",
+            "account-discovery attempts require the discovery loader",
+        )
     if attempt.status != SearchAttemptStatus.RUNNING or attempt.network_started_at is None:
         raise MarketResearchConflict("SEARCH_ATTEMPT_NOT_RUNNING")
     try:
@@ -2022,6 +2048,72 @@ def load_frozen_search_execution_request(
         or request.query_hash != attempt.query_hash
     ):
         raise MarketResearchConflict("LIVE_SEARCH_EXECUTION_REQUEST_LINEAGE_MISMATCH")
+    return request
+
+
+@transaction.atomic
+def load_frozen_account_discovery_execution_request(
+    *,
+    organization_id: UUID | str,
+    search_attempt_id: UUID | str,
+) -> LiveAccountDiscoveryExecutionRequestV1:
+    """Return the only account-discovery payload visible to the network role.
+
+    Mirror of ``load_frozen_search_execution_request`` that hard-blocks
+    buyer-evidence attempts so one attempt can never be executed under the
+    wrong operation contract.
+    """
+
+    organization_id = _set_live_shadow_organization_context(organization_id)
+    try:
+        attempt = SearchAttempt.objects.only(
+            "id",
+            "organization_id",
+            "execution_mode",
+            "simulation",
+            "operation_kind",
+            "status",
+            "network_started_at",
+            "execution_request_document",
+            "execution_request_hash",
+            "request_nonce",
+            "query_hash",
+        ).get(
+            id=search_attempt_id,
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+        )
+    except SearchAttempt.DoesNotExist as error:
+        raise MarketResearchScopeError(
+            "SearchAttempt is outside LIVE organization scope"
+        ) from error
+    if attempt.operation_kind != SearchOperationKind.ACCOUNT_DISCOVERY:
+        raise MarketResearchConflict(
+            "ACCOUNT_DISCOVERY_LOADER_OPERATION_KIND_MISMATCH",
+            "buyer-evidence attempts require the search loader",
+        )
+    if attempt.status != SearchAttemptStatus.RUNNING or attempt.network_started_at is None:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_ATTEMPT_NOT_RUNNING")
+    try:
+        request = LiveAccountDiscoveryExecutionRequestV1.model_validate_json(
+            json.dumps(
+                attempt.execution_request_document,
+                ensure_ascii=False,
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+    except (PydanticValidationError, TypeError, ValueError) as error:
+        raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_EXECUTION_REQUEST_INVALID") from error
+    if (
+        canonical_sha256(attempt.execution_request_document) != attempt.execution_request_hash
+        or request.search_attempt_ref != str(attempt.id)
+        or request.request_nonce != attempt.request_nonce
+        or request.query_hash != attempt.query_hash
+    ):
+        raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_EXECUTION_REQUEST_LINEAGE_MISMATCH")
     return request
 
 
@@ -2232,7 +2324,7 @@ def commit_search_page_receipt(
         raise MarketResearchConflict("LIVE_SEARCH_RECEIPT_VERIFICATION_FAILED") from error
     if receipt_verified is not True:
         raise MarketResearchConflict("LIVE_SEARCH_RECEIPT_VERIFICATION_FAILED")
-    provider_receipt_verified_at = timezone.now().astimezone(UTC)
+    provider_receipt_verified_at = _database_now()
     if provider_receipt_verified_at < captured_at:
         raise MarketResearchConflict("SEARCH_RECEIPT_VERIFICATION_PREDATES_CAPTURE")
     receipt_document["provider_receipt_verified_at"] = provider_receipt_verified_at.isoformat()
@@ -2247,8 +2339,23 @@ def commit_search_page_receipt(
     attempt.status = SearchAttemptStatus.SUCCEEDED
     attempt.charged_cost_micros = charge
     attempt.completed_at = captured_at
+    # Terminal production attempts carry the database-side settlement
+    # timestamp; the model constraint and the production guard reject any
+    # other source, and receipt verification above already bounds it after
+    # the capture.  Non-production attempts (no operation key) must stay
+    # without one.
+    if attempt.operation_key:
+        attempt.ledger_completed_at = _database_now()
     attempt.full_clean()
-    attempt.save(update_fields=["status", "charged_cost_micros", "completed_at", "updated_at"])
+    attempt.save(
+        update_fields=[
+            "status",
+            "charged_cost_micros",
+            "completed_at",
+            "ledger_completed_at",
+            "updated_at",
+        ]
+    )
     receipt = _clean_save(
         SearchPageReceipt(
             organization_id=organization_id,
@@ -2283,6 +2390,287 @@ def commit_search_page_receipt(
             rejection_reason_counts=canonical_rejections,
         )
     )
+    run.output_cursor = next_cursor
+    run.page_count += 1
+    run.candidate_count += accepted_hit_count
+    run.full_clean()
+    run.save(update_fields=["output_cursor", "page_count", "candidate_count", "updated_at"])
+    return receipt
+
+
+@transaction.atomic
+def commit_account_discovery_receipt(
+    *,
+    organization_id: UUID | str,
+    search_attempt_id: UUID | str,
+    result_page: LiveAccountDiscoveryResultPageV1 | Mapping[str, Any],
+    receipt_verifier: LiveAccountDiscoveryProviderV1,
+    actual_cost_micros: int | None = None,
+) -> SearchPageReceipt:
+    """Commit an account-discovery page and persist its UNVERIFIED candidates.
+
+    Mirror of ``commit_search_page_receipt`` under the frozen discovery
+    contract: the result page is parsed with the discovery DTO family and
+    every accepted observation is persisted via ``record_candidate_observation``
+    with ``operation_kind=ACCOUNT_DISCOVERY``, which forces the permanent
+    UNVERIFIED/UNKNOWN/metadata-only shape.  Buyer-evidence attempts are
+    rejected here and vice versa.
+    """
+
+    scoped = _get_scoped(
+        SearchAttempt,
+        organization_id=organization_id,
+        object_id=search_attempt_id,
+    )
+    attempt = SearchAttempt.objects.select_for_update(of=("self",)).get(id=scoped.id)
+    if attempt.operation_kind != SearchOperationKind.ACCOUNT_DISCOVERY:
+        raise MarketResearchConflict("DISCOVERY_COMMIT_OPERATION_KIND_MISMATCH")
+    run = (
+        SearchRun.objects.select_for_update(of=("self",))
+        .select_related("study__mandate", "study__runtime_binding", "provider_binding")
+        .get(id=attempt.search_run_id)
+    )
+    attempt.search_run = run
+    try:
+        parsed_result_page = LiveAccountDiscoveryResultPageV1.model_validate_json(
+            result_page.model_dump_json()
+            if isinstance(result_page, LiveAccountDiscoveryResultPageV1)
+            else json.dumps(
+                dict(result_page),
+                ensure_ascii=False,
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+    except (PydanticValidationError, TypeError, ValueError) as error:
+        raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_RESULT_PAGE_INVALID") from error
+    binding = run.provider_binding
+    if (
+        parsed_result_page.query_id != run.query_document.get("query_id")
+        or parsed_result_page.provider_id != run.provider_id
+        or parsed_result_page.search_attempt_ref != str(attempt.id)
+        or parsed_result_page.provider_binding_ref != str(binding.id)
+        or parsed_result_page.request_nonce != attempt.request_nonce
+        or parsed_result_page.provider_capabilities_hash != binding.capability_hash
+        or parsed_result_page.query_hash != attempt.query_hash
+        or parsed_result_page.response_receipt_key_id != binding.response_receipt_key_id
+        or parsed_result_page.response_receipt_key_version != binding.response_receipt_key_version
+        or any(item.source_id != run.source_id for item in parsed_result_page.observations)
+        or any(
+            source_ref.source_id != run.source_id
+            or source_ref.authorization_basis.value != binding.authorization_basis
+            or source_ref.access_method.value != binding.access_method
+            or source_ref.terms_content_hash
+            != binding.source_policy_document.get("terms_content_hash")
+            for observation in parsed_result_page.observations
+            for source_ref in observation.source_refs
+        )
+    ):
+        raise MarketResearchScopeError("ACCOUNT_DISCOVERY_RESULT_PAGE_BINDING_MISMATCH")
+    result_page_document = parsed_result_page.model_dump(mode="json")
+    canonical_rejections = [
+        item.model_dump(mode="json") for item in parsed_result_page.rejection_reason_counts
+    ]
+    next_cursor = parsed_result_page.next_cursor
+    provider_response_hash = parsed_result_page.provider_response_hash
+    result_set_hash = parsed_result_page.result_set_hash
+    raw_hit_count = parsed_result_page.raw_hit_count
+    accepted_hit_count = parsed_result_page.accepted_hit_count
+    rejected_hit_count = parsed_result_page.rejected_hit_count
+    captured_at = parsed_result_page.captured_at.astimezone(UTC)
+    if any(
+        source_ref.captured_at > captured_at
+        for observation in parsed_result_page.observations
+        for source_ref in observation.source_refs
+    ):
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_RECEIPT_PREDATES_SOURCE_METADATA")
+    charge = attempt.reserved_cost_micros if actual_cost_micros is None else actual_cost_micros
+    if (
+        not isinstance(charge, int)
+        or isinstance(charge, bool)
+        or charge < 0
+        or charge > attempt.reserved_cost_micros
+    ):
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_ACTUAL_COST_INVALID")
+    receipt_document: dict[str, Any] = {
+        "accepted_hit_count": accepted_hit_count,
+        "candidate_count": accepted_hit_count,
+        "captured_at": captured_at.isoformat(),
+        "contract_version": LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION,
+        "execution_request_hash": attempt.execution_request_hash,
+        "next_cursor": next_cursor,
+        "page_ordinal": attempt.page_ordinal,
+        "provider_id": run.provider_id,
+        "provider_receipt_hmac": parsed_result_page.provider_receipt_hmac,
+        "provider_receipt_payload_hash": parsed_result_page.provider_receipt_payload_hash,
+        "provider_receipt_verified_at": None,
+        "provider_response_hash": provider_response_hash,
+        "provider_version": run.provider_version,
+        "query_hash": run.query_hash,
+        "request_cursor": attempt.request_cursor,
+        "raw_hit_count": raw_hit_count,
+        "rejected_hit_count": rejected_hit_count,
+        "rejection_reason_counts": canonical_rejections,
+        "result_set_hash": result_set_hash,
+        "response_receipt_key_id": parsed_result_page.response_receipt_key_id,
+        "response_receipt_key_version": parsed_result_page.response_receipt_key_version,
+        "result_page_hash": canonical_sha256(result_page_document),
+        "search_attempt_id": str(attempt.id),
+        "search_run_id": str(run.id),
+        "source_policy_hash": run.source_policy_hash,
+    }
+    existing = SearchPageReceipt.objects.filter(search_attempt=attempt).first()
+    if existing is not None:
+        idempotency_document = dict(receipt_document)
+        idempotency_document["provider_receipt_verified_at"] = (
+            existing.provider_receipt_verified_at.isoformat()
+        )
+        if (
+            attempt.status == SearchAttemptStatus.SUCCEEDED
+            and attempt.charged_cost_micros == charge
+            and existing.result_page_document == result_page_document
+            and existing.receipt_document == idempotency_document
+            and existing.receipt_hash == canonical_sha256(idempotency_document)
+            and canonical_sha256(existing.result_page_document)
+            == idempotency_document["result_page_hash"]
+        ):
+            return existing
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_ATTEMPT_RECEIPT_CONFLICT")
+    if attempt.status != SearchAttemptStatus.RUNNING or run.status != SearchRunStatus.RUNNING:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_ATTEMPT_NOT_RUNNING")
+    if attempt.network_started_at is None or captured_at < attempt.network_started_at:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_RECEIPT_PREDATES_NETWORK")
+    boundary_checked_at = timezone.now().astimezone(UTC)
+    study = run.study
+    if (
+        boundary_checked_at < study.admitted_at
+        or boundary_checked_at >= study.expires_at
+        or study.mandate.status != "ACTIVE"
+        or study.runtime_binding.desired_state != "RUNNING"
+        or study.runtime_binding.observed_state != "RUNNING"
+        or study.runtime_binding.activation_epoch != study.runtime_activation_epoch
+        or study.runtime_binding.generation != study.runtime_generation
+    ):
+        raise MarketResearchConflict("LIVE_SHADOW_RUNTIME_FENCE_CHANGED")
+    if (
+        boundary_checked_at < binding.admitted_at
+        or (binding.expires_at is not None and boundary_checked_at >= binding.expires_at)
+        or (
+            binding.source_policy_expires_at is not None
+            and boundary_checked_at >= binding.source_policy_expires_at
+        )
+    ):
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_PROVIDER_ADMISSION_EXPIRED")
+    try:
+        verifier_capabilities = LiveSearchCapabilitiesV1.model_validate(
+            receipt_verifier.capabilities().model_dump(mode="python")
+        )
+    except (AttributeError, PydanticValidationError, TypeError, ValueError) as error:
+        raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_VERIFIER_INVALID") from error
+    if (
+        provider_canonical_sha256(verifier_capabilities) != binding.capability_hash
+        or verifier_capabilities.descriptor.provider_id != binding.provider_id
+        or verifier_capabilities.descriptor.provider_version != binding.provider_version
+        or verifier_capabilities.response_receipt_key_id != binding.response_receipt_key_id
+        or verifier_capabilities.response_receipt_key_version
+        != binding.response_receipt_key_version
+    ):
+        raise MarketResearchScopeError("ACCOUNT_DISCOVERY_RESULT_PAGE_BINDING_MISMATCH")
+    try:
+        receipt_verified = receipt_verifier.verify_account_discovery_receipt(parsed_result_page)
+    except Exception as error:
+        raise MarketResearchConflict(
+            "LIVE_ACCOUNT_DISCOVERY_RECEIPT_VERIFICATION_FAILED"
+        ) from error
+    if receipt_verified is not True:
+        raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_RECEIPT_VERIFICATION_FAILED")
+    provider_receipt_verified_at = _database_now()
+    if provider_receipt_verified_at < captured_at:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_RECEIPT_VERIFICATION_PREDATES_CAPTURE")
+    receipt_document["provider_receipt_verified_at"] = provider_receipt_verified_at.isoformat()
+    receipt_hash = canonical_sha256(receipt_document)
+    if attempt.page_ordinal != run.page_count + 1:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_PAGE_ORDINAL_GAP")
+    _settle_search_attempt_capacity(
+        attempt=attempt,
+        charged_cost_micros=charge,
+        network_consumed=True,
+    )
+    attempt.status = SearchAttemptStatus.SUCCEEDED
+    attempt.charged_cost_micros = charge
+    attempt.completed_at = captured_at
+    # Terminal production attempts carry the database-side settlement
+    # timestamp; the model constraint and the production guard reject any
+    # other source, and receipt verification above already bounds it after
+    # the capture.  Non-production attempts (no operation key) must stay
+    # without one.
+    if attempt.operation_key:
+        attempt.ledger_completed_at = _database_now()
+    attempt.full_clean()
+    attempt.save(
+        update_fields=[
+            "status",
+            "charged_cost_micros",
+            "completed_at",
+            "ledger_completed_at",
+            "updated_at",
+        ]
+    )
+    receipt = _clean_save(
+        SearchPageReceipt(
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            correlation_id=run.correlation_id,
+            search_run=run,
+            search_attempt=attempt,
+            page_ordinal=attempt.page_ordinal,
+            request_cursor=attempt.request_cursor,
+            next_cursor=next_cursor,
+            captured_at=captured_at,
+            query_hash=run.query_hash,
+            provider_id=run.provider_id,
+            provider_version=run.provider_version,
+            source_policy_hash=run.source_policy_hash,
+            provider_response_hash=provider_response_hash,
+            result_set_hash=result_set_hash,
+            execution_request_hash=attempt.execution_request_hash,
+            provider_receipt_payload_hash=parsed_result_page.provider_receipt_payload_hash,
+            provider_receipt_hmac=parsed_result_page.provider_receipt_hmac,
+            response_receipt_key_id=parsed_result_page.response_receipt_key_id,
+            response_receipt_key_version=parsed_result_page.response_receipt_key_version,
+            provider_receipt_verified_at=provider_receipt_verified_at,
+            receipt_hash=receipt_hash,
+            receipt_document=receipt_document,
+            result_page_document=result_page_document,
+            candidate_count=accepted_hit_count,
+            raw_hit_count=raw_hit_count,
+            accepted_hit_count=accepted_hit_count,
+            rejected_hit_count=rejected_hit_count,
+            rejection_reason_counts=canonical_rejections,
+        )
+    )
+    for observation in parsed_result_page.observations:
+        record_candidate_observation(
+            organization_id=organization_id,
+            search_run_id=run.id,
+            page_receipt_id=receipt.id,
+            provider_candidate_ref=observation.candidate_ref,
+            source_id=observation.source_id,
+            legal_name_hint=observation.legal_name_hint,
+            jurisdiction_hint=observation.jurisdiction_hint,
+            registration_identifier_hint=observation.registration_identifier_hint,
+            official_domain_hint=observation.official_domain_hint,
+            notice_identifier=observation.notice_identifier,
+            notice_title=observation.notice_title,
+            buyer_signal_type_hint=observation.buyer_signal_type_hint.value,
+            published_at=observation.published_at,
+            expires_at=observation.expires_at,
+            sanitized_snippet=observation.sanitized_snippet,
+            source_refs=observation.source_refs,
+            operation_kind=SearchOperationKind.ACCOUNT_DISCOVERY,
+        )
     run.output_cursor = next_cursor
     run.page_count += 1
     run.candidate_count += accepted_hit_count
@@ -2435,7 +2823,10 @@ def record_candidate_observation(
     expires_at: datetime | None,
     sanitized_snippet: str | None,
     source_refs: Sequence[LiveSearchSourceRefV1 | Mapping[str, Any]],
+    operation_kind: str = SearchOperationKind.BUYER_EVIDENCE_SEARCH,
 ) -> SearchCandidateObservation:
+    if operation_kind not in SearchOperationKind.values:
+        raise MarketResearchConflict("CANDIDATE_OPERATION_KIND_INVALID")
     run = _get_scoped(SearchRun, organization_id=organization_id, object_id=search_run_id)
     page = _get_scoped(
         SearchPageReceipt,
@@ -2446,6 +2837,11 @@ def record_candidate_observation(
         raise MarketResearchScopeError("CANDIDATE_PAGE_RUN_SCOPE_MISMATCH")
     if source_id != run.source_id:
         raise MarketResearchScopeError("CANDIDATE_SOURCE_RUN_MISMATCH")
+    discovery_operation = operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY
+    if discovery_operation:
+        page_contract_version = page.result_page_document.get("contract_version")
+        if page_contract_version != LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION:
+            raise MarketResearchScopeError("CANDIDATE_DISCOVERY_PAGE_CONTRACT_VERSION_MISMATCH")
     captured_at = page.captured_at
     legal_name_hint = (legal_name_hint or "").strip()
     jurisdiction_hint = (jurisdiction_hint or "").strip().upper()
@@ -2457,10 +2853,18 @@ def record_candidate_observation(
     _reject_direct_contact_data(legal_name_hint, notice_title, sanitized_snippet)
     try:
         parsed_source_refs = tuple(
-            LiveSearchSourceRefV1.model_validate_json(
-                item.model_dump_json()
-                if isinstance(item, LiveSearchSourceRefV1)
-                else json.dumps(dict(item))
+            (
+                LiveAccountDiscoverySourceRefV1.model_validate_json(
+                    item.model_dump_json()
+                    if isinstance(item, LiveAccountDiscoverySourceRefV1)
+                    else json.dumps(dict(item))
+                )
+                if discovery_operation
+                else LiveSearchSourceRefV1.model_validate_json(
+                    item.model_dump_json()
+                    if isinstance(item, LiveSearchSourceRefV1)
+                    else json.dumps(dict(item))
+                )
             )
             for item in source_refs
         )
@@ -2482,7 +2886,12 @@ def record_candidate_observation(
         ):
             raise MarketResearchScopeError("CANDIDATE_SOURCE_REF_BINDING_MISMATCH")
     try:
-        observation = LiveSearchCandidateObservationV1.model_validate_json(
+        observation_dto = (
+            LiveAccountDiscoveryCandidateObservationV1
+            if discovery_operation
+            else LiveSearchCandidateObservationV1
+        )
+        observation = observation_dto.model_validate_json(
             json.dumps(
                 {
                     "candidate_ref": provider_candidate_ref,
@@ -3290,6 +3699,27 @@ def canonical_search_operation_key(
     return f"live-search:{run_id}:page:{page_ordinal}:attempt:{attempt_ordinal}"
 
 
+def canonical_account_discovery_operation_key(
+    *,
+    search_run_id: UUID | str,
+    page_ordinal: int,
+    attempt_ordinal: int,
+) -> str:
+    """Stable account-discovery ledger key; distinct from buyer-evidence keys.
+
+    The operation discriminator is frozen into the key itself so one run can
+    never be re-executed under the other operation contract.
+    """
+
+    try:
+        run_id = UUID(str(search_run_id))
+    except (TypeError, ValueError) as error:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_OPERATION_RUN_ID_INVALID") from error
+    if page_ordinal < 1 or attempt_ordinal < 1:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_OPERATION_ORDINAL_INVALID")
+    return f"live-account-discovery:{run_id}:page:{page_ordinal}:attempt:{attempt_ordinal}"
+
+
 def _validated_canonical_search_operation_key(value: str) -> str:
     """Validate the server-owned operation-key grammar without scanning UUID digits as PII."""
 
@@ -3311,8 +3741,42 @@ def _validated_canonical_search_operation_key(value: str) -> str:
     return canonical
 
 
-def _validated_tenant_operation_ref(value: str) -> str:
+def _validated_canonical_account_discovery_operation_key(value: str) -> str:
+    """Validate the account-discovery operation-key grammar.
+
+    Symmetric to the buyer-evidence grammar; the prefix is the frozen
+    operation discriminator so a discovery key can never be replayed against
+    a buyer-evidence attempt (and vice versa).
+    """
+
+    if not isinstance(value, str) or not 1 <= len(value) <= 180:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_OPERATION_KEY_INVALID")
+    match = _CANONICAL_ACCOUNT_DISCOVERY_OPERATION_KEY_PATTERN.fullmatch(value)
+    if match is None:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_OPERATION_KEY_INVALID")
     try:
+        canonical = canonical_account_discovery_operation_key(
+            search_run_id=UUID(match.group("run_id")),
+            page_ordinal=int(match.group("page_ordinal")),
+            attempt_ordinal=int(match.group("attempt_ordinal")),
+        )
+    except (MarketResearchConflict, TypeError, ValueError) as error:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_OPERATION_KEY_INVALID") from error
+    if canonical != value:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_OPERATION_KEY_INVALID")
+    return canonical
+
+
+def _validated_tenant_operation_ref(value: str) -> str:
+    """Validate a tenant-facing operation ref for either operation kind.
+
+    The prefix is the operation discriminator: buyer-evidence keys keep the
+    v1 'live-search:' grammar, account-discovery keys the discovery grammar.
+    """
+
+    try:
+        if value.startswith("live-account-discovery:"):
+            return _validated_canonical_account_discovery_operation_key(value)
         return _validated_canonical_search_operation_key(value)
     except MarketResearchConflict as error:
         raise MarketResearchConflict("LIVE_SHADOW_TENANT_OPERATION_REF_INVALID") from error
@@ -3480,9 +3944,12 @@ def _reserve_production_search_attempt(
     page_ordinal: int,
     attempt_ordinal: int,
     request_cursor: str | None,
+    operation_kind: str = SearchOperationKind.BUYER_EVIDENCE_SEARCH,
 ) -> tuple[SearchAttempt, SearchExecutionGrant]:
     """Internal no-socket compatibility primitive; public LIVE callers use dispatch."""
 
+    if operation_kind not in SearchOperationKind.values:
+        raise MarketResearchConflict("SEARCH_ATTEMPT_OPERATION_KIND_INVALID")
     organization_id = _set_live_shadow_organization_context(organization_id)
     now = _database_now()
     try:
@@ -3494,11 +3961,22 @@ def _reserve_production_search_attempt(
         )
     except SearchRun.DoesNotExist as error:
         raise MarketResearchScopeError("SearchRun is outside LIVE organization scope") from error
-    operation_key = canonical_search_operation_key(
-        search_run_id=preliminary_run.id,
-        page_ordinal=page_ordinal,
-        attempt_ordinal=attempt_ordinal,
-    )
+    # The frozen V1 research scope is the run-level query for both operation
+    # kinds; the operation discriminator lives on the attempt (operation_kind,
+    # operation key prefix, execution contract, trigger) so a run never
+    # silently changes contract while attempts stay exactly typed.
+    if operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
+        operation_key = canonical_account_discovery_operation_key(
+            search_run_id=preliminary_run.id,
+            page_ordinal=page_ordinal,
+            attempt_ordinal=attempt_ordinal,
+        )
+    else:
+        operation_key = canonical_search_operation_key(
+            search_run_id=preliminary_run.id,
+            page_ordinal=page_ordinal,
+            attempt_ordinal=attempt_ordinal,
+        )
     existing = SearchAttempt.objects.filter(
         organization_id=organization_id,
         operation_key=operation_key,
@@ -3637,6 +4115,7 @@ def _reserve_production_search_attempt(
         reservation_key=operation_key,
         provider_admission=admission,
         operation_key=operation_key,
+        operation_kind=operation_kind,
         page_ordinal=page_ordinal,
         attempt_ordinal=attempt_ordinal,
         request_cursor=request_cursor,
@@ -3671,14 +4150,24 @@ def _reserve_production_search_attempt(
             separators=(",", ":"),
         )
     )
-    execution_request = LiveSearchExecutionRequestV1(
-        search_attempt_ref=str(attempt.id),
-        provider_binding_ref=str(run.provider_binding_id),
-        request_nonce=request_nonce,
-        provider_capabilities_hash=run.provider_binding.capability_hash,
-        query_hash=run.query_hash,
-        query=frozen_query,
-    )
+    if operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
+        execution_request = LiveAccountDiscoveryExecutionRequestV1(
+            search_attempt_ref=str(attempt.id),
+            provider_binding_ref=str(run.provider_binding_id),
+            request_nonce=request_nonce,
+            provider_capabilities_hash=run.provider_binding.capability_hash,
+            query_hash=run.query_hash,
+            query=frozen_query,
+        )
+    else:
+        execution_request = LiveSearchExecutionRequestV1(
+            search_attempt_ref=str(attempt.id),
+            provider_binding_ref=str(run.provider_binding_id),
+            request_nonce=request_nonce,
+            provider_capabilities_hash=run.provider_binding.capability_hash,
+            query_hash=run.query_hash,
+            query=frozen_query,
+        )
     attempt.execution_request_document = execution_request.model_dump(mode="json")
     attempt.execution_request_hash = canonical_sha256(attempt.execution_request_document)
     _clean_save(attempt)
@@ -3720,6 +4209,18 @@ def _reconciled_production_dispatch(
     grant: SearchExecutionGrant,
     ledger_worker_identity: str,
 ) -> ReservedProductionSearchDispatch | None:
+    if attempt.status == SearchAttemptStatus.SUCCEEDED:
+        # Terminal retry: the attempt already produced its frozen page
+        # receipt, so the caller must not replay the broker sequence.  The
+        # subsequent commit short-circuits idempotently on that receipt.
+        if not SearchPageReceipt.objects.filter(search_attempt=attempt).exists():
+            return None
+        return ReservedProductionSearchDispatch(
+            attempt=attempt,
+            execution_grant=grant,
+            dispatch_lease=None,
+            state="ALREADY_COMMITTED",
+        )
     if not (
         attempt.status == SearchAttemptStatus.RUNNING
         and grant.status == SearchExecutionGrantStatus.CONSUMED
@@ -3802,14 +4303,18 @@ def reserve_production_search_dispatch(
     request_cursor: str | None,
     ledger_worker_identity: str,
     dispatch_lease_ttl_seconds: int = 30,
+    operation_kind: str = SearchOperationKind.BUYER_EVIDENCE_SEARCH,
 ) -> ReservedProductionSearchDispatch:
     """Commit reservation, one-time grant and initial exact lease as one unit.
 
     This is an independent control-plane issuer boundary. ``durable=True``
     rejects nesting so neither the raw token nor the return object can escape
     before the database commit succeeds. Ledger/network roles cannot call it.
+    ``operation_kind`` freezes the exact operation contract on the attempt.
     """
 
+    if operation_kind not in SearchOperationKind.values:
+        raise MarketResearchConflict("SEARCH_ATTEMPT_OPERATION_KIND_INVALID")
     _assert_tenant_capability_control_plane_identity()
     ledger_worker_identity = _validated_ledger_identifier(
         ledger_worker_identity,
@@ -3817,10 +4322,18 @@ def reserve_production_search_dispatch(
         max_length=128,
     )
     organization_id = _set_live_shadow_organization_context(organization_id)
-    operation_key = canonical_search_operation_key(
-        search_run_id=search_run_id,
-        page_ordinal=page_ordinal,
-        attempt_ordinal=attempt_ordinal,
+    operation_key = (
+        canonical_account_discovery_operation_key(
+            search_run_id=search_run_id,
+            page_ordinal=page_ordinal,
+            attempt_ordinal=attempt_ordinal,
+        )
+        if operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY
+        else canonical_search_operation_key(
+            search_run_id=search_run_id,
+            page_ordinal=page_ordinal,
+            attempt_ordinal=attempt_ordinal,
+        )
     )
     with connection.cursor() as cursor:
         cursor.execute(
@@ -3848,6 +4361,7 @@ def reserve_production_search_dispatch(
             page_ordinal=page_ordinal,
             attempt_ordinal=attempt_ordinal,
             request_cursor=request_cursor,
+            operation_kind=operation_kind,
         )
     else:
         attempt, grant, _admission, _run, _study, _quota = existing
