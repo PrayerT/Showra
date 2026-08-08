@@ -3,6 +3,8 @@
 set -Eeuo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=runtime-env.sh
+source "$repo_dir/scripts/growth/runtime-env.sh"
 worker_concurrency="${GROWTH_WORKER_CONCURRENCY:-2}"
 process_ids=()
 process_names=()
@@ -20,7 +22,7 @@ cleanup() {
 
   if [ "${#process_ids[@]}" -gt 0 ]; then
     echo
-    echo "正在停止 Growth API、Worker 和 Web..."
+    echo "正在停止 Growth API、Celery Worker、两个 Agent Worker 和 Web..."
     for process_id in "${process_ids[@]}"; do
       kill "$process_id" 2>/dev/null || true
     done
@@ -43,7 +45,15 @@ run_api() {
 
 run_worker() {
   cd "$repo_dir/services/growth_api"
-  exec uv run celery -A config worker -l info --concurrency "$worker_concurrency"
+  exec uv run celery -A config worker -B -l info --concurrency "$worker_concurrency"
+}
+
+run_agent_worker() {
+  exec "$repo_dir/scripts/growth/agent-worker.sh" run
+}
+
+run_company_worker() {
+  exec "$repo_dir/scripts/growth/company-worker.sh" run
 }
 
 run_web() {
@@ -68,27 +78,31 @@ require_command uv
 
 cd "$repo_dir"
 
-echo "[1/4] 启动 PostgreSQL 和 Redis"
+echo "[1/5] 启动 PostgreSQL、Redis 和 Temporal"
 make infra-up
 
-echo "[2/4] 同步 Growth 依赖"
+echo "[2/5] 同步 Growth 依赖"
 make growth-bootstrap
 
-echo "[3/4] 执行 Growth 数据库迁移"
+echo "[3/5] 执行 Growth 数据库迁移"
 make growth-migrate
 
-echo "[4/4] 启动 Growth API、Worker 和 Web"
+echo "[4/5] 启动 Growth API、Celery Worker、Runtime Probe、Company Worker 和 Web"
 start_process run_api
 start_process run_worker
+start_process run_agent_worker
+start_process run_company_worker
 start_process run_web
 
+echo "[5/5] 执行 Growth 完整运行时冒烟检查"
 "$repo_dir/scripts/growth/smoke.sh"
 
 echo
 echo "Showra Growth 已就绪："
 echo "  Web: http://localhost:5174"
 echo "  API: http://localhost:8001/api/v1/growth/health/live"
-echo "按 Ctrl+C 停止 API、Worker 和 Web；PostgreSQL/Redis 将继续运行。"
+echo "  Temporal: $GROWTH_TEMPORAL_ADDRESS ($GROWTH_TEMPORAL_NAMESPACE)"
+echo "按 Ctrl+C 停止 API、Celery Worker、两个 Agent Worker 和 Web；基础设施将继续运行。"
 
 while true; do
   for index in "${!process_ids[@]}"; do

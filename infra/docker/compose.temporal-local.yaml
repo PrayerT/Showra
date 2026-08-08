@@ -1,0 +1,22 @@
+services:
+  temporal:
+    image: ${GROWTH_TEMPORAL_LOCAL_IMAGE:-docker.m.daocloud.io/temporalio/temporal:1.31.2}
+    user: "0:0"
+    entrypoint: ["temporal"]
+    command:
+      - server
+      - start-dev
+      - --ip
+      - 0.0.0.0
+      - --port
+      - "7233"
+      - --headless
+      - --namespace
+      - showra-growth-dry-run-v1
+      - --db-filename
+      - /var/lib/temporal/temporal.db
+    volumes:
+      - showra_temporal_dev:/var/lib/temporal
+
+volumes:
+  showra_temporal_dev:

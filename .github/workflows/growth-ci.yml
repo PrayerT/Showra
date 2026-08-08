@@ -8,6 +8,9 @@ on:
       - "packages/contracts/**"
       - "docs/growth/**"
       - "infra/docker/**"
+      - "scripts/growth/**"
+      - ".env.example"
+      - ".npmrc"
       - "package.json"
       - "package-lock.json"
       - "Makefile"
@@ -19,6 +22,9 @@ on:
       - "packages/contracts/**"
       - "docs/growth/**"
       - "infra/docker/**"
+      - "scripts/growth/**"
+      - ".env.example"
+      - ".npmrc"
       - "package.json"
       - "package-lock.json"
       - "Makefile"
@@ -46,6 +52,171 @@ jobs:
         run: uv run --project services/growth_api python services/growth_api/manage.py makemigrations --check --dry-run --settings=config.test_settings
       - name: Tests
         run: uv run --project services/growth_api pytest services/growth_api/tests
+
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GROWTH_SECRET_KEY: growth-ci-runtime-only-key
+      GROWTH_DATABASE_URL: postgresql://showra:showra@127.0.0.1:5432/showra_growth
+      GROWTH_AGENT_DATABASE_URL: postgresql://showra_growth_dry_run:showra_growth_dry_run@127.0.0.1:5432/showra_growth
+      GROWTH_TEMPORAL_BACKEND: local-dev
+      GROWTH_TEMPORAL_LOCAL_IMAGE: docker.m.daocloud.io/temporalio/temporal:1.31.2
+      GROWTH_TEMPORAL_SERVER_VERSION: "1.31.2"
+      GROWTH_TEMPORAL_NAMESPACE: showra-growth-dry-run-v1
+      GROWTH_TEMPORAL_TASK_QUEUE: showra-growth-agent-dry-run-v1
+      GROWTH_AGENT_WORKER_RUN_DIR: ${{ runner.temp }}/showra-growth-agent-worker
+      GROWTH_DISABLE_DOTENV: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "latest"
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Growth backend
+        run: uv sync --project services/growth_api --all-groups
+      - name: Pull pinned runtime images from domestic mirrors
+        run: |
+          docker pull docker.m.daocloud.io/library/postgres:17-alpine
+          docker pull docker.m.daocloud.io/library/redis:8-alpine
+          docker pull "$GROWTH_TEMPORAL_LOCAL_IMAGE"
+      - name: PostgreSQL and Temporal runtime gate
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          worker_log="$RUNNER_TEMP/growth-agent-worker.log"
+          worker_launcher_pid=""
+          cleanup() {
+            exit_code=$?
+            trap - EXIT
+            set +e
+            if [ "$exit_code" -ne 0 ] && [ -f "$worker_log" ]; then
+              echo "Growth Agent Worker log:"
+              sed -n '1,400p' "$worker_log"
+            fi
+            GROWTH_AGENT_WORKER_FORCE_STOP=1 make growth-agent-worker-stop
+            if [ -n "$worker_launcher_pid" ]; then
+              wait "$worker_launcher_pid"
+            fi
+            docker compose \
+              -f infra/docker/compose.yaml \
+              -f infra/docker/compose.temporal-local.yaml \
+              down --volumes --remove-orphans
+            exit "$exit_code"
+          }
+          trap cleanup EXIT
+
+          make infra-up
+          make growth-migrate
+          make growth-agent-worker >"$worker_log" 2>&1 &
+          worker_launcher_pid=$!
+
+          worker_ready=false
+          for _ in {1..60}; do
+            if make growth-agent-worker-health >/dev/null 2>&1; then
+              worker_ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$worker_ready" != true ]; then
+            echo "Growth Agent Worker did not become healthy." >&2
+            exit 1
+          fi
+
+          make growth-runtime-check
+          make growth-agent-worker-recovery-check
+
+  slice5a-fresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GROWTH_SLICE5A_RUN_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      GROWTH_TEMPORAL_BACKEND: local-dev
+      GROWTH_TEMPORAL_LOCAL_IMAGE: docker.m.daocloud.io/temporalio/temporal:1.31.2
+      GROWTH_TEMPORAL_SERVER_VERSION: "1.31.2"
+      GROWTH_DISABLE_DOTENV: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "latest"
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Growth backend
+        run: uv sync --project services/growth_api --all-groups
+      - name: Pull pinned runtime images from domestic mirrors
+        run: |
+          docker pull docker.m.daocloud.io/library/postgres:17-alpine
+          docker pull docker.m.daocloud.io/library/redis:8-alpine
+          docker pull "$GROWTH_TEMPORAL_LOCAL_IMAGE"
+      - name: Fresh PostgreSQL and Temporal Slice 5A gate
+        run: make growth-slice5a-fresh-acceptance
+      - name: Upload Slice 5A evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: growth-slice5a-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/growth/slice5a/${{ env.GROWTH_SLICE5A_RUN_ID }}/
+          if-no-files-found: warn
+      - name: Stop local runtime
+        if: always()
+        run: |
+          docker compose \
+            -f infra/docker/compose.yaml \
+            -f infra/docker/compose.temporal-local.yaml \
+            down --volumes --remove-orphans
+
+  slice5b-multitenant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GROWTH_SLICE5B_RUN_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      GROWTH_SLICE5B_TIMEOUT_SECONDS: "2400"
+      GROWTH_TEMPORAL_BACKEND: local-dev
+      GROWTH_TEMPORAL_LOCAL_IMAGE: docker.m.daocloud.io/temporalio/temporal:1.31.2
+      GROWTH_TEMPORAL_SERVER_VERSION: "1.31.2"
+      GROWTH_DISABLE_DOTENV: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "latest"
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Growth backend
+        run: uv sync --project services/growth_api --all-groups
+      - name: Pull pinned runtime images from domestic mirrors
+        run: |
+          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u NO_PROXY \
+            docker pull docker.m.daocloud.io/library/postgres:17-alpine
+          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u NO_PROXY \
+            docker pull docker.m.daocloud.io/library/redis:8-alpine
+          env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u NO_PROXY \
+            docker pull "$GROWTH_TEMPORAL_LOCAL_IMAGE"
+      - name: Fresh PostgreSQL and shared Temporal Worker Slice 5B gate
+        run: make growth-slice5b-multitenant-acceptance
+      - name: Upload Slice 5B evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: growth-slice5b-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/growth/slice5b/${{ env.GROWTH_SLICE5B_RUN_ID }}/
+          if-no-files-found: warn
+      - name: Stop local runtime without deleting audit state
+        if: always()
+        run: |
+          docker compose \
+            -f infra/docker/compose.yaml \
+            -f infra/docker/compose.temporal-local.yaml \
+            stop temporal postgres redis || true
 
   web:
     runs-on: ubuntu-latest

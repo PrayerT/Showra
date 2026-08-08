@@ -2,27 +2,27 @@ name: showra
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: docker.m.daocloud.io/library/postgres:17-alpine
     environment:
       POSTGRES_DB: showra
       POSTGRES_USER: showra
       POSTGRES_PASSWORD: showra
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - showra_postgres:/var/lib/postgresql/data
       - ./init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U showra -d showra"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U showra -d showra"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   redis:
-    image: redis:8-alpine
+    image: docker.m.daocloud.io/library/redis:8-alpine
     command: redis-server --appendonly yes
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - showra_redis:/data
     healthcheck:
@@ -30,6 +30,41 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  temporal:
+    image: ${GROWTH_TEMPORAL_IMAGE:-docker.m.daocloud.io/temporalio/auto-setup:1.31.2}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: ${GROWTH_TEMPORAL_DB_USER:-showra_temporal}
+      POSTGRES_PWD: ${GROWTH_TEMPORAL_DB_PASSWORD:-showra_temporal}
+      DBNAME: ${GROWTH_TEMPORAL_DB_NAME:-showra_temporal}
+      VISIBILITY_DBNAME: ${GROWTH_TEMPORAL_VISIBILITY_DB_NAME:-showra_temporal_visibility}
+      SKIP_DB_CREATE: "true"
+      NUM_HISTORY_SHARDS: "1"
+    ports:
+      - "127.0.0.1:${GROWTH_TEMPORAL_PORT:-7233}:7233"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "temporal",
+          "operator",
+          "cluster",
+          "health",
+          "--address",
+          "127.0.0.1:7233",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
 
 volumes:
   showra_postgres:

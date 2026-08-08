@@ -3,6 +3,8 @@
 set -Eeuo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=runtime-env.sh
+source "$repo_dir/scripts/growth/runtime-env.sh"
 api_base_url="${GROWTH_SMOKE_API_BASE_URL:-http://127.0.0.1:8001/api/v1/growth}"
 web_url="${GROWTH_SMOKE_WEB_URL:-http://127.0.0.1:5174}"
 max_attempts="${GROWTH_SMOKE_MAX_ATTEMPTS:-60}"
@@ -54,9 +56,67 @@ wait_for_worker() {
   return 1
 }
 
+wait_for_temporal() {
+  attempt=1
+
+  while [ "$attempt" -le "$max_attempts" ]; do
+    temporal_container_id="$(
+      docker compose -f infra/docker/compose.yaml ps -q temporal 2>/dev/null || true
+    )"
+    if [ -n "$temporal_container_id" ]; then
+      temporal_health="$(
+        docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' \
+          "$temporal_container_id" 2>/dev/null || true
+      )"
+      if [ "$temporal_health" = "healthy" ]; then
+        echo "✓ Temporal Server"
+        return 0
+      fi
+    fi
+    sleep "$retry_interval"
+    attempt=$((attempt + 1))
+  done
+
+  echo "✗ Temporal Server 在等待期内未就绪" >&2
+  return 1
+}
+
+wait_for_agent_worker() {
+  attempt=1
+
+  while [ "$attempt" -le "$max_attempts" ]; do
+    if "$repo_dir/scripts/growth/agent-worker.sh" health >/dev/null 2>&1; then
+      echo "✓ Growth Agent Worker"
+      return 0
+    fi
+    sleep "$retry_interval"
+    attempt=$((attempt + 1))
+  done
+
+  echo "✗ Growth Agent Worker 或 Temporal runtime 健康检查未通过" >&2
+  return 1
+}
+
+wait_for_company_worker() {
+  attempt=1
+
+  while [ "$attempt" -le "$max_attempts" ]; do
+    if "$repo_dir/scripts/growth/company-worker.sh" health >/dev/null 2>&1; then
+      echo "✓ Growth Company OFFLINE_REPLAY Worker"
+      return 0
+    fi
+    sleep "$retry_interval"
+    attempt=$((attempt + 1))
+  done
+
+  echo "✗ Growth Company OFFLINE_REPLAY Worker 健康检查未通过" >&2
+  return 1
+}
+
 require_command curl
 require_command docker
 require_command grep
+require_command ps
 require_command uv
 
 cd "$repo_dir"
@@ -65,14 +125,28 @@ docker compose -f infra/docker/compose.yaml exec -T postgres \
   pg_isready -U showra -d showra_growth >/dev/null
 echo "✓ PostgreSQL"
 
-database_names="$(
+# docker-entrypoint-initdb.d is evaluated only for a fresh PGDATA directory.
+# Replay the idempotent role contract before any isolation/migration-sensitive
+# probe so an existing local volume also receives roles added by newer code.
+"$repo_dir/scripts/growth/growth-mode-role-init.sh"
+
+database_owners="$(
   docker compose -f infra/docker/compose.yaml exec -T postgres \
-    psql -U showra -d postgres -tAc \
-    "SELECT datname FROM pg_database WHERE datname IN ('showra', 'showra_growth') ORDER BY datname;"
+    psql -X -v ON_ERROR_STOP=1 -U showra -d postgres -At \
+    <<'SQL'
+SELECT datname || ':' || pg_get_userbyid(datdba)
+FROM pg_database
+WHERE datname IN (
+  'showra',
+  'showra_growth'
+)
+ORDER BY datname;
+SQL
 )"
-printf '%s\n' "$database_names" | grep -Fxq "showra"
-printf '%s\n' "$database_names" | grep -Fxq "showra_growth"
+printf '%s\n' "$database_owners" | grep -Fxq "showra:showra"
+printf '%s\n' "$database_owners" | grep -Fxq "showra_growth:showra"
 echo "✓ Catalog/Growth 数据库隔离"
+"$repo_dir/scripts/growth/check-mode-isolation.sh"
 
 redis_response="$(docker compose -f infra/docker/compose.yaml exec -T redis redis-cli ping)"
 if [ "$redis_response" != "PONG" ]; then
@@ -81,9 +155,66 @@ if [ "$redis_response" != "PONG" ]; then
 fi
 echo "✓ Redis"
 
+wait_for_temporal
+temporal_container_id="$(docker compose -f infra/docker/compose.yaml ps -q temporal)"
+temporal_image="$(docker inspect --format '{{.Config.Image}}' "$temporal_container_id")"
+actual_server_version="$(
+  docker exec "$temporal_container_id" temporal operator cluster describe \
+    --address 127.0.0.1:7233 \
+    --output json \
+    | sed -n 's/.*"serverVersion": "\([^"]*\)".*/\1/p' \
+    | head -n 1
+)"
+if [ "$actual_server_version" != "$GROWTH_TEMPORAL_SERVER_VERSION" ]; then
+  echo "✗ Temporal Server 版本不匹配：$actual_server_version" >&2
+  exit 1
+fi
+echo "✓ Temporal Server $actual_server_version"
+if [ "$GROWTH_TEMPORAL_BACKEND" = "local-dev" ]; then
+  if [ "$temporal_image" != "$GROWTH_TEMPORAL_LOCAL_IMAGE" ]; then
+    echo "✗ Temporal local-dev 镜像不匹配：$temporal_image" >&2
+    exit 1
+  fi
+  temporal_data_volume="$(
+    docker inspect --format \
+      '{{range .Mounts}}{{if eq .Destination "/var/lib/temporal"}}{{.Name}}{{end}}{{end}}' \
+      "$temporal_container_id"
+  )"
+  if [ -z "$temporal_data_volume" ]; then
+    echo "✗ Temporal 本地 dev server 没有持久化卷" >&2
+    exit 1
+  fi
+  echo "✓ Temporal 本地持久化卷（开发模式）"
+else
+  temporal_database_owners="$(
+    docker compose -f infra/docker/compose.yaml exec -T postgres \
+      psql -X -v ON_ERROR_STOP=1 -U showra -d postgres -At \
+      -v temporal_db="$GROWTH_TEMPORAL_DB_NAME" \
+      -v temporal_visibility_db="$GROWTH_TEMPORAL_VISIBILITY_DB_NAME" <<'SQL'
+SELECT datname || ':' || pg_get_userbyid(datdba)
+FROM pg_database
+WHERE datname IN (:'temporal_db', :'temporal_visibility_db')
+ORDER BY datname;
+SQL
+  )"
+  printf '%s\n' "$temporal_database_owners" \
+    | grep -Fxq "$GROWTH_TEMPORAL_DB_NAME:$GROWTH_TEMPORAL_DB_USER"
+  printf '%s\n' "$temporal_database_owners" \
+    | grep -Fxq "$GROWTH_TEMPORAL_VISIBILITY_DB_NAME:$GROWTH_TEMPORAL_DB_USER"
+  echo "✓ Temporal PostgreSQL 持久化数据库和角色隔离"
+fi
 wait_for_http "Growth API liveness" "$api_base_url/health/live" '"status":"ok"'
 wait_for_http "Growth API readiness" "$api_base_url/health/ready" '"status":"ready"'
 wait_for_worker
+wait_for_agent_worker
+wait_for_company_worker
+GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY=1 \
+  uv run --project services/growth_api \
+  python services/growth_api/manage.py run_growth_runtime_probe_smoke
+echo "✓ Growth Runtime RUNTIME_PROBE"
+uv run --project services/growth_api \
+  python services/growth_api/manage.py replay_growth_runtime_history --latest
+echo "✓ Growth Runtime Replay"
 wait_for_http "Growth Web" "$web_url" "Showra Growth"
 
-echo "Growth Phase 0 冒烟检查通过。"
+echo "Growth Slice 1 本地运行时冒烟检查通过。"

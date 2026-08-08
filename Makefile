@@ -1,4 +1,4 @@
-.PHONY: bootstrap api-dev worker seed test lint growth-bootstrap growth-dev growth-api-dev growth-worker growth-db-init growth-migrate growth-migration-check growth-test growth-lint growth-web-check growth-check growth-smoke web-install web-dev-admin web-dev-growth web-dev-showroom infra-up infra-down
+.PHONY: bootstrap api-dev worker seed test lint growth-bootstrap growth-dev growth-api-dev growth-worker growth-agent-worker growth-agent-worker-health growth-agent-worker-stop growth-agent-worker-recovery-check growth-company-worker growth-company-worker-health growth-company-worker-stop growth-db-init growth-mode-role-init growth-mode-isolation-check growth-slice5a-fresh-acceptance growth-slice5b-multitenant-acceptance growth-temporal-db-init growth-temporal-namespace-init growth-temporal-up growth-temporal-stop growth-migrate growth-migration-check growth-test growth-lint growth-web-check growth-infra-check growth-check growth-smoke growth-runtime-smoke growth-runtime-replay growth-runtime-check web-install web-dev-admin web-dev-growth web-dev-showroom infra-up infra-down
 
 bootstrap:
 	uv sync --project services/api --all-groups
@@ -23,14 +23,61 @@ growth-api-dev:
 	cd services/growth_api && uv run uvicorn config.asgi:application --host 0.0.0.0 --port 8001 --reload
 
 growth-worker:
-	cd services/growth_api && uv run celery -A config worker -l info
+	cd services/growth_api && uv run celery -A config worker -B -l info
+
+growth-agent-worker:
+	./scripts/growth/agent-worker.sh run
+
+growth-agent-worker-health:
+	./scripts/growth/agent-worker.sh health
+
+growth-agent-worker-stop:
+	./scripts/growth/agent-worker.sh stop
+
+growth-agent-worker-recovery-check:
+	./scripts/growth/worker-recovery-check.sh
+	uv run --project services/growth_api python services/growth_api/manage.py replay_growth_runtime_history --all-bindings
+
+growth-company-worker:
+	./scripts/growth/company-worker.sh run
+
+growth-company-worker-health:
+	./scripts/growth/company-worker.sh health
+
+growth-company-worker-stop:
+	./scripts/growth/company-worker.sh stop
 
 growth-db-init:
 	@if ! docker compose -f infra/docker/compose.yaml exec -T postgres psql -U showra -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='showra_growth'" | grep -q 1; then \
 		docker compose -f infra/docker/compose.yaml exec -T postgres createdb -U showra -O showra showra_growth; \
 	fi
+	$(MAKE) growth-mode-role-init
 
-growth-migrate:
+growth-mode-role-init:
+	./scripts/growth/growth-mode-role-init.sh
+
+growth-mode-isolation-check:
+	./scripts/growth/check-mode-isolation.sh
+
+growth-slice5a-fresh-acceptance:
+	./scripts/growth/verify-slice5a-fresh-acceptance.sh
+
+growth-slice5b-multitenant-acceptance:
+	./scripts/growth/verify-slice5b-multitenant-acceptance.sh
+
+growth-temporal-db-init:
+	./scripts/growth/temporal-db-init.sh
+
+growth-temporal-namespace-init:
+	./scripts/growth/temporal-namespace-init.sh
+
+growth-temporal-up:
+	./scripts/growth/temporal-up.sh
+
+growth-temporal-stop:
+	docker compose -f infra/docker/compose.yaml stop temporal
+
+growth-migrate: growth-mode-role-init
 	uv run --project services/growth_api python services/growth_api/manage.py migrate
 
 growth-migration-check:
@@ -64,10 +111,24 @@ growth-web-check:
 	npm run test --workspace @showra/growth-web
 	npm run build --workspace @showra/growth-web
 
-growth-check: growth-bootstrap growth-lint growth-migration-check growth-test growth-web-check
+growth-infra-check:
+	docker compose -f infra/docker/compose.yaml config --quiet
+	docker compose -f infra/docker/compose.yaml -f infra/docker/compose.temporal-local.yaml config --quiet
+	bash -n scripts/growth/*.sh
+
+growth-check: growth-bootstrap growth-infra-check growth-lint growth-migration-check growth-test growth-web-check
 
 growth-smoke:
 	./scripts/growth/smoke.sh
+
+growth-runtime-smoke:
+	GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY=1 uv run --project services/growth_api python services/growth_api/manage.py run_growth_runtime_probe_smoke
+
+growth-runtime-replay:
+	uv run --project services/growth_api python services/growth_api/manage.py replay_growth_runtime_history --latest
+
+growth-runtime-check: growth-mode-isolation-check growth-agent-worker-health growth-runtime-smoke
+	uv run --project services/growth_api python services/growth_api/manage.py replay_growth_runtime_history --all-bindings
 
 web-install:
 	npm install
@@ -82,8 +143,9 @@ web-dev-showroom:
 	npm run dev:showroom
 
 infra-up:
-	docker compose -f infra/docker/compose.yaml up -d --wait
+	docker compose -f infra/docker/compose.yaml up -d --wait postgres redis
 	$(MAKE) growth-db-init
+	$(MAKE) growth-temporal-up
 
 infra-down:
 	docker compose -f infra/docker/compose.yaml down
