@@ -194,13 +194,12 @@ def test_public_localization_fallback_status_and_seo_fields(p2_context):
 
     approved_hidden = APIClient().get(reverse("public-catalog", args=[page.public_slug]))
     assert approved_hidden.data["products"][0]["name"]["value"] == "企业默认语言名称"
-    assert approved_hidden.data["products"][0]["localization_status"][
-        "resolved_status"
-    ] == "FALLBACK_DEFAULT"
-    assert approved_hidden.data["seo"]["available_languages"] == ["zh-CN"]
-    ProductLocalization.objects.filter(product=product, language="en").update(
-        status="PUBLISHED"
+    assert (
+        approved_hidden.data["products"][0]["localization_status"]["resolved_status"]
+        == "FALLBACK_DEFAULT"
     )
+    assert approved_hidden.data["seo"]["available_languages"] == ["zh-CN"]
+    ProductLocalization.objects.filter(product=product, language="en").update(status="PUBLISHED")
 
     response = APIClient().get(reverse("public-catalog", args=[page.public_slug]))
     assert response.status_code == 200
@@ -223,18 +222,17 @@ def test_public_localization_fallback_status_and_seo_fields(p2_context):
         {"lang": "zh-CN"},
     )
     assert fallback.data["products"][0]["name"]["value"] == "企业默认语言名称"
-    assert fallback.data["products"][0]["localization_status"]["resolved_status"] == (
-        "LOCALIZED"
-    )
+    assert fallback.data["products"][0]["localization_status"]["resolved_status"] == ("LOCALIZED")
 
     default_fallback = APIClient().get(
         reverse("public-catalog", args=[page.public_slug]),
         {"lang": "de"},
     )
     assert default_fallback.data["products"][0]["name"]["value"] == "企业默认语言名称"
-    assert default_fallback.data["products"][0]["localization_status"][
-        "resolved_status"
-    ] == "FALLBACK_DEFAULT"
+    assert (
+        default_fallback.data["products"][0]["localization_status"]["resolved_status"]
+        == "FALLBACK_DEFAULT"
+    )
 
 
 @pytest.mark.django_db(transaction=True)
@@ -302,10 +300,13 @@ def test_batch_localization_is_idempotent_status_visible_and_filters_model_input
     )
     assert localization_list.status_code == 200
     assert len(localization_list.data) == 2
-    assert AuditLog.objects.filter(
-        entity_type="ProductLocalization",
-        action__in=["product_localization.approve", "product_localization.publish"],
-    ).count() == 2
+    assert (
+        AuditLog.objects.filter(
+            entity_type="ProductLocalization",
+            action__in=["product_localization.approve", "product_localization.publish"],
+        ).count()
+        == 2
+    )
     status_response = client.get(reverse("job-detail", args=[jobs[0].id]), **headers)
     assert status_response.status_code == 200
     assert status_response.data["status"] == "SUCCEEDED"
@@ -421,9 +422,7 @@ def test_localization_completion_and_page_publish_are_backend_gates(p2_context):
             }
         },
     )
-    SharePageProduct.objects.create(
-        organization=organization, page=page, product=product
-    )
+    SharePageProduct.objects.create(organization=organization, page=page, product=product)
     blocked = client.post(
         reverse("share-page-transition", args=[page.id, "publish"]),
         {},
@@ -450,9 +449,9 @@ def test_localization_completion_and_page_publish_are_backend_gates(p2_context):
         **headers,
     )
     assert page_copy_blocked.status_code == 400
-    assert page_copy_blocked.data["details"]["localization_coverage"]["page_copy"][
-        "missing"
-    ] == ["cta_label"]
+    assert page_copy_blocked.data["details"]["localization_coverage"]["page_copy"]["missing"] == [
+        "cta_label"
+    ]
     page.configuration["localizations"]["en"]["cta_label"] = "Submit inquiry"
     page.save(update_fields=["configuration", "updated_at"])
     published = client.post(
@@ -479,9 +478,7 @@ def test_localization_completion_and_page_publish_are_backend_gates(p2_context):
         public_slug="default-language-gate",
         language="zh-CN",
     )
-    SharePageProduct.objects.create(
-        organization=organization, page=default_page, product=product
-    )
+    SharePageProduct.objects.create(organization=organization, page=default_page, product=product)
     default_published = client.post(
         reverse("share-page-transition", args=[default_page.id, "publish"]),
         {},
@@ -532,9 +529,10 @@ def test_3d_feature_coverage_types_storage_and_authenticated_download(p2_context
 
     for index in range(2):
         _source_asset(organization, product, tmp_path, index)
-    with override_settings(SHOWRA_ENABLE_3D=True), patch(
-        "domains.products.views.process_product_generation.delay"
-    ) as delay:
+    with (
+        override_settings(SHOWRA_ENABLE_3D=True),
+        patch("domains.products.views.process_product_generation.delay") as delay,
+    ):
         created = client.post(
             reverse("product-generate", args=[product.id, "3d"]),
             {"cost_confirmed": True, "provider_key": "fixture_3d"},
@@ -571,8 +569,9 @@ def test_3d_feature_coverage_types_storage_and_authenticated_download(p2_context
     assert int(high_insufficient.data["details"]["required_angles"]) == 4
     for index in range(2, 4):
         _source_asset(organization, product, tmp_path, index)
-    with override_settings(SHOWRA_ENABLE_3D=True), patch(
-        "domains.products.views.process_product_generation.delay"
+    with (
+        override_settings(SHOWRA_ENABLE_3D=True),
+        patch("domains.products.views.process_product_generation.delay"),
     ):
         high_created = client.post(
             reverse("product-generate", args=[product.id, "3d-high-quality"]),
@@ -657,19 +656,25 @@ def test_share_link_attribution_uses_inquiry_chain_not_tracking(p2_context):
     )
     editor_client = APIClient()
     editor_client.force_authenticate(editor)
-    assert editor_client.patch(
-        reverse("share-link-detail", args=[target_page.id, link.id]),
-        {"label": "Forbidden"},
-        format="json",
-        **headers,
-    ).status_code == 403
+    assert (
+        editor_client.patch(
+            reverse("share-link-detail", args=[target_page.id, link.id]),
+            {"label": "Forbidden"},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
+    )
     outsider = User.objects.create_user(username="link-outsider")
-    assert client.patch(
-        reverse("share-link-detail", args=[target_page.id, link.id]),
-        {"owner_id": outsider.id},
-        format="json",
-        **headers,
-    ).status_code == 400
+    assert (
+        client.patch(
+            reverse("share-link-detail", args=[target_page.id, link.id]),
+            {"owner_id": outsider.id},
+            format="json",
+            **headers,
+        ).status_code
+        == 400
+    )
     other = Organization.objects.create(name="Other attribution", slug="other-attribution")
     other_owner = User.objects.create_user(username="other-attribution-owner")
     OrganizationMember.objects.create(
@@ -679,12 +684,15 @@ def test_share_link_attribution_uses_inquiry_chain_not_tracking(p2_context):
     )
     other_client = APIClient()
     other_client.force_authenticate(other_owner)
-    assert other_client.patch(
-        reverse("share-link-detail", args=[target_page.id, link.id]),
-        {"label": "Cross tenant"},
-        format="json",
-        HTTP_X_ORGANIZATION_ID=str(other.id),
-    ).status_code == 404
+    assert (
+        other_client.patch(
+            reverse("share-link-detail", args=[target_page.id, link.id]),
+            {"label": "Cross tenant"},
+            format="json",
+            HTTP_X_ORGANIZATION_ID=str(other.id),
+        ).status_code
+        == 404
+    )
     contact = BuyerContact.objects.create(
         organization=organization,
         name="Campaign buyer",

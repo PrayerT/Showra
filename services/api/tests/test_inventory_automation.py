@@ -199,12 +199,15 @@ def test_fixture_wms_connection_incremental_sync_secrets_and_tenant_roles(wms_co
 
     viewer_client = APIClient()
     viewer_client.force_authenticate(viewer)
-    assert viewer_client.post(
-        reverse("integration-sync", args=[connection.id]),
-        {},
-        HTTP_IDEMPOTENCY_KEY="viewer-sync",
-        **headers,
-    ).status_code == 403
+    assert (
+        viewer_client.post(
+            reverse("integration-sync", args=[connection.id]),
+            {},
+            HTTP_IDEMPOTENCY_KEY="viewer-sync",
+            **headers,
+        ).status_code
+        == 403
+    )
     other = Organization.objects.create(name="Other", slug="other-wms")
     other_owner = User.objects.create_user(username="other-wms-owner")
     OrganizationMember.objects.create(
@@ -212,10 +215,13 @@ def test_fixture_wms_connection_incremental_sync_secrets_and_tenant_roles(wms_co
     )
     other_client = APIClient()
     other_client.force_authenticate(other_owner)
-    assert other_client.get(
-        reverse("integration-detail", args=[connection.id]),
-        HTTP_X_ORGANIZATION_ID=str(other.id),
-    ).status_code == 404
+    assert (
+        other_client.get(
+            reverse("integration-detail", args=[connection.id]),
+            HTTP_X_ORGANIZATION_ID=str(other.id),
+        ).status_code
+        == 404
+    )
 
 
 def _signed_webhook(client, connection, event_id, payload, secret="hook-key", timestamp=None):
@@ -346,15 +352,16 @@ def test_alert_dedup_ack_recovery_and_provider_retry(wms_context):
     viewer_alerts = viewer_client.get(reverse("inventory-alert-list"), **headers)
     assert viewer_alerts.status_code == 200
     assert {item["id"] for item in viewer_alerts.data} == {str(alert.id)}
-    assert viewer_client.post(
-        reverse("inventory-alert-assign", args=[alert.id]),
-        {"assigned_to_id": viewer.id},
-        format="json",
-        **headers,
-    ).status_code == 403
-    ack = viewer_client.post(
-        reverse("inventory-alert-acknowledge", args=[alert.id]), {}, **headers
+    assert (
+        viewer_client.post(
+            reverse("inventory-alert-assign", args=[alert.id]),
+            {"assigned_to_id": viewer.id},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
     )
+    ack = viewer_client.post(reverse("inventory-alert-acknowledge", args=[alert.id]), {}, **headers)
     assert ack.status_code == 200
     assert ack.data["acknowledged_at"] is not None
 
@@ -401,9 +408,12 @@ def test_alert_dedup_ack_recovery_and_provider_retry(wms_context):
     assert failed_run.status == SyncRunStatus.FAILED
     assert connection.status == "ERROR"
     assert connection.last_health["healthy"] is False
-    assert InventoryAlert.objects.filter(
-        connection=connection, dedupe_key="connection-failure", status="OPEN"
-    ).count() == 1
+    assert (
+        InventoryAlert.objects.filter(
+            connection=connection, dedupe_key="connection-failure", status="OPEN"
+        ).count()
+        == 1
+    )
 
 
 @pytest.mark.django_db
@@ -530,10 +540,13 @@ def test_fixture_wms_authenticated_demo_scenarios(wms_context):
     assert stale_inventory["connection_status"] == "ACTIVE"
     policy.hide_when_stale = True
     policy.save(update_fields=["hide_when_stale", "updated_at"])
-    assert public_inventory_for_product(
-        product=variant.product,
-        page_type="PUBLIC_CATALOG",
-    ) is None
+    assert (
+        public_inventory_for_product(
+            product=variant.product,
+            page_type="PUBLIC_CATALOG",
+        )
+        is None
+    )
     policy.hide_when_stale = False
     policy.save(update_fields=["hide_when_stale", "updated_at"])
     with patch("domains.integrations.views.process_inventory_webhook.delay"):
@@ -554,24 +567,30 @@ def test_fixture_wms_authenticated_demo_scenarios(wms_context):
 
     viewer_client = APIClient()
     viewer_client.force_authenticate(viewer)
-    assert viewer_client.post(
-        reverse("integration-fixture-event", args=[connection.id]),
-        {"scenario": "bad_signature"},
-        format="json",
-        **headers,
-    ).status_code == 403
+    assert (
+        viewer_client.post(
+            reverse("integration-fixture-event", args=[connection.id]),
+            {"scenario": "bad_signature"},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
+    )
     csv_connection = ExternalSystemConnection.objects.create(
         organization=connection.organization,
         name="Production-like WMS",
         provider_key="csv",
         kind="WMS",
     )
-    assert client.post(
-        reverse("integration-fixture-event", args=[csv_connection.id]),
-        {"scenario": "bad_signature"},
-        format="json",
-        **headers,
-    ).status_code == 404
+    assert (
+        client.post(
+            reverse("integration-fixture-event", args=[csv_connection.id]),
+            {"scenario": "bad_signature"},
+            format="json",
+            **headers,
+        ).status_code
+        == 404
+    )
 
 
 @pytest.mark.django_db
@@ -609,9 +628,7 @@ def test_fixture_wms_default_100_skus_selected_warehouse_and_token(wms_context):
         external_sku_id="FIX-001",
         sync_status="SYNCED",
     )
-    health = client.post(
-        reverse("integration-test", args=[all_connection.id]), {}, **headers
-    )
+    health = client.post(reverse("integration-test", args=[all_connection.id]), {}, **headers)
     assert health.status_code == 200
     assert health.data["health"]["inventory_count"] == 100
     client.post(reverse("integration-activate", args=[all_connection.id]), {}, **headers)
@@ -662,9 +679,7 @@ def test_fixture_wms_default_100_skus_selected_warehouse_and_token(wms_context):
         "wrong-sandbox-token",
         "fixture-invalid-token",
     )
-    invalid_test = client.post(
-        reverse("integration-test", args=[invalid.id]), {}, **headers
-    )
+    invalid_test = client.post(reverse("integration-test", args=[invalid.id]), {}, **headers)
     assert invalid_test.status_code == 400
     assert invalid_test.data["details"]["error_code"] == "AUTH_FAILED"
     sensitive = client.post(

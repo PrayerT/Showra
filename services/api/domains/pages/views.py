@@ -24,6 +24,12 @@ from .access import (
     public_page_state,
     validate_access_grant,
 )
+from .growth_pages import (
+    GrowthManagedPageMutationDenied,
+    GrowthPageIntegrityError,
+    frozen_public_payload_for_growth_page,
+    is_growth_managed_page,
+)
 from .models import ShareLink, SharePage, SharePageStatus, SharePageType
 from .serializers import (
     PAGE_LOCALIZATION_REQUIRED_FIELDS,
@@ -34,6 +40,11 @@ from .serializers import (
 from .state_machines import SHARE_PAGE_STATE_MACHINE
 
 PAGE_WRITE_ROLES = {"OWNER", "ADMIN", "SALES"}
+
+
+def _require_user_managed_page(page):
+    if is_growth_managed_page(page):
+        raise GrowthManagedPageMutationDenied()
 
 
 def _page_localization_coverage(page, entries):
@@ -148,6 +159,7 @@ class SharePageDetailView(OrganizationContextMixin, APIView):
     @transaction.atomic
     def patch(self, request, page_id):
         page = self.get_object(request, page_id)
+        _require_user_managed_page(page)
         serializer = SharePageSerializer(
             page, data=request.data, partial=True, context={"request": request}
         )
@@ -157,6 +169,7 @@ class SharePageDetailView(OrganizationContextMixin, APIView):
 
     def delete(self, request, page_id):
         page = self.get_object(request, page_id)
+        _require_user_managed_page(page)
         _transition_page(page, SharePageStatus.ARCHIVED, request.user, "share_page.archived")
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -189,6 +202,7 @@ class SharePageTransitionView(OrganizationContextMixin, APIView):
 
     def post(self, request, page_id, action):
         page = get_object_or_404(SharePage, id=page_id, organization=request.organization)
+        _require_user_managed_page(page)
         targets = {
             "publish": SharePageStatus.PUBLISHED,
             "pause": SharePageStatus.PAUSED,
@@ -215,10 +229,7 @@ class SharePageTransitionView(OrganizationContextMixin, APIView):
             if page.type == SharePageType.PUBLIC_CATALOG and not page.public_slug:
                 raise ValidationError({"public_slug": "公开目录必须设置 slug。"})
             coverage = _page_localization_coverage(page, entries)
-            if (
-                coverage["published"] != coverage["required"]
-                or coverage["page_copy"]["missing"]
-            ):
+            if coverage["published"] != coverage["required"] or coverage["page_copy"]["missing"]:
                 raise ValidationError({"localization_coverage": coverage})
         _transition_page(page, targets[action], request.user, f"share_page.{action}")
         return Response(SharePageSerializer(page).data)
@@ -236,6 +247,7 @@ class ShareLinkListCreateView(OrganizationContextMixin, APIView):
 
     def post(self, request, page_id):
         page = self.get_page(request, page_id)
+        _require_user_managed_page(page)
 
         def create():
             serializer = ShareLinkSerializer(data=request.data, context={"request": request})
@@ -277,6 +289,7 @@ class ShareLinkDetailView(OrganizationContextMixin, APIView):
 
     def patch(self, request, page_id, link_id):
         link = self.get_object(request, page_id, link_id)
+        _require_user_managed_page(link.page)
         before = {
             "label": link.label,
             "recipient_name": link.recipient_name,
@@ -393,14 +406,16 @@ class PublicCatalogIndexView(APIView):
     authentication_classes = []
 
     def get(self, request):
-        pages = SharePage.objects.filter(
-            type=SharePageType.PUBLIC_CATALOG,
-            status=SharePageStatus.PUBLISHED,
-            seo_index=True,
-            public_slug__isnull=False,
-        ).filter(
-            models.Q(expires_at__isnull=True) | models.Q(expires_at__gt=timezone.now())
-        ).prefetch_related("page_products__product")
+        pages = (
+            SharePage.objects.filter(
+                type=SharePageType.PUBLIC_CATALOG,
+                status=SharePageStatus.PUBLISHED,
+                seo_index=True,
+                public_slug__isnull=False,
+            )
+            .filter(models.Q(expires_at__isnull=True) | models.Q(expires_at__gt=timezone.now()))
+            .prefetch_related("page_products__product")
+        )
         payload = []
         for page in pages:
             products = [
@@ -444,10 +459,16 @@ class PublicTargetedPageView(APIView):
                 return Response({"state": "invalid_access"}, status=status.HTTP_401_UNAUTHORIZED)
         elif not password_is_valid(link, request.headers.get("X-Page-Password", "")):
             return Response({"state": "password_required"}, status=status.HTTP_401_UNAUTHORIZED)
-        payload = PublicSharePageSerializer(
-            link.page,
-            context={"language": request.query_params.get("lang") or link.page.language},
-        ).data
+        if is_growth_managed_page(link.page):
+            try:
+                payload = frozen_public_payload_for_growth_page(link.page)
+            except ValueError as error:
+                raise GrowthPageIntegrityError() from error
+        else:
+            payload = PublicSharePageSerializer(
+                link.page,
+                context={"language": request.query_params.get("lang") or link.page.language},
+            ).data
         if not payload["products"]:
             return Response({"state": "paused"}, status=status.HTTP_423_LOCKED)
         payload["recipient"] = {
@@ -487,6 +508,22 @@ class PublicProductView(APIView):
                 return Response({"state": "access_expired"}, status=status.HTTP_410_GONE)
             except AccessGrantInvalid:
                 return Response({"state": "invalid_access"}, status=status.HTTP_401_UNAUTHORIZED)
+        if is_growth_managed_page(page):
+            try:
+                payload = frozen_public_payload_for_growth_page(page)
+            except ValueError as error:
+                raise GrowthPageIntegrityError() from error
+            product = next(
+                (
+                    item
+                    for item in payload.get("products", [])
+                    if isinstance(item, dict) and item.get("id") == str(product_id)
+                ),
+                None,
+            )
+            if product is None:
+                raise NotFound()
+            return Response(product)
         product = get_object_or_404(
             Product.objects.prefetch_related("attributes", "variants", "assets", "localizations"),
             id=product_id,

@@ -101,6 +101,12 @@ from domains.integrations.views import (
     ProductCsvImportView,
     PublicInventoryWebhookView,
 )
+from domains.pages.growth_pages import (
+    GrowthPageCreateView,
+    GrowthPageDisableView,
+    GrowthPagePublishView,
+    GrowthPageValidateView,
+)
 from domains.pages.views import (
     PublicCatalogIndexView,
     PublicCatalogView,
@@ -112,6 +118,25 @@ from domains.pages.views import (
     SharePageDetailView,
     SharePageListCreateView,
     SharePageTransitionView,
+)
+from domains.products.catalog_views import (
+    CatalogProductEventListView,
+    CatalogProductSnapshotDetailView,
+    CatalogProductSnapshotEvidenceView,
+    CatalogProductSnapshotIndexView,
+)
+from domains.products.enterprise_declaration_views import ProductEnterpriseDeclarationView
+from domains.products.promotion_profile_views import (
+    ProductPromotionProfileBatchConfirmView,
+    ProductPromotionProfileBatchGenerateView,
+    ProductPromotionProfileBatchPublishView,
+    ProductPromotionProfileConfirmView,
+    ProductPromotionProfileDetailView,
+    ProductPromotionProfileGenerateView,
+    ProductPromotionProfileListCreateView,
+    ProductPromotionProfilePublishView,
+    ProductPromotionProfileSubmitView,
+    ProductPromotionProfileWithdrawView,
 )
 from domains.products.views import (
     AttributeDefinitionDetailView,
@@ -353,7 +378,97 @@ urlpatterns = [
         name="capture-cancel",
     ),
     path("local-uploads/<str:token>", local_upload, name="local-upload"),
+    path(
+        "catalog/product-snapshots",
+        CatalogProductSnapshotIndexView.as_view(),
+        name="catalog-product-snapshot-index",
+    ),
+    path(
+        "catalog/product-snapshots/<uuid:snapshot_id>",
+        CatalogProductSnapshotDetailView.as_view(),
+        name="catalog-product-snapshot-detail",
+    ),
+    path(
+        "catalog/product-snapshots/<uuid:snapshot_id>/evidence",
+        CatalogProductSnapshotEvidenceView.as_view(),
+        name="catalog-product-snapshot-evidence",
+    ),
+    path(
+        "catalog/product-events",
+        CatalogProductEventListView.as_view(),
+        name="catalog-product-event-list",
+    ),
+    path(
+        "catalog/growth-pages",
+        GrowthPageCreateView.as_view(),
+        name="catalog-growth-page-create",
+    ),
+    path(
+        "catalog/growth-pages/<uuid:page_version_id>/publish",
+        GrowthPagePublishView.as_view(),
+        name="catalog-growth-page-publish",
+    ),
+    path(
+        "catalog/growth-pages/<uuid:page_version_id>/validate",
+        GrowthPageValidateView.as_view(),
+        name="catalog-growth-page-validate",
+    ),
+    path(
+        "catalog/growth-pages/<uuid:page_version_id>/disable",
+        GrowthPageDisableView.as_view(),
+        name="catalog-growth-page-disable",
+    ),
     path("products", ProductListCreateView.as_view(), name="product-list"),
+    path(
+        "products/promotion-profiles/generate-batch",
+        ProductPromotionProfileBatchGenerateView.as_view(),
+        name="product-promotion-profile-generate-batch",
+    ),
+    path(
+        "products/promotion-profiles/confirm-batch",
+        ProductPromotionProfileBatchConfirmView.as_view(),
+        name="product-promotion-profile-confirm-batch",
+    ),
+    path(
+        "products/promotion-profiles/publish-batch",
+        ProductPromotionProfileBatchPublishView.as_view(),
+        name="product-promotion-profile-publish-batch",
+    ),
+    path(
+        "products/<uuid:product_id>/promotion-profiles",
+        ProductPromotionProfileListCreateView.as_view(),
+        name="product-promotion-profile-list",
+    ),
+    path(
+        "products/<uuid:product_id>/promotion-profiles/<uuid:profile_id>",
+        ProductPromotionProfileDetailView.as_view(),
+        name="product-promotion-profile-detail",
+    ),
+    path(
+        "products/<uuid:product_id>/promotion-profiles/generate",
+        ProductPromotionProfileGenerateView.as_view(),
+        name="product-promotion-profile-generate",
+    ),
+    path(
+        "products/<uuid:product_id>/promotion-profiles/<uuid:profile_id>/submit",
+        ProductPromotionProfileSubmitView.as_view(),
+        name="product-promotion-profile-submit",
+    ),
+    path(
+        "products/<uuid:product_id>/promotion-profiles/<uuid:profile_id>/confirm",
+        ProductPromotionProfileConfirmView.as_view(),
+        name="product-promotion-profile-confirm",
+    ),
+    path(
+        "products/<uuid:product_id>/promotion-profiles/<uuid:profile_id>/publish",
+        ProductPromotionProfilePublishView.as_view(),
+        name="product-promotion-profile-publish",
+    ),
+    path(
+        "products/<uuid:product_id>/promotion-profiles/<uuid:profile_id>/withdraw",
+        ProductPromotionProfileWithdrawView.as_view(),
+        name="product-promotion-profile-withdraw",
+    ),
     path(
         "products/localizations/batch",
         ProductLocalizationBatchView.as_view(),
@@ -428,6 +543,11 @@ urlpatterns = [
         "products/<uuid:product_id>/commercial-facts/<slug:field_key>",
         ProductCommercialFactView.as_view(),
         name="product-commercial-fact",
+    ),
+    path(
+        "products/<uuid:product_id>/enterprise-declarations",
+        ProductEnterpriseDeclarationView.as_view(),
+        name="product-enterprise-declaration",
     ),
     path(
         "products/<uuid:product_id>/upgrade", ProductUpgradeView.as_view(), name="product-upgrade"

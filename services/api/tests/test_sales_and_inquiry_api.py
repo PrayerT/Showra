@@ -367,9 +367,7 @@ def test_public_product_payload_is_strictly_allowlisted(sales_context):
         customer_content = APIClient().get(
             reverse("public-asset-content", args=[customer_asset.id])
         )
-        pdf_content = APIClient().get(
-            reverse("public-asset-content", args=[public_pdf.id])
-        )
+        pdf_content = APIClient().get(reverse("public-asset-content", args=[public_pdf.id]))
     assert original_content.status_code == 404
     assert customer_content.status_code == 200
     assert pdf_content.status_code == 200
@@ -551,12 +549,15 @@ def test_notification_roles_and_organization_read_receipts_are_per_user(sales_co
         denied_client = APIClient()
         denied_client.force_authenticate(user)
         assert denied_client.get(reverse("notification-list"), **headers).status_code == 403
-        assert denied_client.post(
-            reverse("notification-read", args=[notification.id]),
-            {},
-            format="json",
-            **headers,
-        ).status_code == 403
+        assert (
+            denied_client.post(
+                reverse("notification-read", args=[notification.id]),
+                {},
+                format="json",
+                **headers,
+            ).status_code
+            == 403
+        )
 
     sales_client = APIClient()
     sales_client.force_authenticate(sales)
@@ -729,7 +730,7 @@ def test_page_and_product_actions_enforce_state_and_tenant(sales_context):
         {
             "name": "Targeted page",
             "type": SharePageType.TARGETED,
-                "language": organization.default_language,
+            "language": organization.default_language,
             "currency": "USD",
             "page_products": [{"product_id": str(product.id), "position": 0}],
         },
@@ -796,9 +797,12 @@ def test_page_and_product_actions_enforce_state_and_tenant(sales_context):
         HTTP_X_PAGE_ACCESS_TOKEN="invalid-grant",
     )
     assert invalid_grant.status_code == 401
-    with override_settings(SHOWRA_PAGE_ACCESS_TTL_SECONDS=1), patch(
-        "django.core.signing.time.time",
-        return_value=timezone.now().timestamp() + 10,
+    with (
+        override_settings(SHOWRA_PAGE_ACCESS_TTL_SECONDS=1),
+        patch(
+            "django.core.signing.time.time",
+            return_value=timezone.now().timestamp() + 10,
+        ),
     ):
         expired_grant = APIClient().post(
             reverse("public-inquiry-create"),
@@ -905,76 +909,106 @@ def test_business_write_role_matrix(sales_context):
         **headers,
     )
     assert generated.status_code == 403
-    assert viewer.post(
-        reverse("product-classify", args=[product.id]),
-        {},
-        format="json",
-        **headers,
-    ).status_code == 403
-    assert viewer.post(
-        reverse("job-action", args=[uuid.uuid4(), "cancel"]),
-        {},
-        format="json",
-        **headers,
-    ).status_code == 403
-    assert viewer.post(
-        reverse("integration-list"),
-        {"name": "forbidden", "provider": "CSV"},
-        format="json",
-        HTTP_IDEMPOTENCY_KEY="viewer-integration",
-        **headers,
-    ).status_code == 403
-    assert viewer.post(
-        reverse("share-page-transition", args=[draft_page.id, "publish"]),
-        {},
-        format="json",
-        **headers,
-    ).status_code == 403
-    assert viewer.post(
-        reverse("share-page-transition", args=[page.id, "archive"]),
-        {},
-        format="json",
-        **headers,
-    ).status_code == 403
-    assert viewer.post(
-        reverse("inquiry-status", args=[inquiry.id]),
-        {"assigned_to_id": owner.id},
-        format="json",
-        **headers,
-    ).status_code == 403
-    assert viewer.post(
-        reverse("inquiry-note", args=[inquiry.id]),
-        {"body": "forbidden"},
-        format="json",
-        HTTP_IDEMPOTENCY_KEY="viewer-note",
-        **headers,
-    ).status_code == 403
-    assert viewer.post(
-        reverse("inquiry-activity", args=[inquiry.id]),
-        {
-            "channel": "EMAIL",
-            "result": "forbidden",
-            "next_follow_up_at": (timezone.now() + timedelta(days=1)).isoformat(),
-        },
-        format="json",
-        HTTP_IDEMPOTENCY_KEY="viewer-activity",
-        **headers,
-    ).status_code == 403
+    assert (
+        viewer.post(
+            reverse("product-classify", args=[product.id]),
+            {},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer.post(
+            reverse("job-action", args=[uuid.uuid4(), "cancel"]),
+            {},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer.post(
+            reverse("integration-list"),
+            {"name": "forbidden", "provider": "CSV"},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="viewer-integration",
+            **headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer.post(
+            reverse("share-page-transition", args=[draft_page.id, "publish"]),
+            {},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer.post(
+            reverse("share-page-transition", args=[page.id, "archive"]),
+            {},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer.post(
+            reverse("inquiry-status", args=[inquiry.id]),
+            {"assigned_to_id": owner.id},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer.post(
+            reverse("inquiry-note", args=[inquiry.id]),
+            {"body": "forbidden"},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="viewer-note",
+            **headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer.post(
+            reverse("inquiry-activity", args=[inquiry.id]),
+            {
+                "channel": "EMAIL",
+                "result": "forbidden",
+                "next_follow_up_at": (timezone.now() + timedelta(days=1)).isoformat(),
+            },
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="viewer-activity",
+            **headers,
+        ).status_code
+        == 403
+    )
 
     sales = users[OrganizationRole.SALES]
     sales_list = sales.get(reverse("inquiry-list"), **headers)
     assert sales_list.status_code == 200
     assert str(private_inquiry.id) not in {item["id"] for item in sales_list.data}
-    assert sales.get(
-        reverse("inquiry-detail", args=[private_inquiry.id]),
-        **headers,
-    ).status_code == 404
-    assert sales.post(
-        reverse("product-fact", args=[product.id, "name"]),
-        {"confirmation_status": "confirmed"},
-        format="json",
-        **headers,
-    ).status_code == 403
+    assert (
+        sales.get(
+            reverse("inquiry-detail", args=[private_inquiry.id]),
+            **headers,
+        ).status_code
+        == 404
+    )
+    assert (
+        sales.post(
+            reverse("product-fact", args=[product.id, "name"]),
+            {"confirmation_status": "confirmed"},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
+    )
     sales_page = sales.post(
         reverse("share-page-list"),
         {
@@ -1009,42 +1043,57 @@ def test_business_write_role_matrix(sales_context):
 
     editor = users[OrganizationRole.EDITOR]
     assert editor.get(reverse("inquiry-list"), **headers).status_code == 403
-    assert editor.post(
-        reverse("share-page-list"),
-        {
-            "name": "Forbidden editor page",
-            "type": SharePageType.PUBLIC_CATALOG,
-            "public_slug": "forbidden-editor-page",
-            "page_products": [{"product_id": str(product.id)}],
-        },
-        format="json",
-        HTTP_IDEMPOTENCY_KEY="editor-page-forbidden",
-        **headers,
-    ).status_code == 403
-    assert editor.post(
-        reverse("share-page-transition", args=[draft_page.id, "publish"]),
-        {},
-        format="json",
-        **headers,
-    ).status_code == 403
-    assert editor.patch(
-        reverse("product-detail", args=[product.id]),
-        {"description": confirmed("Editor approved description")},
-        format="json",
-        **headers,
-    ).status_code == 200
-    assert editor.patch(
-        reverse("organization-detail", args=[organization.id]),
-        {"brand_name": "Forbidden editor brand"},
-        format="json",
-        **headers,
-    ).status_code == 403
-    assert owner_client.patch(
-        reverse("organization-detail", args=[organization.id]),
-        {"brand_name": "Owner brand"},
-        format="json",
-        **headers,
-    ).status_code == 200
+    assert (
+        editor.post(
+            reverse("share-page-list"),
+            {
+                "name": "Forbidden editor page",
+                "type": SharePageType.PUBLIC_CATALOG,
+                "public_slug": "forbidden-editor-page",
+                "page_products": [{"product_id": str(product.id)}],
+            },
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="editor-page-forbidden",
+            **headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        editor.post(
+            reverse("share-page-transition", args=[draft_page.id, "publish"]),
+            {},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        editor.patch(
+            reverse("product-detail", args=[product.id]),
+            {"description": confirmed("Editor approved description")},
+            format="json",
+            **headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        editor.patch(
+            reverse("organization-detail", args=[organization.id]),
+            {"brand_name": "Forbidden editor brand"},
+            format="json",
+            **headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        owner_client.patch(
+            reverse("organization-detail", args=[organization.id]),
+            {"brand_name": "Owner brand"},
+            format="json",
+            **headers,
+        ).status_code
+        == 200
+    )
     assert sales.get(reverse("audit-log-list"), **headers).status_code == 403
     assert editor.get(reverse("audit-log-list"), **headers).status_code == 403
     assert owner_client.get(reverse("audit-log-list"), **headers).status_code == 200
@@ -1122,9 +1171,7 @@ def test_inquiry_claim_activity_and_lost_reason_workflow(sales_context):
         **tenant_header,
     )
     assert acknowledged_without_schedule.status_code == 400
-    assert "确认询价时必须安排下次跟进时间" in str(
-        acknowledged_without_schedule.data
-    )
+    assert "确认询价时必须安排下次跟进时间" in str(acknowledged_without_schedule.data)
 
     next_follow_up_at = timezone.now() + timedelta(days=2)
     acknowledged = client.post(
@@ -1212,9 +1259,7 @@ def test_first_activity_auto_acknowledges_and_switches_attention_to_follow_up(sa
         timezone.get_current_timezone(),
     )
     next_follow_up_at = now + (tomorrow - now) / 2
-    Inquiry.objects.filter(id=inquiry_id).update(
-        first_response_due_at=now - timedelta(hours=1)
-    )
+    Inquiry.objects.filter(id=inquiry_id).update(first_response_due_at=now - timedelta(hours=1))
 
     activity = client.post(
         reverse("inquiry-activity", args=[inquiry_id]),
@@ -1335,11 +1380,7 @@ def test_inquiry_attention_groups_due_items_and_isolates_organizations(sales_con
     assert {item["id"] for item in response.data["unassigned"]} == {str(overdue.id)}
     assert {item["id"] for item in response.data["due_today"]} == {str(due_today.id)}
     assert {item["id"] for item in response.data["overdue"]} == {str(overdue.id)}
-    all_ids = {
-        item["id"]
-        for group in response.data.values()
-        for item in group
-    }
+    all_ids = {item["id"] for group in response.data.values() for item in group}
     assert str(other_inquiry.id) not in all_ids
 
     isolated_activity = client.post(

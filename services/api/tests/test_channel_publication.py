@@ -158,12 +158,18 @@ def _create_active_connection(context, *, behavior=None):
         ref=connection.secret_ref,
     ).protected_payload
     assert "channel-secret" not in protected
-    assert client.post(
-        reverse("channel-connection-test", args=[connection.id]), {}, **headers
-    ).status_code == 200
-    assert client.post(
-        reverse("channel-connection-activate", args=[connection.id]), {}, **headers
-    ).status_code == 200
+    assert (
+        client.post(
+            reverse("channel-connection-test", args=[connection.id]), {}, **headers
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            reverse("channel-connection-activate", args=[connection.id]), {}, **headers
+        ).status_code
+        == 200
+    )
     return owner, client, connection
 
 
@@ -184,16 +190,22 @@ def test_channel_validate_permissions_missing_fields_and_feed(channel_context):
     assert validation.status_code == 200
     assert validation.data["valid"] is True
     assert validation.data["product_count"] == 1
-    assert viewer.post(
-        reverse("channel-publication-validate"), payload, format="json", **headers
-    ).status_code == 403
-    assert editor.post(
-        reverse("channel-publication-publish"),
-        payload,
-        format="json",
-        HTTP_IDEMPOTENCY_KEY="editor-publish",
-        **headers,
-    ).status_code == 403
+    assert (
+        viewer.post(
+            reverse("channel-publication-validate"), payload, format="json", **headers
+        ).status_code
+        == 403
+    )
+    assert (
+        editor.post(
+            reverse("channel-publication-publish"),
+            payload,
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="editor-publish",
+            **headers,
+        ).status_code
+        == 403
+    )
     sensitive = owner_client.post(
         reverse("channel-connection-list"),
         {
@@ -211,9 +223,7 @@ def test_channel_validate_permissions_missing_fields_and_feed(channel_context):
         name="Legacy channel config",
         config={"nested": {"client_secret": "legacy-leak", "safe": "visible"}},
     )
-    legacy_get = owner_client.get(
-        reverse("channel-connection-detail", args=[legacy.id]), **headers
-    )
+    legacy_get = owner_client.get(reverse("channel-connection-detail", args=[legacy.id]), **headers)
     assert legacy_get.data["config"] == {"nested": {"safe": "visible"}}
 
     localization = ProductLocalization.objects.get(product=product, language="en")
@@ -271,9 +281,7 @@ def test_channel_validate_permissions_missing_fields_and_feed(channel_context):
         type=SharePageType.TARGETED,
         status=SharePageStatus.PUBLISHED,
     )
-    SharePageProduct.objects.create(
-        organization=organization, page=targeted, product=product
-    )
+    SharePageProduct.objects.create(organization=organization, page=targeted, product=product)
     targeted_payload = {**payload, "page_id": str(targeted.id)}
     denied = owner_client.post(
         reverse("channel-publication-validate"),
@@ -442,10 +450,13 @@ def test_mock_provider_field_rejection_retry_failure_and_tenant(channel_context)
     )
     other_client = APIClient()
     other_client.force_authenticate(other_owner)
-    assert other_client.get(
-        reverse("channel-publication-detail", args=[publication.id]),
-        HTTP_X_ORGANIZATION_ID=str(other.id),
-    ).status_code == 404
+    assert (
+        other_client.get(
+            reverse("channel-publication-detail", args=[publication.id]),
+            HTTP_X_ORGANIZATION_ID=str(other.id),
+        ).status_code
+        == 404
+    )
 
 
 def _callback(client, connection, event_id, payload, secret="callback-key"):

@@ -127,6 +127,10 @@ CELERY_TASK_TIME_LIMIT = 30 * 60
 CELERY_TASK_ALWAYS_EAGER = env.bool("SHOWRA_CELERY_EAGER", default=False)
 CELERY_TASK_EAGER_PROPAGATES = False
 CELERY_BEAT_SCHEDULE = {
+    "catalog-product-snapshot-repair": {
+        "task": "domains.products.dispatch_catalog_product_snapshot_repairs",
+        "schedule": 60.0,
+    },
     "inventory-provider-schedules": {
         "task": "domains.integrations.tasks.run_scheduled_inventory_syncs",
         "schedule": 60.0,
@@ -185,3 +189,11 @@ EMAIL_HOST_PASSWORD = env("SHOWRA_EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = env.bool("SHOWRA_EMAIL_USE_TLS", default=False)
 DEFAULT_FROM_EMAIL = env("SHOWRA_DEFAULT_FROM_EMAIL", default="notifications@showra.local")
 SHOWRA_PAGE_ACCESS_TTL_SECONDS = env.int("SHOWRA_PAGE_ACCESS_TTL_SECONDS", default=900)
+SHOWRA_CATALOG_SERVICE_SIGNING_KEY = env(
+    "SHOWRA_CATALOG_SERVICE_SIGNING_KEY",
+    default="",
+)
+SHOWRA_CATALOG_SERVICE_TOKEN_MAX_AGE_SECONDS = env.int(
+    "SHOWRA_CATALOG_SERVICE_TOKEN_MAX_AGE_SECONDS",
+    default=300,
+)

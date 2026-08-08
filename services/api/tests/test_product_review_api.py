@@ -11,6 +11,8 @@ from domains.assets.models import Asset, AssetType
 from domains.products.models import (
     Category,
     ConfirmationStatus,
+    Evidence,
+    EvidenceType,
     Product,
     ProductAttribute,
     ProductStatus,
@@ -319,8 +321,15 @@ def test_publish_blocks_unconfirmed_high_risk_public_facts(review_context):
 
 @pytest.mark.django_db
 def test_commercial_confirmation_metadata_requires_audited_endpoint(review_context):
-    _, product, client, headers = review_context
-    evidence_id = uuid.uuid4()
+    organization, product, client, headers = review_context
+    evidence = Evidence.objects.create(
+        organization=organization,
+        product=product,
+        type=EvidenceType.USER_DECLARATION,
+        raw_text='{"moq":200}',
+        created_by="USER",
+    )
+    evidence_id = evidence.id
     product.commercial_terms = {"_demo_data": True}
     product.save(update_fields=["commercial_terms", "updated_at"])
     confirmed_response = client.post(
@@ -375,6 +384,99 @@ def test_commercial_confirmation_metadata_requires_audited_endpoint(review_conte
     product.refresh_from_db()
     assert product.commercial_terms["_confirmed_fields"] == []
     assert product.commercial_terms["_demo_data"] is True
+
+
+@pytest.mark.django_db
+def test_commercial_confirmation_rejects_empty_duplicate_or_foreign_evidence(review_context):
+    organization, product, client, headers = review_context
+    own_evidence = Evidence.objects.create(
+        organization=organization,
+        product=product,
+        type=EvidenceType.USER_DECLARATION,
+        raw_text='{"moq":200}',
+        created_by="USER",
+    )
+    other_product = Product.objects.create(
+        organization=organization,
+        capture_profile="FAST",
+        name=_fact("另一商品"),
+    )
+    other_product_evidence = Evidence.objects.create(
+        organization=organization,
+        product=other_product,
+        type=EvidenceType.USER_DECLARATION,
+        raw_text='{"moq":300}',
+        created_by="USER",
+    )
+    other_organization = Organization.objects.create(
+        name="Other Review Factory",
+        slug="other-review-factory",
+    )
+    foreign_product = Product.objects.create(
+        organization=other_organization,
+        capture_profile="FAST",
+        name=_fact("跨租户商品"),
+    )
+    foreign_evidence = Evidence.objects.create(
+        organization=other_organization,
+        product=foreign_product,
+        type=EvidenceType.USER_DECLARATION,
+        raw_text='{"moq":400}',
+        created_by="USER",
+    )
+
+    for evidence_ids in (
+        [],
+        [str(own_evidence.id), str(own_evidence.id)],
+        [str(other_product_evidence.id)],
+        [str(foreign_evidence.id)],
+    ):
+        response = client.post(
+            reverse("product-commercial-fact", args=[product.id, "moq"]),
+            {
+                "value": 200,
+                "confirmation_status": "confirmed",
+                "source_type": "declared",
+                "evidence_ids": evidence_ids,
+            },
+            format="json",
+            **headers,
+        )
+        assert response.status_code == 400
+
+    product.refresh_from_db()
+    assert "moq" not in product.commercial_terms
+
+
+@pytest.mark.django_db
+def test_commercial_confirmation_accepts_traceable_allowed_regions(review_context):
+    organization, product, client, headers = review_context
+    evidence = Evidence.objects.create(
+        organization=organization,
+        product=product,
+        type=EvidenceType.USER_DECLARATION,
+        raw_text='{"allowed_regions":["CN-JS"]}',
+        created_by="USER",
+    )
+
+    response = client.post(
+        reverse("product-commercial-fact", args=[product.id, "allowed_regions"]),
+        {
+            "value": ["CN-JS"],
+            "confirmation_status": "confirmed",
+            "source_type": "declared",
+            "evidence_ids": [str(evidence.id)],
+        },
+        format="json",
+        **headers,
+    )
+
+    assert response.status_code == 200
+    product.refresh_from_db()
+    assert product.commercial_terms["allowed_regions"] == ["CN-JS"]
+    assert product.commercial_terms["_fact_metadata"]["allowed_regions"]["evidence_ids"] == [
+        str(evidence.id)
+    ]
 
 
 @pytest.mark.django_db

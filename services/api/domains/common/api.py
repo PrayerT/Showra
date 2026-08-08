@@ -100,9 +100,17 @@ def idempotent_create(
         raise ValidationError({"idempotency_key": "Idempotency-Key 不能超过 255 个字符。"})
 
     request_hash = _request_hash(request)
-    user = request.user if request.user and request.user.is_authenticated else None
+    principal = request.user if request.user and request.user.is_authenticated else None
+    is_service_principal = bool(principal and getattr(principal, "is_catalog_service", False))
+    user = None if is_service_principal else principal
+    if is_service_principal:
+        actor_key = f"service:{principal.subject}:{principal.organization_id}"
+    elif user:
+        actor_key = f"user:{user.pk}"
+    else:
+        actor_key = "public"
     lookup = {
-        "actor_key": f"user:{user.pk}" if user else "public",
+        "actor_key": actor_key,
         "scope_key": f"org:{organization.pk}" if organization else "global",
         "method": request.method,
         "path": request.path,
@@ -121,14 +129,17 @@ def idempotent_create(
         if 200 <= response.status_code < 300:
             response_body = json_safe(response.data)
             try:
-                IdempotencyRecord.objects.create(
-                    **lookup,
-                    user=user,
-                    organization=organization,
-                    request_hash=request_hash,
-                    status_code=response.status_code,
-                    response_body=response_body,
-                )
+                # Keep uniqueness races inside a savepoint so the surrounding
+                # transaction remains usable when another identical request wins.
+                with transaction.atomic():
+                    IdempotencyRecord.objects.create(
+                        **lookup,
+                        user=user,
+                        organization=organization,
+                        request_hash=request_hash,
+                        status_code=response.status_code,
+                        response_body=response_body,
+                    )
                 response.data = response_body
             except IntegrityError:
                 replay = IdempotencyRecord.objects.get(**lookup)

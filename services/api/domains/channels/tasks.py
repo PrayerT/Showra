@@ -61,9 +61,7 @@ def _fail_or_retry(run, publication, error):
     publication.status = ChannelPublicationStatus.FAILED
     publication.error_code = run.error_code
     publication.error_message = run.error_message
-    publication.save(
-        update_fields=["status", "error_code", "error_message", "updated_at"]
-    )
+    publication.save(update_fields=["status", "error_code", "error_message", "updated_at"])
     publication.items.exclude(status=ChannelItemStatus.UNPUBLISHED).update(
         status=ChannelItemStatus.FAILED,
         error_code=run.error_code,
@@ -88,7 +86,9 @@ def _item_external_id(provider, connection, run, item_content, operation, curren
 def execute_channel_publication_run(run_id):
     with transaction.atomic():
         run = (
-            ChannelPublicationRun.objects.select_for_update()
+            # Lock only the run row. PostgreSQL rejects FOR UPDATE when it is
+            # propagated to nullable relations introduced by select_related().
+            ChannelPublicationRun.objects.select_for_update(of=("self",))
             .select_related("connection__organization", "publication__page")
             .get(id=run_id)
         )
@@ -98,9 +98,7 @@ def execute_channel_publication_run(run_id):
             ChannelRunStatus.RUNNING,
         }:
             return str(run.id)
-        publication = ChannelPublication.objects.select_for_update().get(
-            id=run.publication_id
-        )
+        publication = ChannelPublication.objects.select_for_update().get(id=run.publication_id)
         run.status = ChannelRunStatus.RUNNING
         run.started_at = run.started_at or timezone.now()
         run.next_retry_at = None

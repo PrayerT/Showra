@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.db.models import Avg, Count, Q, Sum
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -12,6 +13,66 @@ from domains.common.state_machine import InvalidStateTransition
 from .models import GenerationJob, GenerationJobStatus, ModelRun
 from .serializers import GenerationJobSerializer
 from .state_machines import GENERATION_JOB_STATE_MACHINE
+from .types import LogicalTask
+
+PRODUCT_GENERATION_TASKS = frozenset(
+    {
+        LogicalTask.WHITE_BACKGROUND_EDIT.value,
+        LogicalTask.SCENE_GENERATION.value,
+        LogicalTask.COPY_GENERATION.value,
+        LogicalTask.THREE_D_PREVIEW.value,
+        LogicalTask.THREE_D_HIGH_QUALITY.value,
+    }
+)
+
+
+def _retry_task(logical_task: str):
+    """Resolve a job to its one worker and fail closed for unknown task types."""
+    if logical_task == "capture_pipeline":
+        from domains.capture.tasks import process_capture_session
+
+        return process_capture_session
+    if logical_task == LogicalTask.ATTRIBUTE_BACKFILL.value:
+        from domains.products.tasks import process_attribute_backfill
+
+        return process_attribute_backfill
+    if logical_task == "category_schema_backfill":
+        from domains.products.tasks import process_category_schema_backfill
+
+        return process_category_schema_backfill
+    if logical_task == LogicalTask.CATEGORY_CLASSIFICATION.value:
+        from domains.products.tasks import process_product_classification
+
+        return process_product_classification
+    if logical_task == LogicalTask.PROMOTION_PROFILE_DRAFT.value:
+        from domains.products.promotion_profile_tasks import (
+            process_promotion_profile_draft,
+        )
+
+        return process_promotion_profile_draft
+    if logical_task in PRODUCT_GENERATION_TASKS:
+        from domains.products.tasks import process_product_generation
+
+        return process_product_generation
+    raise ValidationError({"logical_task": "该任务类型没有安全的重试处理器，任务未重新排队。"})
+
+
+def _dispatch_retry(task, job_id: str) -> None:
+    """Restore retryability when the broker rejects the post-commit enqueue."""
+    try:
+        task.delay(job_id)
+    except Exception as error:
+        GenerationJob.objects.filter(
+            id=job_id,
+            status=GenerationJobStatus.QUEUED,
+        ).update(
+            status=GenerationJobStatus.FAILED_RETRYABLE,
+            last_error_code=str(getattr(error, "code", type(error).__name__))[:80],
+            failure_type="task_dispatch_failed",
+            retryable=True,
+            progress_message="任务重新排队失败，可安全重试",
+            updated_at=timezone.now(),
+        )
 
 
 class GenerationJobListView(OrganizationContextMixin, APIView):
@@ -34,77 +95,80 @@ class GenerationJobActionView(OrganizationContextMixin, APIView):
     required_roles = {"OWNER", "ADMIN", "EDITOR"}
 
     def post(self, request, pk, action):
-        job = get_object_or_404(GenerationJob, id=pk, organization=request.organization)
-        if action == "retry":
-            target = GenerationJobStatus.QUEUED
-            if job.status == GenerationJobStatus.FAILED_FINAL:
-                if job.attempt >= job.max_attempts:
-                    job.max_attempts = job.attempt + 1
-                    job.save(update_fields=["max_attempts", "updated_at"])
-                job.status = GenerationJobStatus.FAILED_RETRYABLE
-            try:
-                GENERATION_JOB_STATE_MACHINE.require_transition(job.status, target)
-            except InvalidStateTransition as error:
-                raise ValidationError({"status": str(error)}) from error
-        elif action == "cancel":
-            target = GenerationJobStatus.CANCELED
-            try:
-                GENERATION_JOB_STATE_MACHINE.require_transition(job.status, target)
-            except InvalidStateTransition as error:
-                raise ValidationError({"status": str(error)}) from error
-        else:
+        if action not in {"retry", "cancel"}:
             raise ValidationError({"action": "未知任务操作。"})
-        before = job.status
-        job.status = target
-        job.last_error_code = ""
-        if action == "retry":
-            job.progress = 0
-            job.progress_message = "等待重试"
-            job.provider_task_id = ""
-            job.failure_type = ""
-            job.retryable = False
-        job.save(
-            update_fields=[
-                "status",
-                "last_error_code",
-                "progress",
-                "progress_message",
-                "provider_task_id",
-                "failure_type",
-                "retryable",
-                "updated_at",
-            ]
-        )
-        if action == "retry":
-            if job.logical_task == "capture_pipeline":
-                from domains.capture.tasks import process_capture_session
 
-                transaction.on_commit(lambda: process_capture_session.delay(str(job.id)))
-            elif job.logical_task == "attribute_backfill":
-                from domains.products.tasks import process_attribute_backfill
+        with transaction.atomic():
+            job = get_object_or_404(
+                GenerationJob.objects.select_for_update(),
+                id=pk,
+                organization=request.organization,
+            )
+            before = job.status
 
-                transaction.on_commit(lambda: process_attribute_backfill.delay(str(job.id)))
-            elif job.logical_task == "category_schema_backfill":
-                from domains.products.tasks import process_category_schema_backfill
-
-                transaction.on_commit(lambda: process_category_schema_backfill.delay(str(job.id)))
-            elif job.logical_task == "category_classification":
-                from domains.products.tasks import process_product_classification
-
-                transaction.on_commit(lambda: process_product_classification.delay(str(job.id)))
+            if action == "retry":
+                task = _retry_task(job.logical_task)
+                target = GenerationJobStatus.QUEUED
+                if job.status == GenerationJobStatus.QUEUED:
+                    # A concurrent/repeated request must not enqueue a second message.
+                    return Response(GenerationJobSerializer(job).data)
+                if job.status == GenerationJobStatus.FAILED_FINAL:
+                    # Preserve the existing explicit manual retry behavior without
+                    # mutating the observed/audited source state to a synthetic one.
+                    if job.attempt >= job.max_attempts:
+                        job.max_attempts = job.attempt + 1
+                else:
+                    try:
+                        GENERATION_JOB_STATE_MACHINE.require_transition(job.status, target)
+                    except InvalidStateTransition as error:
+                        raise ValidationError({"status": str(error)}) from error
             else:
-                from domains.products.tasks import process_product_generation
+                target = GenerationJobStatus.CANCELED
+                if job.status == target:
+                    return Response(GenerationJobSerializer(job).data)
+                try:
+                    GENERATION_JOB_STATE_MACHINE.require_transition(job.status, target)
+                except InvalidStateTransition as error:
+                    raise ValidationError({"status": str(error)}) from error
 
-                transaction.on_commit(lambda: process_product_generation.delay(str(job.id)))
-        AuditLog.objects.create(
-            organization=request.organization,
-            actor=request.user,
-            action=f"job.{action}",
-            entity_type="GenerationJob",
-            entity_id=job.id,
-            before={"status": before},
-            after={"status": target},
-        )
+            job.status = target
+            job.last_error_code = ""
+            if action == "retry":
+                job.progress = 0
+                job.progress_message = "等待重试"
+                job.provider_task_id = ""
+                job.failure_type = ""
+                job.retryable = False
+            job.save(
+                update_fields=[
+                    "status",
+                    "max_attempts",
+                    "last_error_code",
+                    "progress",
+                    "progress_message",
+                    "provider_task_id",
+                    "failure_type",
+                    "retryable",
+                    "updated_at",
+                ]
+            )
+            AuditLog.objects.create(
+                organization=request.organization,
+                actor=request.user,
+                action=f"job.{action}",
+                entity_type="GenerationJob",
+                entity_id=job.id,
+                before={"status": before},
+                after={"status": target},
+            )
+            if action == "retry":
+                job_id = str(job.id)
+                transaction.on_commit(
+                    lambda task=task, job_id=job_id: _dispatch_retry(task, job_id)
+                )
+        # Post-commit dispatch failure can restore FAILED_RETRYABLE. Return that
+        # durable state instead of the pre-callback in-memory QUEUED value.
+        job.refresh_from_db()
         return Response(GenerationJobSerializer(job).data)
 
 

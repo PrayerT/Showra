@@ -10,6 +10,7 @@ from domains.products.serializers import (
 )
 
 from .access import response_hours_for_page
+from .growth_pages import GROWTH_PAGE_CONFIGURATION_KEY
 from .models import ShareLink, SharePage, SharePageProduct
 
 PUBLIC_PAGE_CONFIGURATION_FIELDS = {
@@ -82,9 +83,7 @@ class SharePageProductSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("客户专属覆盖必须是对象。")
         unsupported = sorted(set(value) - PUBLIC_RECIPIENT_OVERRIDE_FIELDS)
         if unsupported:
-            raise serializers.ValidationError(
-                f"不支持覆盖字段：{', '.join(unsupported)}。"
-            )
+            raise serializers.ValidationError(f"不支持覆盖字段：{', '.join(unsupported)}。")
         return value
 
 
@@ -135,10 +134,13 @@ class ShareLinkSerializer(serializers.ModelSerializer):
         if value is None:
             return value
         request = self.context.get("request")
-        if request is None or not request.organization.organizationmember_set.filter(
-            user_id=value,
-            is_active=True,
-        ).exists():
+        if (
+            request is None
+            or not request.organization.organizationmember_set.filter(
+                user_id=value,
+                is_active=True,
+            ).exists()
+        ):
             raise serializers.ValidationError("负责人必须是当前企业的有效成员。")
         return value
 
@@ -160,6 +162,10 @@ class SharePageSerializer(serializers.ModelSerializer):
         if not isinstance(value, dict):
             raise serializers.ValidationError("页面配置必须是对象。")
         configuration = dict(value)
+        if GROWTH_PAGE_CONFIGURATION_KEY in configuration:
+            raise serializers.ValidationError(
+                {GROWTH_PAGE_CONFIGURATION_KEY: "该字段仅供 Growth 服务使用。"}
+            )
         if "response_hours" in configuration:
             response_hours = configuration["response_hours"]
             if isinstance(response_hours, bool):
@@ -182,11 +188,7 @@ class SharePageSerializer(serializers.ModelSerializer):
             invalid = sorted(set(visible_fields) - PAGE_VISIBLE_COMMERCIAL_FIELDS)
             if invalid:
                 raise serializers.ValidationError(
-                    {
-                        "visible_commercial_fields": (
-                            f"包含不支持的字段：{', '.join(invalid)}。"
-                        )
-                    }
+                    {"visible_commercial_fields": (f"包含不支持的字段：{', '.join(invalid)}。")}
                 )
             configuration["visible_commercial_fields"] = list(dict.fromkeys(visible_fields))
         if "localizations" in configuration:
@@ -254,6 +256,17 @@ class SharePageSerializer(serializers.ModelSerializer):
                 recipient_override=item.get("recipient_override", {}),
             )
 
+    def to_representation(self, instance):
+        payload = super().to_representation(instance)
+        configuration = payload.get("configuration")
+        if isinstance(configuration, dict):
+            payload["configuration"] = {
+                key: value
+                for key, value in configuration.items()
+                if key != GROWTH_PAGE_CONFIGURATION_KEY
+            }
+        return payload
+
 
 class PublicSharePageSerializer(serializers.ModelSerializer):
     organization = serializers.SerializerMethodField()
@@ -287,18 +300,14 @@ class PublicSharePageSerializer(serializers.ModelSerializer):
         organization = page.organization
         brand = organization.brand_settings if isinstance(organization.brand_settings, dict) else {}
         contact = (
-            organization.contact_settings
-            if isinstance(organization.contact_settings, dict)
-            else {}
+            organization.contact_settings if isinstance(organization.contact_settings, dict) else {}
         )
         return {
             "id": str(organization.id),
             "name": organization.name,
             "brand_name": organization.brand_name,
             "description": organization.description,
-            "brand_settings": {
-                key: brand[key] for key in PUBLIC_BRAND_FIELDS if key in brand
-            },
+            "brand_settings": {key: brand[key] for key in PUBLIC_BRAND_FIELDS if key in brand},
             "contact_settings": {
                 key: contact[key] for key in PUBLIC_CONTACT_FIELDS if key in contact
             },

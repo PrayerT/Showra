@@ -60,6 +60,84 @@ class MockProvider:
                 "confidence": 1 if len(categories) == 1 else 0,
                 "signals": [],
             }
+        elif request.logical_task == LogicalTask.PROMOTION_PROFILE_DRAFT:
+            evidence_ids = [
+                str(item)
+                for item in request.payload.get("allowed_evidence_ids", [])
+                if isinstance(item, str) and item
+            ]
+            facts = request.payload.get("facts", [])
+            first_fact = facts[0] if isinstance(facts, list) and facts else {}
+            first_evidence = evidence_ids[:1]
+            product_name = str(first_fact.get("value") or "该产品").strip() or "该产品"
+            parsed = {
+                "schema_version": "promotion-profile-draft.v1",
+                "applications": (
+                    [
+                        {
+                            "application_key": "application-validation",
+                            "title": "应用场景待确认",
+                            "hypothesis": f"{product_name}可能适用于与其已记录特征相符的工业场景。",
+                            "evidence_refs": first_evidence,
+                            "epistemic_status": "HYPOTHESIS",
+                        }
+                    ]
+                    if first_evidence
+                    else []
+                ),
+                "technical_constraints": [],
+                "claim_candidates": (
+                    [
+                        {
+                            "claim_key": "product-identity",
+                            "claim_type": "PRODUCT_FACT",
+                            "language": "zh-CN",
+                            "draft_text": f"可进一步确认并对外说明的产品：{product_name}",
+                            "evidence_refs": first_evidence,
+                            "status": "DRAFT",
+                            "epistemic_status": "HYPOTHESIS",
+                        }
+                    ]
+                    if first_evidence
+                    else []
+                ),
+                "capacity": {"status": "UNKNOWN", "evidence_refs": []},
+                "certification": {"status": "NO_CLAIM", "evidence_refs": []},
+                "cta_candidates": (
+                    [
+                        {
+                            "cta_key": "request-technical-confirmation",
+                            "cta_type": "TECHNICAL_CONFIRMATION",
+                            "label": "申请技术确认",
+                            "hypothesis": "建议由客户提交具体工况后再确认适配性。",
+                            "evidence_refs": first_evidence,
+                            "epistemic_status": "HYPOTHESIS",
+                        }
+                    ]
+                    if first_evidence
+                    else []
+                ),
+                "confirmation_questions": [
+                    {
+                        "question_key": "confirm-applications",
+                        "topic": "APPLICATION",
+                        "question": "该产品已实际验证过哪些应用场景？",
+                        "evidence_refs": first_evidence,
+                    },
+                    {
+                        "question_key": "confirm-capacity",
+                        "topic": "CAPACITY",
+                        "question": "当前可对外承诺的月产能和产能有效期是什么？",
+                        "evidence_refs": [],
+                    },
+                    {
+                        "question_key": "confirm-certification",
+                        "topic": "CERTIFICATION",
+                        "question": "哪些认证可以提供有效证书并允许对外宣传？",
+                        "evidence_refs": [],
+                    },
+                ],
+            }
         elif request.logical_task == LogicalTask.SCENE_PLANNING:
             parsed = {
                 "concept_title": "Contextual product hero",
