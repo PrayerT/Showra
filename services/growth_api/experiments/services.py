@@ -705,6 +705,12 @@ def create_live_shadow_campaign(
             statistics={},
         )
         campaign_created = True
+    # Activating the campaign starts the experiment: the hypothesis moves
+    # from SELECTED (research outcome) into TESTING, mirroring the DRY_RUN
+    # experiment creation path.  Idempotent on replay.
+    if hypothesis.status != ProductMarketHypothesisStatus.TESTING:
+        hypothesis.status = ProductMarketHypothesisStatus.TESTING
+        hypothesis.save(update_fields=["status", "updated_at"])
     return LiveShadowCampaignCreationResult(
         experiment_id=experiment.id,
         campaign_id=campaign.id,

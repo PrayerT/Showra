@@ -175,6 +175,7 @@ def evaluate_delivery_readiness(
     inputs: DeliveryReadinessInputV1,
     *,
     rule_bundle_version: str = READINESS_RULE_VERSION,
+    assess_send_permission: bool = True,
 ) -> DeliveryReadinessAssessment:
     block_reasons: list[str] = []
     review_reasons: list[str] = []
@@ -223,7 +224,11 @@ def evaluate_delivery_readiness(
         block_reasons.append("AUTOMATION_STOP_LATCH_ACTIVE")
     if not inputs.provider_mode_matches:
         block_reasons.append("PROVIDER_MODE_MISMATCH")
-    if not inputs.simulation_provider and not inputs.live_admission_approved:
+    if (
+        assess_send_permission
+        and not inputs.simulation_provider
+        and not inputs.live_admission_approved
+    ):
         block_reasons.append("LIVE_ADMISSION_REQUIRED")
     if not inputs.frequency_available:
         block_reasons.append("FREQUENCY_LIMIT_REACHED")
@@ -251,6 +256,7 @@ def evaluate_autopilot_policy(
     inputs: AutopilotPolicyInputV1,
     *,
     rule_bundle_version: str = POLICY_RULE_VERSION,
+    assess_send_permission: bool = True,
 ) -> AutopilotPolicyDecision:
     block_reasons: list[str] = []
     review_reasons: list[str] = []
@@ -312,9 +318,13 @@ def evaluate_autopilot_policy(
         defer_reasons.append("PARENT_PAUSED")
     if not inputs.provider_mode_matches:
         block_reasons.append("PROVIDER_MODE_MISMATCH")
-    if not inputs.provider_allows_automatic_send:
+    if assess_send_permission and not inputs.provider_allows_automatic_send:
         block_reasons.append("PROVIDER_AUTOMATION_NOT_ALLOWED")
-    if not inputs.simulation_provider and not inputs.live_admission_approved:
+    if (
+        assess_send_permission
+        and not inputs.simulation_provider
+        and not inputs.live_admission_approved
+    ):
         block_reasons.append("LIVE_ADMISSION_REQUIRED")
     if not inputs.frequency_available:
         defer_reasons.append("FREQUENCY_LIMIT_REACHED")

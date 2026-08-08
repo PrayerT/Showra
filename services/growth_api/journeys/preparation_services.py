@@ -979,9 +979,16 @@ def _assert_scope_fences(scope: _LockedScope, *, require_eligible: bool) -> None
     campaign = scope.campaign
     journey = scope.journey
     parent = scope.parent
-    if journey.execution_mode != ExecutionMode.DRY_RUN or not journey.simulation:
-        _fail("PREPARATION_REQUIRES_DRY_RUN", "only simulated DRY_RUN Journeys are accepted")
-    if journey.scenario_id is None or binding.scenario_id != journey.scenario_id:
+    live = journey.execution_mode == ExecutionMode.LIVE
+    if journey.execution_mode == ExecutionMode.SANDBOX:
+        _fail("PREPARATION_MODE_UNSUPPORTED", "only DRY_RUN and LIVE Journeys are accepted")
+    if live:
+        if journey.simulation or journey.scenario_id is not None:
+            _fail(
+                "PREPARATION_LIVE_SCOPE_INVALID",
+                "LIVE preparation must not carry simulation context",
+            )
+    elif journey.scenario_id is None or binding.scenario_id != journey.scenario_id:
         _fail("PREPARATION_SCENARIO_MISMATCH", "Journey and runtime scenario differ")
     if require_eligible and journey.status != JourneyStatus.ELIGIBLE:
         _fail("JOURNEY_NOT_ELIGIBLE", "preparation requires an ELIGIBLE Journey")
@@ -1003,8 +1010,8 @@ def _assert_scope_fences(scope: _LockedScope, *, require_eligible: bool) -> None
     if team.status != TeamStatus.ACTIVE or team.active_runtime_binding_id != binding.id:
         _fail("TEAM_RUNTIME_INACTIVE", "team does not own the Journey runtime binding")
     if (
-        binding.execution_mode != ExecutionMode.DRY_RUN
-        or not binding.simulation
+        binding.execution_mode != journey.execution_mode
+        or binding.simulation != journey.simulation
         or binding.desired_state != RuntimeDesiredState.RUNNING
         or binding.observed_state != RuntimeObservedState.RUNNING
         or binding.activation_epoch != journey.activation_epoch
@@ -1016,7 +1023,7 @@ def _assert_scope_fences(scope: _LockedScope, *, require_eligible: bool) -> None
         _fail("RUNTIME_BINDING_FENCE_MISMATCH", "runtime binding fence is stale")
     if (
         mandate.status != MandateStatus.ACTIVE
-        or mandate.execution_mode != ExecutionMode.DRY_RUN
+        or mandate.execution_mode != journey.execution_mode
         or mandate.version != journey.mandate_version
         or campaign.mandate_id != mandate.id
         or campaign.mandate_version != mandate.version
@@ -1075,8 +1082,8 @@ def _target_account(journey: ProspectJourney, *, provider_scenario_id: str) -> T
     if not evidence_refs:
         _fail("ACCOUNT_EVIDENCE_MISSING", "Journey has no persisted account evidence")
     return TargetAccount(
-        execution_mode=ProviderExecutionMode.DRY_RUN,
-        scenario_id=provider_scenario_id,
+        execution_mode=ProviderExecutionMode(journey.execution_mode),
+        scenario_id=provider_scenario_id if journey.simulation else None,
         account_key=journey.normalized_account_key,
         legal_name=legal_name,
         geographic_region=geographic_region,
@@ -1087,34 +1094,45 @@ def _target_account(journey: ProspectJourney, *, provider_scenario_id: str) -> T
 
 def _admit_providers(
     *,
+    journey: ProspectJourney,
     registry: ProviderRegistry,
     channel_provider_id: str,
     page_provider_id: str,
     template_version: str,
 ) -> _ProviderAdmission:
-    if registry.execution_mode is not ProviderExecutionMode.DRY_RUN:
-        _fail("PROVIDER_MODE_MISMATCH", "Journey preparation requires a DRY_RUN registry")
+    if registry.execution_mode is not ProviderExecutionMode(journey.execution_mode):
+        _fail("PROVIDER_MODE_MISMATCH", "registry execution mode must match the Journey")
     try:
         channel = registry.channel(
             channel_provider_id,
-            required_delivery_capability=DeliveryCapability.SIMULATION_LEDGER,
+            required_delivery_capability=(
+                DeliveryCapability.SIMULATION_LEDGER
+                if journey.simulation
+                else DeliveryCapability.SANDBOX_ALLOWLIST
+            ),
         )
         page = registry.page(page_provider_id)
     except ProviderRegistryError as exc:
         _fail(exc.code, str(exc))
     channel_capabilities = channel.capabilities()
     page_capabilities = page.capabilities()
-    if (
-        not channel_capabilities.descriptor.simulation
-        or not page_capabilities.descriptor.simulation
-        or channel_capabilities.descriptor.customer_side_effects
-        or page_capabilities.descriptor.customer_side_effects
-        or channel_capabilities.descriptor.network_access
-        or page_capabilities.descriptor.network_access
-    ):
+    if journey.simulation:
+        if (
+            not channel_capabilities.descriptor.simulation
+            or not page_capabilities.descriptor.simulation
+            or channel_capabilities.descriptor.customer_side_effects
+            or page_capabilities.descriptor.customer_side_effects
+            or channel_capabilities.descriptor.network_access
+            or page_capabilities.descriptor.network_access
+        ):
+            _fail(
+                "DRY_RUN_PROVIDER_CAPABILITY_MISMATCH",
+                "providers are not side-effect-free simulations",
+            )
+    elif channel_capabilities.descriptor.simulation or page_capabilities.descriptor.simulation:
         _fail(
-            "DRY_RUN_PROVIDER_CAPABILITY_MISMATCH",
-            "providers are not side-effect-free simulations",
+            "LIVE_PROVIDER_CAPABILITY_MISMATCH",
+            "LIVE preparation requires real non-simulation providers",
         )
     if template_version not in page_capabilities.templates:
         _fail("PAGE_TEMPLATE_UNSUPPORTED", "template is not declared by the page provider")
@@ -1152,8 +1170,8 @@ def _call_providers(
             _fail("CHANNEL_ACCOUNT_MISMATCH", "provider endpoint belongs to another account")
         validation = channel.validate(endpoint)
         page_request = PageCreateRequest(
-            execution_mode=ProviderExecutionMode.DRY_RUN,
-            scenario_id=provider_scenario_id,
+            execution_mode=ProviderExecutionMode(journey.execution_mode),
+            scenario_id=provider_scenario_id if journey.simulation else None,
             organization_id=str(journey.organization_id),
             journey_id=str(journey.id),
             campaign_id=str(journey.campaign_id),
@@ -1186,7 +1204,11 @@ def _call_providers(
         _fail("CHANNEL_PROVIDER_RESULT_MISMATCH", "channel result lineage is inconsistent")
     if validation.status is not EndpointStatus.VALID:
         _fail("CHANNEL_NOT_VALID", "provider channel validation did not pass")
-    if endpoint.authorization_basis not in _PUBLIC_OR_AUTHORIZED_BASES:
+    if journey.simulation:
+        allowed_bases = _PUBLIC_OR_AUTHORIZED_BASES
+    else:
+        allowed_bases = _PUBLIC_OR_AUTHORIZED_BASES - {DataAuthorizationBasis.SIMULATION_FIXTURE}
+    if endpoint.authorization_basis not in allowed_bases:
         _fail("CHANNEL_NOT_AUTHORIZED", "endpoint has no public or authorized basis")
     if (
         created.provider_id != page_capabilities.descriptor.provider_id
@@ -1195,8 +1217,8 @@ def _call_providers(
         or created.page_version_id != published.page_version_id
         or created.page_version_id != page_validation.page_version_id
         or created.journey_id != str(journey.id)
-        or not created.simulation
-        or not published.simulation
+        or created.simulation != journey.simulation
+        or published.simulation != journey.simulation
         or created.status is not ProviderPageStatus.GENERATED
         or published.status is not ProviderPageStatus.VALIDATING
         or page_validation.status is not ProviderPageStatus.READY
@@ -1222,7 +1244,7 @@ def _suppression_active(journey: ProspectJourney, *, now) -> bool:
         SuppressionEntry.objects.filter(
             organization_id=journey.organization_id,
             execution_mode=journey.execution_mode,
-            simulation=True,
+            simulation=journey.simulation,
             scenario_id=journey.scenario_id,
             normalized_account_key=journey.normalized_account_key,
             status=SuppressionStatus.ACTIVE,
@@ -1246,7 +1268,7 @@ def _frequency_available(scope: _LockedScope, *, provider_daily_limit: int, now)
     used = FrequencyReservation.objects.filter(
         organization_id=scope.journey.organization_id,
         execution_mode=scope.journey.execution_mode,
-        simulation=True,
+        simulation=scope.journey.simulation,
         scenario_id=scope.journey.scenario_id,
         bucket_date=now.date(),
         status__in=[ReservationStatus.RESERVED, ReservationStatus.COMMITTED],
@@ -1371,11 +1393,11 @@ def _build_policy_inputs(
         parent_state=parent_state,
         stop_latch_active=stop_latch_active,
         provider_mode_matches=provider_mode_matches,
-        simulation_provider=True,
+        simulation_provider=scope.journey.simulation,
         live_admission_approved=False,
         input_refs=input_refs,
     )
-    readiness = evaluate_delivery_readiness(readiness_input)
+    readiness = evaluate_delivery_readiness(readiness_input, assess_send_permission=False)
     policy_input = AutopilotPolicyInputV1(
         schema_version="1.0",
         hypothesis_status=scope.hypothesis.status,
@@ -1401,11 +1423,11 @@ def _build_policy_inputs(
         stop_latch_active=stop_latch_active,
         provider_mode_matches=provider_mode_matches,
         provider_allows_automatic_send=provider_allows_automatic_send,
-        simulation_provider=True,
+        simulation_provider=scope.journey.simulation,
         live_admission_approved=False,
         input_refs=input_refs,
     )
-    return readiness, evaluate_autopilot_policy(policy_input)
+    return readiness, evaluate_autopilot_policy(policy_input, assess_send_permission=False)
 
 
 def _persist_preparation(
@@ -1470,7 +1492,7 @@ def _persist_preparation(
                     "organization_id": scope.journey.organization_id,
                     "execution_mode": scope.journey.execution_mode,
                     "correlation_id": scope.journey.correlation_id,
-                    "simulation": True,
+                    "simulation": scope.journey.simulation,
                     "scenario_id": scope.journey.scenario_id,
                     "provider_scenario_ref": provider_scenario_id,
                     "provider_endpoint_ref": prepared.endpoint.endpoint_id,
@@ -1510,7 +1532,7 @@ def _persist_preparation(
                 organization_id=scope.journey.organization_id,
                 execution_mode=scope.journey.execution_mode,
                 correlation_id=scope.journey.correlation_id,
-                simulation=True,
+                simulation=scope.journey.simulation,
                 scenario_id=scope.journey.scenario_id,
                 journey=scope.journey,
                 campaign=scope.campaign,
@@ -1545,7 +1567,7 @@ def _persist_preparation(
                 organization_id=scope.journey.organization_id,
                 execution_mode=scope.journey.execution_mode,
                 correlation_id=scope.journey.correlation_id,
-                simulation=True,
+                simulation=scope.journey.simulation,
                 scenario_id=scope.journey.scenario_id,
                 journey=scope.journey,
                 page_version=page_row,
@@ -1639,7 +1661,7 @@ def _persist_preparation(
             organization_id=scope.journey.organization_id,
             execution_mode=scope.journey.execution_mode,
             correlation_id=scope.journey.correlation_id,
-            simulation=True,
+            simulation=scope.journey.simulation,
             scenario_id=scope.journey.scenario_id,
             journey=scope.journey,
             decision=policy.decision,
@@ -1684,7 +1706,7 @@ def _persist_preparation(
                 organization_id=scope.journey.organization_id,
                 execution_mode=scope.journey.execution_mode,
                 correlation_id=scope.journey.correlation_id,
-                simulation=True,
+                simulation=scope.journey.simulation,
                 scenario_id=scope.journey.scenario_id,
                 subject_type="PROSPECT_JOURNEY",
                 subject_id=scope.journey.id,
@@ -1768,11 +1790,15 @@ def prepare_journey_for_delivery(
     request_id: str = "",
     prepared_at: datetime | None = None,
 ) -> JourneyPreparationResult:
-    """Prepare one eligible simulated Journey through deterministic policy.
+    """Prepare one eligible Journey through deterministic policy.
 
-    The function never sends.  A successful result only advances the Journey
+    DRY_RUN Journeys prepare simulated private pages through simulation
+    providers; LIVE Journeys prepare real controlled-preview pages and real
+    corporate channels through a shadow-only LIVE registry.  In both modes the
+    preparation never sends.  A successful result only advances the Journey
     to ``DELIVERY_READY``; a later send-intent service must still execute the
-    PREPARED→SUBMITTED linearization transaction.
+    PREPARED→SUBMITTED linearization transaction and atomically re-verify the
+    LIVE admission and automation gates that preparation leaves unasserted.
     """
 
     claims = _canonical_items(approved_claim_refs, field="approved_claim_refs")
@@ -1780,7 +1806,6 @@ def prepare_journey_for_delivery(
     for field, value in (
         ("channel_provider_id", channel_provider_id),
         ("page_provider_id", page_provider_id),
-        ("provider_scenario_id", provider_scenario_id),
         ("template_version", template_version),
         ("message_type", message_type),
         ("message_content_ref", message_content_ref),
@@ -1802,6 +1827,23 @@ def prepare_journey_for_delivery(
     if prepared_at is not None and (prepared_at.tzinfo is None or prepared_at.utcoffset() is None):
         _fail("PREPARATION_INPUT_INVALID", "prepared_at must be timezone-aware")
 
+    journey = _get_unlocked_journey(organization_id=organization_id, journey_id=journey_id)
+    if (
+        not isinstance(provider_scenario_id, str)
+        or provider_scenario_id != provider_scenario_id.strip()
+    ):
+        _fail("PREPARATION_INPUT_INVALID", "provider_scenario_id must be a canonical string")
+    if journey.simulation and not provider_scenario_id:
+        _fail(
+            "PREPARATION_INPUT_INVALID",
+            "simulated preparation requires a non-empty provider scenario id",
+        )
+    if not journey.simulation and provider_scenario_id:
+        _fail(
+            "PREPARATION_INPUT_INVALID",
+            "LIVE preparation must not carry a provider scenario id",
+        )
+
     fingerprint = _input_fingerprint(
         journey_id=journey_id,
         channel_provider_id=channel_provider_id,
@@ -1821,7 +1863,6 @@ def prepare_journey_for_delivery(
         prepared_at=prepared_at,
     )
     op_ref = _operation_ref(logical_operation_id, action_version)
-    journey = _get_unlocked_journey(organization_id=organization_id, journey_id=journey_id)
     existing = _existing_result(
         journey=journey,
         operation_ref=op_ref,
@@ -1851,6 +1892,7 @@ def prepare_journey_for_delivery(
     )
 
     admission = _admit_providers(
+        journey=journey,
         registry=provider_registry,
         channel_provider_id=channel_provider_id,
         page_provider_id=page_provider_id,
