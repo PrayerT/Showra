@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-09 02:00 CST（UTC+08:00）  
+更新时间：2026-08-09 04:20 CST（UTC+08:00）  
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -40,6 +40,9 @@ AccountResearcher 自主搜索
 - LIVE 仅有一份零渠道、零预算、零发送额度的研究型 `DRAFT` Mandate；没有 LIVE Journey 或发送记录。
 - 真实 Search Provider 探针与账户发现契约已通过；发现→独立验证→资格门→Journey 准入的 LIVE 链已
   在 DRY_RUN 运行态与定向测试中闭环，正式 LIVE 获客仍等待获准 Provider 配置与甲方授权。
+- 获准真实模型已接入：建议层 12 个 Agent 可切换 DeepSeek `deepseek-v4-flash`（`56b93fd`），
+  `GROWTH_LLM_PROVIDER=offline` 保持确定性回归，deepseek 缺 key 显式失败不静默回退；risk_reviewer
+  （BLOCK/REVIEW/ALLOW 发送门槛）保持确定性 FunctionModel。
 - 当前公开 Web/API 正常路径不要求用户提供企业、URL 或证据；内部测试 helper 接受结构化数据不代表
   产品契约。后续不得把这种测试输入暴露成用户找来源的功能。
 
@@ -50,9 +53,9 @@ AccountResearcher 自主搜索
 | 项目 | 当前值 |
 | --- | --- |
 | 分支 | `main` |
-| 本地 HEAD | `0690ac9 fix(growth): align mode isolation trigger set and worker env with runtime smoke` |
-| `origin/main` | 落后本地若干提交（P0～P6 提交尚未推送） |
-| 已跟踪但未提交的路径 | 0 |
+| 本地 HEAD | `56b93fd feat(growth): wire DeepSeek advisory LLM with fail-closed config` |
+| `origin/main` | 落后本地若干提交（P0～P6 及 DeepSeek 接入提交尚未推送） |
+| 已跟踪但未提交的路径 | 0（DeepSeek 接入后工作树干净，文档更新除外） |
 | 未跟踪路径 | 0 |
 | 本次删除 | 0 |
 
@@ -214,6 +217,21 @@ LIVE Shadow Broker 或真实网络路径。
 
 该证据仍属于 `DRY_RUN/OFFLINE_REPLAY`，不能证明真实企业、真实页面访问或真实外发。
 
+### 4.3 2026-08-09 获准真实模型（DeepSeek）接入
+
+提交 `56b93fd`：建议层 12 个 Agent（3 portfolio + 4 journey + 5 program）在
+`GROWTH_LLM_PROVIDER=deepseek` 时改用获准真实模型 `deepseek-v4-flash`（Claude Code DeepSeek 端点，
+key 经 `$ANTHROPIC_AUTH_TOKEN` env 注入，不落盘）。
+
+- 默认 `offline` 保持 FunctionModel/TestModel 确定性回归；deepseek 缺 key 或未知 provider 显式失败，
+  绝不静默回退 mock/fixture（与 dashscope 缺 key 显式失败同一约束）。
+- deepseek-v4-flash 默认 thinking 与 `tool_choice=required` 冲突，经 `extra_body` 显式关闭 thinking。
+- 契约 `Reference`/`ContentHash`/`ReasonCode` 加 description 引导真实模型「逐字原样复制输入、禁止
+  发明」；真实端到端 12/12 一次通过（无重试，PydanticAI 2.24 retries 路径存在库 bug）。
+- `risk_reviewer`（BLOCK/REVIEW/ALLOW 是发送门槛输入）保持确定性 FunctionModel；AI 推荐不得覆盖
+  确定性决策或成为发送许可。
+- 真实端到端验证在定向测试中完成（测试本身只用 MockProvider，不产生真实调用）。
+
 ## 5. 已冻结产品与架构决策
 
 1. “产品”指 Showra Growth 营销产品，不是某一个图册商品。
@@ -321,8 +339,9 @@ SourceFetch Adapter 本身约 `8～12h`；真正取得官方登记与域名归�
 P0～P6 的工程工作线（上表 4～68h 累计区间）已全部完成；剩余步骤不再依赖工程工时，而是真实
 Provider 准入、外部等待和甲方产品内授权。顺序不变、外部副作用保持 0：
 
-1. 配置获准真实 Search/SourceFetch Provider 与额度，用 `PM-GEROTOR-001` 形成 5～10 家证据可复取的
-   直接目标企业并进入真实页面/渠道准备（当前 DRY_RUN 链与 conformance 门禁已就绪）。
+1. 配置获准真实 Search/SourceFetch Provider 与额度（模型侧已就绪：DeepSeek 建议层已接入），用
+   `PM-GEROTOR-001` 形成 5～10 家证据可复取的直接目标企业并进入真实页面/渠道准备（当前 DRY_RUN 链
+   与 conformance 门禁已就绪）。
 2. 接入真实 Showra Page 与一个企业渠道 Provider，完成渠道验证、Claim/内容审计与频率/抑制配置。
 3. 配置真实发信身份、退信/回复/投诉入口与 Webhook 验签；SMTP 能力已实现但默认关闭。
 4. 甲方在产品内完成 Campaign 活动级授权后，才进行一个小批次低频真实 Canary。

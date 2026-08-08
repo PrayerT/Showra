@@ -417,6 +417,13 @@ EffectiveCapacity = min(
 
 ## 10. 验收记录
 
+### 2026-08-09：获准真实模型（DeepSeek）接入
+
+提交 `56b93fd`：建议层 12 个 Agent 可切换真实模型 `deepseek-v4-flash`（`GROWTH_LLM_PROVIDER=deepseek`
++ `GROWTH_LLM_API_KEY` env 注入；offline 默认确定性；缺 key 显式失败不静默回退）。risk_reviewer 保持
+确定性 FunctionModel；契约 description 引导真实模型复制输入 ref/hash/code；真实端到端 12/12 一次通过。
+测试使用 MockProvider，不产生真实调用。Pilot 交付物「获准真实模型配置」由此落地。
+
 ### 2026-08-09：P0～P6 实施与运行态验收全部完成
 
 | 阶段 | 完成提交 | 验收证据 |
