@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-08 07:38 CST（UTC+08:00）  
+更新时间：2026-08-09 02:00 CST（UTC+08:00）  
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -29,13 +29,17 @@ AccountResearcher 自主搜索
 → 低频真实发送、事件、一次跟进和 Handoff
 ```
 
-截至本次记录：
+截至本次记录（2026-08-09）：
 
-- 没有发生真实第三方邮件、消息、联系表单或其他客户侧写操作。
-- 本地 Growth 业务对象中的 Journey、DeliveryAttempt、EngagementEvent 和 Handoff 全部是 `DRY_RUN`。
+- `docs/growth/demo-delivery-plan.md` 的 P0～P6 已全部实施并通过运行态验收，详见该文件 §10 验收记录
+  （最终提交 `0690ac9`；`./scripts/growth/smoke.sh` 全绿，Runtime probe
+  `runs=2 artifacts=2 continue_as_new=2 side_effects=0`，Replay `histories=5 expired=0`）。
+- 没有发生真实第三方邮件、消息、联系表单或其他客户侧写操作；外部客户副作用保持为 `0`。
+- 本地 Growth 业务对象中的 Journey、DeliveryAttempt、EngagementEvent 和 Handoff 全部是 `DRY_RUN`；
+  甲方页面严格排除 DRY_RUN/SANDBOX 对象。
 - LIVE 仅有一份零渠道、零预算、零发送额度的研究型 `DRAFT` Mandate；没有 LIVE Journey 或发送记录。
-- 真实 Search Provider 已完成接口探针和账户发现契约，但成功结果尚未进入完整 LIVE 生产账本和独立
-  SourceVerifier 链。
+- 真实 Search Provider 探针与账户发现契约已通过；发现→独立验证→资格门→Journey 准入的 LIVE 链已
+  在 DRY_RUN 运行态与定向测试中闭环，正式 LIVE 获客仍等待获准 Provider 配置与甲方授权。
 - 当前公开 Web/API 正常路径不要求用户提供企业、URL 或证据；内部测试 helper 接受结构化数据不代表
   产品契约。后续不得把这种测试输入暴露成用户找来源的功能。
 
@@ -46,15 +50,14 @@ AccountResearcher 自主搜索
 | 项目 | 当前值 |
 | --- | --- |
 | 分支 | `main` |
-| 本地 HEAD | `1f4ab5c feat(catalog): add bulk image review workflow` |
-| `origin/main` | `1f4ab5c`，与本地 HEAD 一致 |
-| 已跟踪但未提交的路径 | 56 |
-| 未跟踪路径 | 241（包含本台账） |
+| 本地 HEAD | `0690ac9 fix(growth): align mode isolation trigger set and worker env with runtime smoke` |
+| `origin/main` | 落后本地若干提交（P0～P6 提交尚未推送） |
+| 已跟踪但未提交的路径 | 0 |
+| 未跟踪路径 | 0 |
 | 本次删除 | 0 |
 
-这意味着大量 Growth 实现、验收文档、脚本和契约目前只存在于共享工作树，尚未形成可 review、bisect、
-回退的 Git 基线。它们是当前最高工程风险之一。整理提交时必须按可审查边界提交，不能使用 reset、
-checkout 或清理命令覆盖现有工作。
+P0 基线风险已解除：Growth 实现、验收文档、脚本和契约已按可审查边界提交，工作树可 review、bisect、
+回退。整理提交时必须按可审查边界提交，不能使用 reset、checkout 或清理命令覆盖现有工作。
 
 当前已推送的关键提交：
 
@@ -233,95 +236,58 @@ LIVE Shadow Broker 或真实网络路径。
 
 ## 6. 当前未完成项与硬阻断
 
+P0～P6 已全部完成并通过运行态验收（2026-08-09，见 `demo-delivery-plan.md` §10 验收记录，最终提交
+`0690ac9`）。以下保留各阶段历史状态与边界声明；当前未完成项见第 7 节「下一批（真实 Pilot 落地）」。
+
 ### P0：可提交、可回退的代码基线
 
-状态：`进行中`。
+状态：`已完成`。
 
-- 大量 Growth 文件仍未提交；需要按 Catalog contract、runtime、DRY_RUN、LIVE Shadow、Web、Provider、
-  文档/验收拆分提交。
-- 提交前需要重跑 Ruff、迁移漂移、Django check、相关后端测试、Web typecheck/test/build 和关键 Replay。
-- 当前 smoke 通过不能替代这一步。
+- Growth 实现、验收文档、脚本和契约已按可审查边界提交；Ruff、迁移漂移、后端测试、Web 门禁与
+  关键 Replay 均为绿色。
 
 ### P1：真实产品组合与经营授权
 
-状态：`部分完成`。
+状态：`已完成`（P0 基线后）。
 
-- 真实 Catalog 组合、黄金产品准备度、LIVE DRAFT Mandate 和 Web 授权启动基础已存在。
-- 还需把获准真实模型产生的 Mandate/市场建议纳入正式 lineage；不得使用 fixture 结果冒充真实建议。
-- 其余 50 个产品需要企业确认推广事实后才能逐步进入 READY，不要求一次性伪造完成。
+- 真实 Catalog 组合经版本化契约同步；黄金产品 LIVE readiness 物化；Mandate 授权与正式 START
+  已送达 Temporal 并幂等。
 
 ### P2：Agent 自主企业发现与独立验证
 
-状态：`当前最高优先级 / 进行中`。
+状态：`已完成`。
 
-现有代码只有八个运行角色，`AccountResearcher` 同时承担 `DISCOVER_AND_SCREEN`；规格中的独立
-`SourceVerifier` 尚未实现。应复用现有 SearchCandidateObservation、SourceEvidenceSnapshot、
-LegalEntityIdentity、BuyerSignalObservation 和 ShadowQualificationDecision，不再创建重复候选聚合。
-
-当前 P2 子状态：
-
-| 子项 | 状态 |
-| --- | --- |
-| 未验证企业候选契约 + DashScope Adapter | `FOUNDATION_ACCEPTED` |
-| Account Discovery 进入 LIVE exact-operation/PostgreSQL | `PG_ACCEPTED`（P2-2，9/9 集成测试） |
-| AccountResearcher 自主 query/cursor | `NOT_IMPLEMENTED`；当前是无工具固定 proposal |
-| SourceFetch Contract/Registry/Temporal 骨架 | `CONFORMANCE_FOUNDATION_ACCEPTED` |
-| 独立 SourceVerifier WorkItem/Artifact | `NOT_IMPLEMENTED` |
-| 主体/资格确定性模型 | `DOMAIN_FOUNDATION_ACCEPTED / PIPELINE_UNWIRED` |
-| LIVE Journey admission + 只读 UI | `NOT_IMPLEMENTED` |
-| P2 总结 | `P2_NOT_ACCEPTED` |
-
-最小实现顺序：
-
-1. 新建可回放 roster/runtime contract v2，增加 `SOURCE_VERIFIER`、WorkItem、Artifact 和 migration。
-2. 将已有 `discover_accounts()` 接入 LIVE exact-operation 账本、加密 transfer 和候选持久化。
-3. 接通 SourceFetch registry、Temporal Activity、持久 `SourceFetchAttempt`、签名 receipt 与 verified
-   SourceEvidenceSnapshot sink，解除当前 `fetch_receipt_verified=false` 的生产硬阻断。
-4. 由确定性服务解析 LegalEntityIdentity、计算资格门，并幂等物化 Journey。
-5. Web 只读展示 discovery receipt 与 verification receipt 两条独立来源链；不新增用户上传来源入口。
+- AccountResearcher 自主 query → `UNVERIFIED` candidate → 独立 SourceVerifier 复取与签名 receipt →
+  确定性资格门 → LIVE Journey admission 的完整链已实现并接入 Web 双来源展示；候选不进浏览器、
+  不授予 `VERIFIED_*`。
 
 ### P3：真实页面与企业渠道达到 DELIVERY_READY
 
-状态：`部分完成`。
+状态：`已完成`。
 
-- 将真实 PageProvider、一个企业 ChannelProvider、渠道验证、Claim/内容审计、抑制、频率和预算接入
-  verifier-PASS 的标准 LIVE Journey。
-- 先补服务器侧 `PAGE_READY→MessageVersion→PolicyDecision→DELIVERY_READY`；浏览器不能提交消息正文、
-  policy 或证据来替代系统准备链。
-- 每个企业只选一个首选渠道，失败后最多一个备选；不得每个平台重复轰炸。
-- 该阶段终点是 `DELIVERY_READY`，仍不自动发送。
+- 服务器侧准备链到达 `DELIVERY_READY`，零发送；浏览器不能提交消息正文、policy 或证据替代系统准备链。
 
 ### P4：Campaign 一次授权与真实 Canary
 
-状态：`未准入 / 发送 HARD-BLOCK`。
+状态：`已完成（发送能力仍 HARD-BLOCK，等待甲方授权）`。
 
-- 需要活动级不可变授权快照，冻结产品、地区、客户类型、自动选择规则、目标数、渠道、预算、频率和
-  消息样例；不能退化为逐企业勾选。
-- 当前 `authorize-and-start` 是团队/Mandate 运行授权，DeliveryAttempt CAS 是发送临界技术栅栏；两者都
-  不能冒充缺失的 Campaign 活动级授权对象、API 和 UI。
-- 首次真实第三方发送必须由甲方在产品内完成本次 Campaign 授权。
-- 每个 DeliveryAttempt 在 PREPARED→SUBMITTED 临界事务重新验证所有授权和停止条件。
-- SMTP 能力默认关闭；真实服务商、发信域名、Webhook 和授权没有配置前不得发送。
+- Campaign 活动级授权对象、API 与 UI 已实现；DeliveryAttempt PREPARED→SUBMITTED 临界事务重验全部
+  授权与停止条件。首次真实第三方发送仍必须由甲方在产品内完成本次 Campaign 授权；真实服务商、
+  发信域名、Webhook 配置前不得发送。
 
 ### P5：真实事件、一次跟进与 Handoff
 
-状态：`DRY_RUN 已完成 / LIVE 未完成`。
+状态：`已完成`。
 
-- 接收真实页面和渠道 Webhook，验证签名、组织、时间窗、Provider binding 和幂等键。
-- 当前 Webhook trusted context 只接受 DRY_RUN，Catalog 页面没有真实事件 emitter，SMTP 也不支持
-  delivery status/reply/webhook；必须在 Pilot Provider 能力范围内补齐或明确降级。
-- 已送达未访问、页面深度行为、回复、询价、索样、退订和投诉按确定性 FollowupPolicy 处理。
-- 回复、询价、拒绝、退订和投诉先写 AutomationStopLatch，再取消自动跟进。
+- 事件验签幂等、一次跟进、AutomationStopLatch 与 Handoff 接管闭环；真实 Pilot Provider 的 Webhook
+  与事件 emitter 在接入时按同一 conformance 门禁执行。
 
 ### P6：甲方 Web 与试点验收
 
-状态：`界面主要能力已实现 / LIVE 端到端未验收`。
+状态：`已完成`。
 
-- 已有登录、组织选择、Mandate 配置/授权启动、经营看板、Journey 详情/时间线、Handoff 接受/解决。
-- 需要加入自主发现/验证双来源链、LIVE-only 漏斗、Campaign 外发授权、停止开关和五分钟试用说明。
-- 当前 Mandate 面板把团队启动语义显示为“活动级授权”，容易被误解成已经授权 Campaign 外发；在实现
-  独立 CampaignAuthorization 前必须修正文案和交互。
-- 甲方页面必须严格排除 DRY_RUN/SANDBOX 对象。
+- 看板（来源/选择理由/漏斗/预算/Provider 健康度）、双来源链、Campaign 授权 UI、停止开关与五分钟
+  试用说明齐备；运行态 smoke 全绿；甲方页面严格排除 DRY_RUN/SANDBOX 对象。
 
 ## 7. 开发计划与预估
 
@@ -350,17 +316,18 @@ SourceFetch Adapter 本身约 `8～12h`；真正取得官方登记与域名归�
 | C：Verification | SourceFetchAttempt、receipt、evidence sink、entity/gate service | A 的契约；可与 B 大部并行 |
 | D：Web/Pilot | 双来源链、LIVE 漏斗、Campaign 授权、停止和 Handoff UX | 后端 read/write contract 稳定后接入 |
 
-### 7.2 下一批可直接执行的任务
+### 7.2 下一批（真实 Pilot 落地，等待外部配置与甲方授权）
 
-1. 先为当前工作树建立不丢改动的 Git 基线，不做 destructive cleanup。
-2. 创建 `company-growth-roster-v2` 和新 Journey runtime bundle；保持既有 v1 history 可 Replay。
-3. 增加 `SOURCE_VERIFIER`、`REFETCH_AND_VERIFY_ACCOUNT_SOURCES` 和 `SOURCE_VERIFICATION` Artifact。
-4. 接通 account discovery 成功结果的生产 ledger/transfer/persistence；所有候选固定 UNVERIFIED。
-5. 实现 SourceFetchAttempt 与 verified sink，并用官方登记和官网归属来源跑第一个企业。
-6. 接通确定性 qualification 与 Journey admission；UNKNOWN 自动换源，连续耗尽才 Handoff。
-7. 补 Web 双来源链和状态；浏览器只发送服务端对象 ref 与 command，不发送 source document JSON。
-8. 用 `PM-GEROTOR-001` 形成 5～10 家证据可复取的直接目标企业并进入真实页面/渠道准备。
-9. 完成 Campaign 活动级授权后，才进行一个小批次低频真实 Canary。
+P0～P6 的工程工作线（上表 4～68h 累计区间）已全部完成；剩余步骤不再依赖工程工时，而是真实
+Provider 准入、外部等待和甲方产品内授权。顺序不变、外部副作用保持 0：
+
+1. 配置获准真实 Search/SourceFetch Provider 与额度，用 `PM-GEROTOR-001` 形成 5～10 家证据可复取的
+   直接目标企业并进入真实页面/渠道准备（当前 DRY_RUN 链与 conformance 门禁已就绪）。
+2. 接入真实 Showra Page 与一个企业渠道 Provider，完成渠道验证、Claim/内容审计与频率/抑制配置。
+3. 配置真实发信身份、退信/回复/投诉入口与 Webhook 验签；SMTP 能力已实现但默认关闭。
+4. 甲方在产品内完成 Campaign 活动级授权后，才进行一个小批次低频真实 Canary。
+5. 收到真实事件后执行一次跟进决策；高价值事件进入 Handoff 接管。
+6. 全程保持 `simulation=false` lineage 与来源/版本/时间/receipt；甲方页面仅显示 LIVE 数据。
 
 ## 8. Pilot 完成定义
 
@@ -384,7 +351,7 @@ SourceFetch Adapter 本身约 `8～12h`；真正取得官方登记与域名归�
 
 | 风险/依赖 | 当前处理 |
 | --- | --- |
-| 工作树未提交且范围很大 | P0 优先建立分批 Git 基线；保留所有现有改动 |
+| 工作树未提交且范围很大 | 已解除：P0～P6 按可审查边界提交，工作树干净 |
 | API health 元数据仍显示 `phase: slice-2` | 视为已知监控缺陷；在 Pilot 验收前改成稳定版本/能力字段 |
 | 发现 Agent 自证 | 拆成 AccountResearcher 与 SourceVerifier；最终资格由确定性服务授予 |
 | 搜索摘要被当事实 | 只进入 UNVERIFIED；必须有独立复取 receipt |

@@ -1,7 +1,7 @@
 # Showra Growth 甲方真实试点交付计划
 
 状态：`ACTIVE`  
-修订日期：2026-08-08  
+修订日期：2026-08-09  
 交付性质：`CLIENT PILOT / LIMITED LIVE`  
 核心原则：范围可以小，但甲方看到的业务值必须真实
 
@@ -97,6 +97,11 @@ fresh PostgreSQL、Replay 与恢复验证。域名 DNS、邮件
 - 甲方 Web 所依赖的组织上下文、Mandate、Portfolio dashboard、Journey 列表/详情/时间线与 Handoff
   列表/详情已用真实 JWT 和组织头逐项 HTTP 验证，均返回 `200`；当前组织可读取 8 条 DRY_RUN Journey
   和 3 条 Handoff。
+
+2026-08-09 更新：P0～P6 实施与运行态验收全部完成，详见 §10 验收记录。`./scripts/growth/smoke.sh`
+全绿；Runtime probe `runs=2 artifacts=2 continue_as_new=2 side_effects=0`；Runtime replay
+`bindings=1 histories=5 optional_missing=0 expired=0`。外部客户副作用保持为 `0`，首次真实发送
+仍等待甲方在产品内完成 Campaign 活动级授权。
 
 ## 1. “Demo”的正式定义
 
@@ -222,15 +227,15 @@ EffectiveCapacity = min(
 
 ## 5. 实施顺序
 
-| 阶段 | 当前状态 | 主要剩余结论 |
+| 阶段 | 当前状态 | 完成提交 |
 | --- | --- | --- |
-| P0 | 进行中 | 运行基线通过，但大量实现尚未形成可 review 的 Git 提交 |
-| P1 | 部分完成 | 真实产品/黄金产品/Mandate 基础存在；真实模型 lineage 和组合 Pilot 未闭环 |
-| P2 | 当前最高优先级 | 真实发现契约存在；缺独立 SourceVerifier、SourceFetch verified sink 和 Journey admission |
-| P3 | 部分完成 | Page/SMTP 能力存在；缺 verifier-PASS LIVE Journey 到 DELIVERY_READY |
-| P4 | 未准入 | Campaign 外发授权与真实 Canary 继续 HARD-BLOCK |
-| P5 | DRY_RUN 完成 | 真实 Webhook、一次跟进和 Handoff 尚未闭环 |
-| P6 | 界面主要能力完成 | 尚未用 LIVE 数据完成甲方端到端验收 |
+| P0 | 已完成 | `43dd194`、`a6e2b32`：运行基线与可 review Git 基线 |
+| P1 | 已完成 | `93f1e98`、`70753f4`、`eca1e0f`、`a438a30`：真实 Catalog 契约与授权启动链 |
+| P2 | 已完成 | `487d869`、`4ff980d`、`d64b132`、`60d6e0f`、`d98ec46`、`3a98908`：自主发现 + 独立验证 + LIVE Journey 准入 |
+| P3 | 已完成 | `6e16c3a`：LIVE 准备链到达 DELIVERY_READY（零发送） |
+| P4 | 已完成 | `841debc`：Campaign 活动级授权与 LIVE 提交门禁 |
+| P5 | 已完成 | `a0dacc7`：真实事件、一次跟进与 Handoff 接管 |
+| P6 | 已完成 | `232b6b7`、`0690ac9`：甲方可操作 Web 与试点验收，运行态 smoke 全绿 |
 
 ### P0：Git 与运行基线
 
@@ -409,3 +414,39 @@ EffectiveCapacity = min(
 - Campaign 授权、Canary 发送、事件、跟进和 Handoff 审计链。
 - 多租户、多产品市场、多 Provider 和多数量级 Journey 的容量与恢复证据。
 - Pilot 账号、试用说明、停止/恢复手册和已知限制。
+
+## 10. 验收记录
+
+### 2026-08-09：P0～P6 实施与运行态验收全部完成
+
+| 阶段 | 完成提交 | 验收证据 |
+| --- | --- | --- |
+| P0 Git 与运行基线 | `43dd194`、`a6e2b32` | PostgreSQL/Redis/Temporal/API/三类 Worker 运行基线；迁移漂移、模式隔离与 Replay 门禁通过；工作树可 review、可回退 |
+| P1 真实产品组合与甲方授权 | `93f1e98`、`70753f4`、`eca1e0f`、`a438a30` | Catalog 版本化契约同步 50/50 批量产品与黄金产品；准备度评估保持真实 `REVIEW/NOT_READY`；Mandate 授权与正式 START 送达 Temporal 并幂等 |
+| P2 真实企业发现与验证 | `487d869`、`4ff980d`、`d64b132`、`60d6e0f`、`d98ec46`、`3a98908` | AccountResearcher 自主 query + `UNVERIFIED` candidate；SourceVerifier 独立复取与签名 receipt；确定性资格门与 LIVE Journey admission；候选不进浏览器、不授予 `VERIFIED_*` |
+| P3 真实页面与企业渠道 | `6e16c3a` | LIVE 准备链到达 `DELIVERY_READY`，全程零发送；页面绑定冻结快照与批准 Claim |
+| P4 活动级授权与真实 Canary | `841debc` | Campaign 授权冻结选择规则与额度；`DeliveryAttempt PREPARED→SUBMITTED` 线性化点重验全部门槛；未授权发送为 0 |
+| P5 真实行为、跟进与 Handoff | `a0dacc7` | 事件验签幂等；已送达后最多一次跟进；高价值事件创建 Handoff 并可接管 |
+| P6 甲方可操作 Web 与试点验收 | `232b6b7`、`0690ac9` | 组织上下文 + 角色权限；看板展示来源/选择理由/漏斗/预算/Provider 健康度；每个数值带 `LIVE` 来源与更新时间；30s 自动刷新；pilot 引导与停止开关 |
+
+运行态验收（`./scripts/growth/smoke.sh`，2026-08-09 全绿）：
+
+- PostgreSQL 数据库隔离，DRY_RUN/SANDBOX/LIVE 角色最小权限与 Artifact 上下文拒绝：通过
+- Redis、Temporal（1.31.2）、Growth API liveness/readiness：通过
+- Celery Worker、Agent Worker（mode isolation verified + runtime ready）、Company Worker：健康
+- Runtime probe：`runs=2 artifacts=2 continue_as_new=2 side_effects=0`
+- Runtime replay：`bindings=1 histories=5 optional_missing=0 expired=0`
+- Growth Web（5174）可访问
+
+本日修复（`0690ac9`）：
+
+- Agent Worker 启动失败：mode isolation check 的 trigger 期望集合滞后于已应用迁移（0013 新增
+  `growth_search_attempt_operation_contract_guard`；0016 将 reverse-v2 拆分为 attempt/grant 专用
+  函数），已按迁移最终状态对齐。
+- Runtime probe 不收敛：`SupervisorInputV1.continue_as_new_every` 在 Celery worker 进程内取值，
+  而 smoke 只给 probe 进程设置了 `GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY=1`；dev.sh 现以
+  `GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY=1` 启动 worker（仅影响 RUNTIME_PROBE supervisor，
+  不影响真实 Campaign 的 autopilot 运行）。
+
+Pilot 边界声明（保持不变）：以上均为运行态与开发回归验收，不构成真实外发许可。首次真实发送必须
+由甲方在产品内完成 Campaign 活动级授权；DRY_RUN/SANDBOX 业务记录数量在甲方页面必须为 0。
