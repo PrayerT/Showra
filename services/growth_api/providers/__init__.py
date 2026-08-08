@@ -1,0 +1,103 @@
+"""Versioned, execution-mode-safe Provider boundary for Showra Growth."""
+
+from .catalog_showra_page import (
+    CatalogShowraPageProvider,
+    DjangoSigningCatalogGrowthPageTokenProvider,
+    catalog_showra_page_provider_from_settings,
+)
+from .contracts import (
+    ChannelProvider,
+    DeliveryCapability,
+    EventProvider,
+    ExecutionMode,
+    SearchProvider,
+    ShowraPageProvider,
+    SimulationClock,
+)
+from .live_account_discovery_contracts import (
+    LiveAccountDiscoveryCandidateObservationV1,
+    LiveAccountDiscoveryExecutionRequestV1,
+    LiveAccountDiscoveryProviderV1,
+    LiveAccountDiscoveryResultPageV1,
+    LiveAccountDiscoverySourceRefV1,
+)
+from .live_search_contracts import (
+    LiveBuyerEvidenceSearchQueryV1,
+    LiveSearchCapabilitiesV1,
+    LiveSearchProviderV1,
+    LiveSearchResultPageV1,
+    LiveSourceDocumentV1,
+)
+from .registry import (
+    ProviderRegistry,
+    ProviderRegistryError,
+    ProviderRegistrySnapshot,
+    RegistryPurpose,
+)
+from .simulation import (
+    DeterministicSimulationClock,
+    SimulationChannelProvider,
+    SimulationEventProvider,
+    SimulationProviderError,
+    SimulationSearchProvider,
+    SimulationShowraPageProvider,
+    build_default_simulation_fixture,
+    simulation_clock_for,
+)
+from .smtp_channel import (
+    SMTP_CHANNEL_PROVIDER_ID,
+    AuditedSmtpMessage,
+    ConsentReceiptVerifier,
+    InMemorySmtpDeliveryStore,
+    SmtpChannelConfig,
+    SmtpCorporateEmailChannelProvider,
+    SmtpTlsMode,
+    StaticCorporateEmailDirectory,
+    VerifiedCorporateEmailRecord,
+    load_smtp_channel_config,
+)
+
+__all__ = [
+    "ChannelProvider",
+    "CatalogShowraPageProvider",
+    "DeliveryCapability",
+    "DeterministicSimulationClock",
+    "DjangoSigningCatalogGrowthPageTokenProvider",
+    "EventProvider",
+    "ExecutionMode",
+    "LiveAccountDiscoveryCandidateObservationV1",
+    "LiveAccountDiscoveryExecutionRequestV1",
+    "LiveAccountDiscoveryProviderV1",
+    "LiveAccountDiscoveryResultPageV1",
+    "LiveAccountDiscoverySourceRefV1",
+    "LiveBuyerEvidenceSearchQueryV1",
+    "LiveSearchCapabilitiesV1",
+    "LiveSearchProviderV1",
+    "LiveSearchResultPageV1",
+    "LiveSourceDocumentV1",
+    "ProviderRegistry",
+    "ProviderRegistryError",
+    "ProviderRegistrySnapshot",
+    "RegistryPurpose",
+    "SMTP_CHANNEL_PROVIDER_ID",
+    "SearchProvider",
+    "ShowraPageProvider",
+    "SimulationChannelProvider",
+    "SimulationClock",
+    "SimulationEventProvider",
+    "SimulationProviderError",
+    "SimulationSearchProvider",
+    "SimulationShowraPageProvider",
+    "SmtpChannelConfig",
+    "SmtpCorporateEmailChannelProvider",
+    "SmtpTlsMode",
+    "StaticCorporateEmailDirectory",
+    "VerifiedCorporateEmailRecord",
+    "AuditedSmtpMessage",
+    "ConsentReceiptVerifier",
+    "InMemorySmtpDeliveryStore",
+    "build_default_simulation_fixture",
+    "load_smtp_channel_config",
+    "simulation_clock_for",
+    "catalog_showra_page_provider_from_settings",
+]
