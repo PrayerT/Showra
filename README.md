@@ -43,16 +43,35 @@ Showra Growth 与 Catalog 位于同一 Monorepo，但保持独立服务和数据
 make growth-dev
 ```
 
-`make growth-dev` 会同步 Growth 后端与 Web 依赖、启动 PostgreSQL/Redis、执行迁移，并统一启动 API、Celery Worker 和 Growth Web。Growth 本地端口为 API `8001`、Web `5174`，通过版本化 Product Fact 契约与 Catalog 联调，不直接访问 Catalog 数据表。
+`make growth-dev` 会同步 Growth 后端与 Web 依赖、启动 PostgreSQL、Redis、Temporal，执行迁移，并统一启动 API、Celery/Beat、独立 Growth Agent Worker 和 Growth Web。Growth 本地端口为 API `8001`、Web `5174`，通过版本化 Product Fact 契约与 Catalog 联调，不直接访问 Catalog 数据表。
 
-另一个终端可以执行 Phase 0 冒烟与质量门禁：
+另一个终端可以执行 Growth 运行态冒烟与质量门禁：
 
 ```bash
 make growth-smoke
 make growth-check
+make growth-mode-isolation-check
+make growth-runtime-smoke
+make growth-runtime-replay
+make growth-agent-worker-recovery-check
 ```
 
-完整执行结果和进入下一阶段前置条件见 [Growth Phase 0 验收记录](docs/growth/phase-0-acceptance.md)。
+`growth-agent-worker-recovery-check` 是会强杀本地 Agent Worker 的专用故障门禁；成功后它会停止为
+恢复验收拉起的替代 Worker，随后 Make target 再 Replay 全部未过保留期的 binding history。若要继续
+联调，需要重新执行 `make growth-agent-worker`。详细边界见
+[Growth API README](services/growth_api/README.md)。
+
+Phase 0 与 Slice 2 的历史验收记录仍分别保留在
+[Growth Phase 0 验收记录](docs/growth/phase-0-acceptance.md)和
+[Growth Slice 2 验收记录](docs/growth/slice-2-acceptance.md)。Slice 3 已完成 production-equivalent
+DRY_RUN Journey 本地验收，结果见 [Growth Slice 3 验收记录](docs/growth/slice-3-acceptance.md)。Slice 4
+的实验转正、第二个 GrowthProgram Campaign、Memory v2 和 Program Supervisor 已通过正式
+PostgreSQL + Temporal、Replay、Worker 恢复与 deny-egress 验收，结果见
+[Growth Slice 4 验收记录](docs/growth/slice-4-acceptance.md)。当前最高结论为固定模拟场景下的
+`DRY_RUN_E2E_ACCEPTED`，并已完成 Slice 5A fresh 与 Slice 5B 三租户/50 产品有界 DRY_RUN 验收；
+LIVE Shadow 当前仅为 `FOUNDATION_ACCEPTED`、Slice 7 未完成。它们都不证明真实买家、真实送达或
+LIVE 外发能力，任何真实发送仍须独立 Campaign 授权。最新进度、数据库快照、证据边界、剩余任务和
+工时统一见 [Growth 当前进度与交付计划](docs/growth/CURRENT_STATUS_AND_PLAN.md)。
 
 默认模型提供方是 `dashscope`，缺少服务端 DashScope Secret 时会明确失败，不会静默生成 mock 数据。CI 和需要确定性结果的本地测试会显式切换到 `MockProvider`。API 必须通过 ASGI 命令启动，`make api-dev` 已包含 HTTP 与 WebSocket 支持。
 
@@ -70,6 +89,9 @@ cd apps/mobile_flutter && flutter analyze && flutter build apk --debug
 页面架构见 [页面信息架构](docs/page-information-architecture.md)，Pencil 全页面原型及 29 张画板导出见 [原型索引](exports/showra-prototype/README.md)。
 
 产品边界与库存集成分期见 [产品定位与库存系统集成方案](docs/product-positioning-and-inventory-integration.md)。
+
+Catalog 产品从 AI 草稿、企业确认到 Growth 可读不可变快照的边界见
+[推广档案与出站事实边界](docs/catalog-promotion-profile.md)。
 
 同一 Monorepo 内独立部署的 Showra Growth 产品线，其产品与工程边界见 [Showra Growth 工程规格](docs/growth/PROJECT_SPEC.md)。
 

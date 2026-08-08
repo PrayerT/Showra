@@ -20,19 +20,82 @@
 - AI 生成内容不能反向成为事实证据。
 - 产品准备度、产品市场判断、企业硬门槛和发送许可必须分层；ProductMarketScore 与 AccountMatchScore 只用于资源排序，不表示采购或成交概率。
 - 自动发送必须同时满足产品市场假设合格、企业硬门槛通过、渠道有效、页面与 Claim 审计通过、发送准备度和 `AutopilotPolicyEngine` 的 `ALLOW` 决策。
+- 每次外发以 PostgreSQL 中 `DeliveryAttempt PREPARED→SUBMITTED` 的锁/CAS 事务为线性化点，同时重验
+  团队/binding epoch/generation、Journey stop latch、Mandate/Campaign、Claim/页面/消息、渠道/
+  Provider、Admission、抑制、预算、频率和策略；pause/stop 先提交时必须失败关闭，不能只等 Signal。
 - 权限、组织隔离、状态转换、计分、频率、预算、抑制、审计和外发许可必须由确定性服务端代码执行。
 - 只允许公开企业渠道或授权商业数据；不得抓取受限制个人信息、绕过验证码或自动化无正式接口的平台。
 - 回复、询价、索样、退订、投诉和复杂技术承诺必须停止相关自动跟进，并按规格转人工或永久抑制。
 - 工厂授权 `GrowthMandate` 经营边界，不逐产品创建 Campaign；AI 扫描全部允许产品并生成可解释的产品—市场假设，工厂只确认真实商业限制和范围外扩。
 - AI 推荐不能覆盖平台安全策略或确定性 `BLOCK/REVIEW/DEFER` 决策。
-- AI 不得自动增加总预算、进入新国家或仅根据页面访问率扩大资源；Demo 同时最多运行一个 MarketExperiment。
+- 正常获客路径不得要求用户提供目标企业名单、来源网址、搜索结果或证据正文。`AccountResearcher`
+  必须在 Mandate 内自主生成查询并调用已批准 Search Provider；独立 `SourceVerifier` 必须通过
+  SourceFetch/官方登记/官网归属来源重新取证，不能把搜索摘要或前一 Agent 的结论直接升级为事实。
+  企业主体、直接客户关系和渠道资格的最终状态仍由确定性证据门计算；无法验证时继续搜索、
+  `REVIEW/EXCLUDED` 或按异常转人工，不把日常取证退回给用户。
+- 用户或 CRM 导入的企业只能标记为 `USER_ASSERTED_SEED`，必须进入与自主发现线索相同的独立验证
+  流程，不能直接成为 `VERIFIED`、创建可发送 Journey 或绕过企业硬门槛。Campaign 活动级授权冻结
+  自动选择规则、范围和额度，不得退化为上传名单或逐企业勾选批准。
+- AI 不得超出当前 Mandate 自动增加总预算、进入未授权国家或仅根据页面访问率扩大资源；产品能力应
+  支持可配置的多实验并发，实际并发度由 Mandate、预算、Provider 容量和风险门共同限制。
 
 ## 当前实施范围
 
-- Growth Phase 0 已通过验收；Portfolio Autopilot Slice 0 规格与约束已正式更新，本次不实施业务代码。
-- 当前产品根链路为 `PortfolioSnapshot → GrowthMandate → ProductMarketHypothesis → MarketExperiment → GraduationDecision → GrowthProgram → AutopilotCampaign → ProspectJourney`。
-- 下一次只有在用户明确要求实现后才进入 Slice 1；Slice 1 仅允许 PortfolioReadModel、PortfolioSnapshot、ProductSnapshot、GrowthMandate、Catalog fixture/事件 Contract、组织隔离、状态机和审计。
-- Slice 1 不实现假设、实验、GrowthProgram、真实页面、搜索、发送或跟进；不得提前实现多实验并行、复杂多 Agent、自动扩预算、多渠道、CRM 或自动报价。
+### 当前最高优先级：甲方真实 Pilot
+
+- 开始或续接 Growth 工作时，先阅读 `docs/growth/CURRENT_STATUS_AND_PLAN.md`；该文件是当前进度、
+  证据边界、剩余任务和工时的本地续接台账。里程碑变化必须同步更新，不能只记录在对话中。
+- 自 2026-08-08 起，优先完成 `docs/growth/demo-delivery-plan.md` 中 P0～P6。这里的 Demo 是甲方可
+  真实使用的有限 Pilot，不是模拟展示环境。
+- 甲方可见业务数据必须来自真实 Catalog ProductSnapshot、获准真实模型、真实公开企业来源、真实
+  Showra 页面、真实企业渠道和真实 Provider/Webhook；必须使用 `LIVE`、`simulation=false` 的独立
+  lineage，并保留来源、版本、时间和 receipt。
+- Simulation Provider、fixture、TestModel 和 MockProvider 仅用于开发回归，不得混入 Pilot 的业务
+  对象、指标或页面，也不得被展示为真实企业、真实发送或真实互动。
+- 系统不得把单产品、单地区、单 Provider、单实验或任何企业数量硬编码成产品上限；必须支持多租户、
+  多产品市场、多 Provider、可配置批次与有界并发。
+- 长期团队可以持续运行，但每个 Campaign、批次、时间窗和 Provider 调用必须受 Mandate、Campaign
+  授权、预算、Provider 容量、企业频率、抑制和质量风险共同形成的动态额度约束；扩量只重复同一任务
+  模板，不得重写业务链路。
+- “授权并启动”必须进入 Portfolio → Experiment → Graduation → GrowthProgram → Journey 的业务
+  编排；`RUNTIME_PROBE` 只能作为基础设施探针，不能冒充 Pilot。
+- 可以实现真实发送能力，但首次联系第三方前必须由甲方在产品内对具体 Campaign 完成一次活动级授权；
+  开发请求、代码测试或组织级 Mandate 都不能代替该授权。
+- 现有真实 Network/SourceFetch/Canary/发送 `HARD-BLOCK` 只能在相应 P0～P4 门禁、Provider 数据许可和
+  甲方授权成立后逐项解除，不能整体绕过。
+- 除可复现 P0 外，不得让与首个有限 Pilot 无关的通用安全抽象、V3 协议或未来平台能力抢占 P1～P6。
+
+- Growth Slice 4“实验转正与持续 GrowthProgram”已通过本地 PostgreSQL、Temporal、Continue-As-New、
+  Replay、模式隔离、Worker 强杀恢复与 OS deny-egress 验收，结论为 `DRY_RUN_E2E_ACCEPTED`。Slice 5A
+  fresh 与 Slice 5B 三租户/50 产品/多轮稳定重放均已通过；Slice 5B 结论为
+  `SLICE5B_MULTITENANT_DRY_RUN_ACCEPTED`，只证明有界并发、隔离、恢复、账本幂等和零外发，不证明
+  真实买家、无限持续运行或长期公平。LIVE Shadow 本地 runtime/transfer/provider/PostgreSQL 基础门禁
+  当前结论为 `FOUNDATION_ACCEPTED`，但 Slice 7 尚未完成；真实 Network、SourceFetch、Canary 和发送
+  继续 HARD-BLOCK。新 LIVE Study 必须冻结 `STRICT_V2` READY 产品评估、SELECTED 非 stale 假设、
+  唯一 Provider 与精确研究范围；历史 `LEGACY_BLOCKED` Study 不得执行。严格边界见
+  `docs/growth/slice-7-live-shadow-foundation.md`。
+- 该授权允许真实企业公开信息的只读搜索与 LIVE Shadow 验证，也允许实现受硬门保护的后续代码；
+  未获得独立的真实外发授权前，不得向任何第三方发送邮件、消息、表单或产生其他客户侧写操作，
+  LIVE Canary/真实发送必须保持 fail closed。
+- 每个供应商组织最多一个非退休 `CompanyGrowthTeam`。业务链是 Mandate → Hypothesis → Experiment
+  → GraduationDecision → GrowthProgram → Campaign → Journey；运行链是 RuntimeBinding → TeamRun →
+  TeamWorkItem → AgentArtifact/TeamEvent/MemoryRecord，两者不得相互替代。
+- 正式运行时选择 Django/PostgreSQL 控制面、Temporal 持久编排和 PydanticAI 类型化 Agent。Celery
+  只承担 outbox 投递、对账、回填、清理等可重建短任务，不运行 Agent、不持有长期 Timer，也不和
+  Temporal 重试同一业务步骤。详见 ADR-0004。
+- `DRY_RUN/SANDBOX/LIVE` 与 Experiment、GrowthProgram 等各自状态机正交。执行模式创建后不可修改；DRY_RUN 使用独立
+  namespace/task queue/Worker/Provider registry 且不加载 LIVE 凭据，客户侧外部副作用必须为 0。
+- Slice 1 已实现 `RUNTIME_PROBE` 控制面、生产 Temporal 本地运行、Replay、Continue-As-New 与 Worker
+  强杀恢复证据；该 profile 仍不得注册业务 Provider、产生市场对象或计入 DRY_RUN 业务验收。
+- Slice 2 允许实现版本化 Catalog Portfolio Contract、只读投影、SimulationScenario/manifest/override、
+  mode-bound Portfolio/Product Snapshot、ProductPromotionAssessment、四个指定角色的结构化产物、
+  ProductMarketHypothesis、OpportunityBacklogItem，以及对应只读 API/经营看板。
+- Slice 2 不得创建 MarketExperiment、GrowthProgram、Campaign、Journey、Search/Page/Channel/Event
+  Provider、客户触达或任何 LIVE 外部副作用；终点只能是可追溯地自动选择一个合格产品—市场假设。
+- Slice 3 已实现 DRY_RUN MarketExperiment、Campaign、Journey、四类 Simulation Provider、发送线性化、
+  行为事件、一次跟进、抑制与 Handoff；该结论是 `DRY_RUN_JOURNEY_ACCEPTED`，不是完整
+  `DRY_RUN_E2E_ACCEPTED`，也不是真实买家或 LIVE 外发证据。
+- 正式代码不得导入 `experiments/growth_agent_sandbox`；沙箱只能作为架构证据和测试参考。
 
 ## Growth 本地工作流
 
@@ -41,7 +104,14 @@
 - `make growth-migrate`：执行 Growth 独立数据库迁移。
 - `make growth-check`：执行 Growth CI 等价的 lint、迁移漂移、后端测试、Web 类型检查、测试和构建。
 - `make infra-down`：停止共享的本地 PostgreSQL/Redis 基础设施。
-- Phase 0 验收结果见 `docs/growth/phase-0-acceptance.md`；Portfolio Autopilot 规格与垂直切片见 `docs/growth/PROJECT_SPEC.md`，后续变更必须持续保持 Growth CI 绿色。
+- Phase 0、Slice 2、Slice 3 验收结果分别见 `docs/growth/phase-0-acceptance.md`、
+  `docs/growth/slice-2-acceptance.md`、`docs/growth/slice-3-acceptance.md`；Slice 5B 证据边界见
+  `docs/growth/slice-5b-acceptance.md`；LIVE Shadow 基础边界见
+  `docs/growth/slice-7-live-shadow-foundation.md`；Portfolio Autopilot 规格与
+  垂直切片见 `docs/growth/PROJECT_SPEC.md`，后续变更必须持续保持 Growth CI 绿色。
+- Slice 1 已把 Temporal Server/Growth Agent Worker 纳入本地启动、健康检查和 CI；Slice 2 必须保留
+  现有 Replay、Continue-As-New、Worker 恢复和 mode isolation 门禁。
+- 新依赖继续使用项目配置的国内镜像源安装，不通过 Clash 流量；不得把代理或凭据写入仓库。
 
 ## 验证
 
