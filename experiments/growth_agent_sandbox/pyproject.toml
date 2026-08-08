@@ -1,0 +1,42 @@
+[project]
+name = "showra-growth-agent-sandbox"
+version = "0.1.0"
+description = "Isolated PydanticAI and Temporal sandbox for Showra Growth"
+requires-python = ">=3.12"
+dependencies = [
+  "pydantic-ai-slim[temporal]~=2.24.0",
+  "temporalio~=1.31.0",
+]
+
+[project.scripts]
+growth-agent-sandbox = "showra_growth_sandbox.demo:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/showra_growth_sandbox"]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.4,<9",
+  "pytest-asyncio>=1.1,<2",
+  "ruff>=0.12,<1",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.format]
+quote-style = "double"

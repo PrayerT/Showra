@@ -1,0 +1,33 @@
+FROM temporalio/temporal@sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e AS temporal
+
+FROM python@sha256:bf503bb2243c5aad0aa951544dd60d165f992646441d35dea90893703fc26251
+
+ARG PYPI_INDEX_URL=https://mirrors.aliyun.com/pypi/simple
+
+ENV HOME=/tmp \
+    HTTP_PROXY= \
+    HTTPS_PROXY= \
+    ALL_PROXY= \
+    PIP_INDEX_URL=${PYPI_INDEX_URL} \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_DEFAULT_INDEX=${PYPI_INDEX_URL} \
+    UV_NO_PROGRESS=1
+
+COPY --from=temporal /usr/local/bin/temporal /usr/local/bin/temporal
+
+RUN pip install --no-cache-dir --index-url "${PYPI_INDEX_URL}" "uv==0.8.15"
+
+WORKDIR /sandbox
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+COPY src ./src
+RUN uv sync --frozen --no-dev && uv cache clean
+
+RUN useradd --system --uid 10001 --no-create-home sandbox \
+    && chown -R sandbox:sandbox /sandbox
+
+USER 10001
+
+ENTRYPOINT ["/sandbox/.venv/bin/python", "-m", "showra_growth_sandbox.egress_probe"]
