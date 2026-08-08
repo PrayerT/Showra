@@ -1,0 +1,23 @@
+{
+  "application_scenario": "电动工具整机制造",
+  "content_hash": "sha256:49d0920edc2d20d944819a7b7dd7ae3581db1bbcf6f31ac5dd5ff50a9118523d",
+  "downstream_industry": "电动工具",
+  "evidence_refs": [
+    "contract://growth/product-market-gates-v1/direct-buyer-chain"
+  ],
+  "expected_decision": {
+    "gate_code": "DIRECT_PROCUREMENT_CHAIN",
+    "outcome": "FAIL",
+    "reason_code": "TARGET_ACCOUNT_NOT_DIRECT_BUYER",
+    "status": "REJECTED"
+  },
+  "fixture_id": "iron-powder-to-power-tool-oem-v1",
+  "geographic_region": "CN-JS",
+  "preferred_channel": "CORPORATE_EMAIL",
+  "product": {
+    "name": "工业铁粉",
+    "supply_chain_role": "粉末冶金原材料"
+  },
+  "schema_version": "showra.growth.product-market-negative-fixture.v1",
+  "target_account_type": "电动工具 OEM"
+}

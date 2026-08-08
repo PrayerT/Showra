@@ -1,0 +1,414 @@
+{
+  "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+  "catalog_portfolio_cursor": "sha256:5ff7fd1b19e6d268f59917849a9a4e7979536da5c870510541bc5bd463c27a5d",
+  "content_hash": "sha256:25e13ecfd7c590bd7962ca35c5aa7694f0c47d05f2fab091746ea6ade774aab2",
+  "contract_version": "1.0",
+  "generated_at": "2026-08-06T00:00:00.000000Z",
+  "override_bundle_hash": "sha256:101e988b0a53498f31fdd405bb95678dc40b6929cb5b3aedeaeca14e25905ac4",
+  "product_count": 50,
+  "products": [
+    {
+      "catalog_product_id": "b0a7afbe-6112-4895-9f4b-7f65f88abd17",
+      "catalog_snapshot_id": "d5a0ff46-4c5f-43b1-8918-cb2ef8ea13f4",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:d8afb248deafd8fcd26b44aa4e61d42f9102e22f1028b17498aa830f27402790",
+      "ordinal": 1,
+      "simulation_override_ref": "1362f7d3-ebe1-5244-804c-0159558f98e3"
+    },
+    {
+      "catalog_product_id": "eb1a99e7-23d0-4256-b386-09a9e896af27",
+      "catalog_snapshot_id": "bc752bbd-f355-4098-8a9d-483284cec23b",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:8cf584d08ace40683dc09dffbdd324ca882077aea39410322e6e1398f96a224f",
+      "ordinal": 2,
+      "simulation_override_ref": "5c26c09d-341e-5c54-b997-791b7b3a328d"
+    },
+    {
+      "catalog_product_id": "ec46813a-f056-40e5-91a5-db9e78f1d482",
+      "catalog_snapshot_id": "c0369122-6869-4bcf-ad3b-81bcff7d457b",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:db0c559d0b2314f4f549a02a828daf5c7de399929c01668380026853451a35d5",
+      "ordinal": 3,
+      "simulation_override_ref": "10bb1581-92a9-54e1-a59f-538a2ce92283"
+    },
+    {
+      "catalog_product_id": "2df999a7-cac0-4679-a046-3239d8ed4cfa",
+      "catalog_snapshot_id": "3b0fa032-4b7e-40c2-8a4c-6e8ea3036bcf",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:cfe4af74fa75c0c01336da262603cb2c6208249b7378661a136adb6492f09a1a",
+      "ordinal": 4,
+      "simulation_override_ref": "4976057f-29b7-5217-b85b-5f8cc1ff6fa8"
+    },
+    {
+      "catalog_product_id": "92f35491-6d4e-43bc-a475-46252234efe0",
+      "catalog_snapshot_id": "ffbc8cab-a09f-498e-86ae-cecea7528950",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:925cfa8e7a980414d57f8ae6a2e7de1db52bb03af408c1bb8902db9c4ece8b9c",
+      "ordinal": 5,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "19f9fa69-0d6e-486b-b3ea-2d97e532cb5a",
+      "catalog_snapshot_id": "82d1db9a-977d-4ea5-a5e4-083baa3e0427",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:08e6288e13125bf6907497709b05d96fff0b59d7548fc13572ff10a4ba2f715f",
+      "ordinal": 6,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "c4f3afb7-55bc-4532-877c-0beaba8e236d",
+      "catalog_snapshot_id": "8f1ff1d7-73b4-48d2-8ea0-06dd1fa435f9",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:8efdae9419b03d009129ffd08923649c24ef7c9fe8c76a9376b8c85a0efeb2de",
+      "ordinal": 7,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "a49df0be-c0e3-4978-94c6-a903a9409922",
+      "catalog_snapshot_id": "890fd84a-d8c2-44d6-ba65-a8a40adc9685",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:aed9a884ef9ab863a2b63966b25f5e6253b80ce6439abe257a466093c0769195",
+      "ordinal": 8,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "3cd4407c-3eb3-4d25-b29b-d1b8918f5468",
+      "catalog_snapshot_id": "78578aa9-d2f0-4697-ae2c-b0b896488502",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:1ff7670817846b9e8b3fd9e76306c240644c9677e9c4f8455d91f012f0019798",
+      "ordinal": 9,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "5df141f1-6891-42af-beb9-054f1b29a9af",
+      "catalog_snapshot_id": "92c606ad-4ea3-48e8-bc5f-aab0184a8f8a",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:4141346d3b28ad5d1d302c4711cdffb187324738634101d8d32ac817cefec1b7",
+      "ordinal": 10,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "f7f66463-c952-4b2d-8620-5c1d83373de6",
+      "catalog_snapshot_id": "1a6401c1-4d3d-40c5-836c-b7996f6b6977",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:a0bc24c3cf385f0e874db6d588bf3677df98af68aa97698cdcdfe4aad4f5cec2",
+      "ordinal": 11,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "559b1598-155d-4db8-b99f-c1747884616b",
+      "catalog_snapshot_id": "e4136f3a-427b-4af3-899c-31d8688b8e49",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:25bcbb51738acdac94df50f07a7ab0b5da4efffe823400fceee62a328d80b65c",
+      "ordinal": 12,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "e9486e62-73bc-4082-8561-c700ff69bd60",
+      "catalog_snapshot_id": "cc31e7b9-3e25-49e7-a5ad-4f15248f482e",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:210e45d72453090784cdec5a9606d59ca5c71a825258e79a82cbee0d8bd94371",
+      "ordinal": 13,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "d74fa7e6-a79b-47cd-9e4a-74c975055777",
+      "catalog_snapshot_id": "a95278cd-ba64-413e-9ae9-ec3604dc9da9",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:6db6efb4aa841cb4db6ac8816ec908f345a55e0664d7d131215044fa80aa79b0",
+      "ordinal": 14,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "1ec47349-bf53-4c3e-a945-f1db17526b2d",
+      "catalog_snapshot_id": "bbe08b1b-bb25-4b84-b4fb-8649e277d96a",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:cc509321241a2c60f688553aeaa55d4a5e34b7e69f8772160b8028255f5fec0f",
+      "ordinal": 15,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "5f5012fd-de39-488b-9f80-f0021d370eb5",
+      "catalog_snapshot_id": "37d1640b-ecf3-47e1-a022-9802e72b09f7",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:f0e66ff6f921f377ac14719c0ad8f238eec3091ad0a5112e7cbe7b9d2f645b52",
+      "ordinal": 16,
+      "simulation_override_ref": "a952b905-0824-511e-9dcf-c58e67a81a04"
+    },
+    {
+      "catalog_product_id": "422aea23-9f0a-4bc6-8ab8-0079be095b0b",
+      "catalog_snapshot_id": "d7881ad3-8cec-41a7-b10e-e08e9c9ac28b",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:3714f75ec1ad7c0757abb8752b511899d27634ce8940ea84665a2d8bccbc357e",
+      "ordinal": 17,
+      "simulation_override_ref": "058638f9-5810-50ed-92b6-bd46c538d3be"
+    },
+    {
+      "catalog_product_id": "cd68a451-de55-4da5-ab25-17f3c1b05c9b",
+      "catalog_snapshot_id": "ca34434a-46dd-4c72-a52c-bb7035152573",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:6687c3b11bf5d9ee5042b222ae0ae82ecc716a3abe2901d8ac4fa6e59b465414",
+      "ordinal": 18,
+      "simulation_override_ref": "21051717-d7a5-5a6e-b589-b17051337c46"
+    },
+    {
+      "catalog_product_id": "06ef5291-853a-429b-a562-fb2596c1bc97",
+      "catalog_snapshot_id": "6da809b2-52ba-4567-b941-b41459f0d8c2",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:fef346bce69095106561ec173d7c0675ea756af39994f221419cd06f33de8d33",
+      "ordinal": 19,
+      "simulation_override_ref": "0400e711-3424-5214-bfa1-c2044dc10bb0"
+    },
+    {
+      "catalog_product_id": "d2841e7e-2592-40ad-92bf-266adaa49538",
+      "catalog_snapshot_id": "dc0180f2-bcf7-412d-8c73-70314230ed7c",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:9abd4a265cbadb26db0f75c099fdf35f5f92e0d94e63e6ce582215f79485cea8",
+      "ordinal": 20,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "58529445-ccac-481f-b25e-9b96738ae438",
+      "catalog_snapshot_id": "3b9aca89-7fef-4319-8aac-3d007a22dacf",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:25f6a913fa002d88d1c599b68bb85a18644d998b856827570600e0b17047ab97",
+      "ordinal": 21,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "9304bc38-dbaa-4c52-a9d7-2d14e3006622",
+      "catalog_snapshot_id": "3b91932a-71a4-4696-a127-0cc6c3355454",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:36d0551057639803b873ebaaf38236017e20b9fbaf9c45ecb73c97d2e747da1f",
+      "ordinal": 22,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "a588a82d-9654-41d3-999d-970ffc3b778c",
+      "catalog_snapshot_id": "dca721d4-f529-4426-a73f-8b5a800afd96",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:2bfcd83a8e7de12ab571c46304ebad29fa40d05db777035c1408e2fb8d164b85",
+      "ordinal": 23,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "b363d0d1-4437-4fde-8a1c-941ccc0ea3e0",
+      "catalog_snapshot_id": "9d6802ad-74a3-451b-8ea9-5836afbe6086",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:3e702e12af61a320a239d0f6f2120e099c1d59bf73e774002f4605231c27b818",
+      "ordinal": 24,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "7370307f-fbbc-4686-96f8-708f11067994",
+      "catalog_snapshot_id": "a8f0ad65-16fa-46ef-9003-99b77243c3df",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:b62597bdaf533c10b1011f4a6f978d4cfa87ac1620a82e38604fe52c1d951da8",
+      "ordinal": 25,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "2bfffeb0-4b74-4352-8c78-5b9273881dbb",
+      "catalog_snapshot_id": "eb10fbc1-4ece-417c-b6c9-860089b984e7",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:28146b94b8b7a65622dc040bebee893c40b61f5ae18934e6ef6cf63541cd01ea",
+      "ordinal": 26,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "ba598114-7a90-4ae6-8d3c-36bc51d3ea0c",
+      "catalog_snapshot_id": "62dda53e-70ce-44c8-b0af-0f376720d0b8",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:ddd1a0b1c7591b85cc8917606ca5976e1160ae3ed1367b39224e0dc619c003f1",
+      "ordinal": 27,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "0ec2cd90-1851-46a8-9f59-536ce183d272",
+      "catalog_snapshot_id": "328fbcdd-b862-4ca3-a2df-75239bad7c7d",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:852d0e989bcbe6e12520c6f81dc2d8d21d6def0d9dcb2b589c4af2d891342abe",
+      "ordinal": 28,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "db3b1dd8-5d54-4360-8503-c8d1432ba1fa",
+      "catalog_snapshot_id": "6f50bfba-b2d4-43e8-80a9-520cde350e72",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:22825e45017599c82a52f5535ebe81e65bce31158100c4f784b760c7a035de33",
+      "ordinal": 29,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "02539260-b57b-4211-bc78-ec59fdf732f1",
+      "catalog_snapshot_id": "bf3fcdcc-8a0e-406b-b75a-23890cee544a",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:f543e9afb41f1763ce95b3b9f331d7314edd8688c4e2314f0715343422aa0ffd",
+      "ordinal": 30,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "0714056e-c42b-49ab-9696-e8aef657783a",
+      "catalog_snapshot_id": "87e99ce0-a3a5-4001-aea5-54066b983268",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:5b98059bb765de6856ef08f9e9550a96202f04fac2d67d46db431fcdf7eaaabd",
+      "ordinal": 31,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "9404253e-f653-4fcb-a1a9-47d11438035f",
+      "catalog_snapshot_id": "7b6d91eb-4b93-4e9e-beaf-154ff4ce3a49",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:2d5cef6106a3343bc1e9bf78f7d5e3247f793176222f5dc89ac125373e81e27c",
+      "ordinal": 32,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "465cb76f-eeef-4eb8-9df8-3219e41339de",
+      "catalog_snapshot_id": "17b34852-374c-4a6d-829a-0ab454acf02a",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:54d119495ba6386dc8bed7803dd61fc611dcf5c3d2ce863dab7096054655edbd",
+      "ordinal": 33,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "069df491-96e9-4b21-829b-2f5026b2e5e5",
+      "catalog_snapshot_id": "803376ab-5ce0-48a1-9008-030b4ac95271",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:0cee382615c1c16d193af24f0b2e89d2f4ee0c56dc1cde1d2fc33d1a2bcbc269",
+      "ordinal": 34,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "012ce85c-bc03-4dfc-9a3c-1903a91fe367",
+      "catalog_snapshot_id": "25487d20-fe13-49c7-b500-b213bc868b0b",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:39b425a05813370c18e3f6ee154e4d31b9141904503f96695685f042769fdcae",
+      "ordinal": 35,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "ed118e58-edc9-4a00-805a-eba3f7b523ce",
+      "catalog_snapshot_id": "99e7d5d3-60dc-46fb-aad0-f5254c46be3c",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:8fe1bd32ec9bb9186f792aa13f14a9eb65c64d641ae406d3c865dc43279b1b67",
+      "ordinal": 36,
+      "simulation_override_ref": "18822aed-1dd2-5a73-b23f-59026defbb04"
+    },
+    {
+      "catalog_product_id": "62241433-bd50-4114-a7ca-37ae898a81b0",
+      "catalog_snapshot_id": "bfebe6f7-673f-4551-85b2-505ddc43e366",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:b70eeb1098e92929229828fd08e582e223e3aca45a5ec7bef08923b0e82c3c72",
+      "ordinal": 37,
+      "simulation_override_ref": "72dc4689-4989-551a-825b-c8763760fa69"
+    },
+    {
+      "catalog_product_id": "9d999da7-2f20-41d7-9dfb-daa830bf4203",
+      "catalog_snapshot_id": "f9b38d65-5cd5-43bf-a8a6-a69a06dfd9f4",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:a8689f3eb8cf3057ebb9743803de54c034e4bc3bd5537b7f38ddc61e6b70d2ac",
+      "ordinal": 38,
+      "simulation_override_ref": "83cba924-793b-5277-a9e1-4b6fddc3e350"
+    },
+    {
+      "catalog_product_id": "780b5876-83a2-4cab-a9a8-c88e415a7b63",
+      "catalog_snapshot_id": "549a262c-883e-4f66-b110-2d06a3170de7",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:8005583a3db12417e81e846b87dadc1d6918e974da2d63ef9bed5f5c7dbd6fe6",
+      "ordinal": 39,
+      "simulation_override_ref": "d83e146f-e1cf-5f96-aa7d-1680cce380cd"
+    },
+    {
+      "catalog_product_id": "3fe26b08-756c-4d96-aae8-2b99065ebaf4",
+      "catalog_snapshot_id": "79c845ac-4277-4a6e-85bb-2d76687e49c7",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:7e454ef26a60ea4adea86a8aa2118110ff87efa35a662456134c0c3a353e0fdf",
+      "ordinal": 40,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "0df98f76-07cd-47ba-a751-b88b9cb0e540",
+      "catalog_snapshot_id": "6ac7316f-702f-4135-85b6-6b990372df9c",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:a255b618192764c7409035f36f221b2e84ba64a41524a0f91fa0f196fd5cc40b",
+      "ordinal": 41,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "baf22b81-d001-44dd-b772-9abd3be16489",
+      "catalog_snapshot_id": "f872db39-4af5-4c33-b6c3-ac6e4ab697fb",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:004da47ebf1aabac90d7c053ed9f8ca52f8daff9c0d0f7fba222855bd1b9d349",
+      "ordinal": 42,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "7be7faf1-f20b-4ead-8e84-3ab8f14b8b58",
+      "catalog_snapshot_id": "0fe2a041-1d7b-403d-a672-d24892c61b20",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:7ec2d3fc0c82917d4e2af295daafb8a3a820d563c795570de6140a1c00999cce",
+      "ordinal": 43,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "62abf885-ea6c-44f4-82c6-b842a04fa48b",
+      "catalog_snapshot_id": "842a01b7-23aa-4c0a-9c82-8da19aebcf9e",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:60b819f0f908c68079872318e1687e9882a7c5e7a17c2277507ce25fb13767fa",
+      "ordinal": 44,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "dae06b2e-14c4-4bd1-b17a-7f49e6c900c3",
+      "catalog_snapshot_id": "427d0939-19b0-4292-83b7-376a295f4036",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:34ffba73ebf468ba63dc21e4e1894f7fba3b151111a409ba5c1d2a9b4910b130",
+      "ordinal": 45,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "8c08b7b3-2123-456d-82b0-4426a7e964e8",
+      "catalog_snapshot_id": "483b66b6-9122-4736-9e0a-0e94b7845715",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:07f9df9263c69d2a0695667d0f2f8459f5e27484875ac23436d038c8477ab418",
+      "ordinal": 46,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "40eab927-6990-4428-a6d5-264f481e2bb7",
+      "catalog_snapshot_id": "f3a69318-fb9c-4bcc-b05d-24597c74c77d",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:60bf8916e2ae423c1d0ee88a6dd02b3ad9494eb33c75b5468db0385eefe7f4b8",
+      "ordinal": 47,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "e2d7b227-3ebf-4150-8577-51322f546e5b",
+      "catalog_snapshot_id": "39c7e07c-0da0-4c27-8c23-f81d0466f642",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:c37b453059b01dab950b1a8f965ed0aa5cbcf134f8a3bf444fe67ba3b31373e3",
+      "ordinal": 48,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "0467c107-c761-48d8-a501-f6e6fde17b05",
+      "catalog_snapshot_id": "674367bd-20c9-480c-b020-e8dbb8be62b9",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:ece7eb0c48b59c20aaddac9b67162a6f5680c198e6074c9a6d16e3b64d9491bc",
+      "ordinal": 49,
+      "simulation_override_ref": null
+    },
+    {
+      "catalog_product_id": "8e18000c-fd10-43a5-afc0-1a49cfd6f73e",
+      "catalog_snapshot_id": "f05f7b5b-ce80-48f5-8813-60bc94112911",
+      "catalog_snapshot_version": 1,
+      "index_content_hash": "sha256:d3dcb10991ab4771edac2ccca816dd768a8f27b4f8ddd69d7e57fcf610493862",
+      "ordinal": 50,
+      "simulation_override_ref": null
+    }
+  ],
+  "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+  "scenario_version": 1,
+  "seed": 20260806
+}

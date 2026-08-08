@@ -1,0 +1,41 @@
+from growth_runtime.journey_contracts import JourneyRunInputV1, JourneyWorkItemRefsV1
+
+
+def journey_run_input(*, team_run_id: str = "journey-team-run-alpha-1") -> JourneyRunInputV1:
+    return JourneyRunInputV1(
+        organization_id="org-alpha",
+        team_id="team-alpha",
+        runtime_binding_id="binding-alpha-offline-1",
+        team_run_id=team_run_id,
+        activation_epoch=1,
+        binding_generation=1,
+        scenario_id="scenario-db-alpha-v1",
+        provider_scenario_ref="sintera-slice3-journey-v1",
+        scenario_version=1,
+        scenario_content_hash="a" * 64,
+        mandate_ref="mandate-alpha-dry-run-v1",
+        mandate_version=1,
+        mandate_content_hash="b" * 64,
+        experiment_ref="market-experiment-alpha-v1",
+        campaign_ref="autopilot-campaign-alpha-v1",
+        hypothesis_ref="product-market-hypothesis-alpha-v1",
+        product_snapshot_ref="product-snapshot-pm-gear-g02-v1",
+        account_batch_ref="account-batch-sintera-eight-v1",
+        account_batch_hash="c" * 64,
+        approved_claim_set_ref="approved-claim-set-pm-gear-g02-v1",
+        approved_claim_set_hash="d" * 64,
+        policy_bundle_ref="autopilot-policy-dry-run-v1",
+        policy_bundle_hash="e" * 64,
+        search_provider_ref="simulation-search-v1",
+        page_provider_ref="simulation-showra-page-v1",
+        channel_provider_ref="simulation-channel-v1",
+        event_provider_ref="simulation-event-v1",
+        provider_registry_hash="f" * 64,
+        followup_wall_microseconds=1_000,
+        work_items=JourneyWorkItemRefsV1(
+            account_researcher="work-item-account-researcher-v1",
+            content_specialist="work-item-content-specialist-v1",
+            experiment_manager="work-item-experiment-manager-v1",
+            engagement_agent="work-item-engagement-agent-v1",
+        ),
+    )

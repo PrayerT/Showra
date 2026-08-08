@@ -4,7 +4,12 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent
-from organizations.models import Membership, Organization, OrganizationRole
+from organizations.models import (
+    Membership,
+    Organization,
+    OrganizationRole,
+    OrganizationStatus,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -43,6 +48,33 @@ def test_create_organization_creates_admin_membership_and_audit_event(api_client
         action="organization.created",
         request_id="create-org-1",
     ).exists()
+    assert AuditEvent.objects.filter(
+        organization=organization,
+        action="company_growth_team.provisioned",
+        request_id="create-org-1",
+    ).exists()
+
+
+@pytest.mark.parametrize("organization_type", ["CUSTOMER", "PLATFORM"])
+def test_self_service_cannot_create_privileged_or_customer_organizations(
+    api_client,
+    user,
+    organization_type,
+):
+    api_client.force_authenticate(user)
+
+    response = api_client.post(
+        reverse("growth-organizations"),
+        {
+            "name": f"Forbidden {organization_type}",
+            "slug": f"forbidden-{organization_type.lower()}",
+            "type": organization_type,
+        },
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "validation_error"
 
 
 def test_user_only_lists_organizations_with_active_membership(api_client, user):
@@ -101,6 +133,28 @@ def test_context_rejects_malformed_organization_id_as_permission_error(api_clien
     response = api_client.get(
         reverse("growth-context"),
         HTTP_X_ORGANIZATION_ID="not-a-uuid",
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "permission_denied"
+
+
+def test_context_rejects_suspended_organization(api_client, user):
+    organization = Organization.objects.create(
+        name="Suspended",
+        slug="suspended-context",
+        status=OrganizationStatus.SUSPENDED,
+    )
+    Membership.objects.create(
+        organization=organization,
+        user=user,
+        role=OrganizationRole.ORG_ADMIN,
+    )
+    api_client.force_authenticate(user)
+
+    response = api_client.get(
+        reverse("growth-context"),
+        HTTP_X_ORGANIZATION_ID=str(organization.id),
     )
 
     assert response.status_code == 403

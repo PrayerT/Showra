@@ -1,0 +1,52 @@
+from growth_runtime.journey_contracts import JourneyWorkItemRefsV1
+from growth_runtime.journey_contracts_v2 import ProgramJourneyRunInputV2
+
+
+def program_journey_run_input(
+    *,
+    team_run_id: str = "program-journey-team-run-alpha-2",
+) -> ProgramJourneyRunInputV2:
+    return ProgramJourneyRunInputV2(
+        organization_id="org-alpha",
+        team_id="team-alpha",
+        runtime_binding_id="binding-alpha-offline-1",
+        team_run_id=team_run_id,
+        activation_epoch=1,
+        binding_generation=1,
+        scenario_id="scenario-db-alpha-slice4-v1",
+        provider_scenario_ref="sintera-slice4-e2e-v1",
+        scenario_version=1,
+        scenario_content_hash="a" * 64,
+        mandate_ref="mandate-alpha-dry-run-v1",
+        mandate_version=1,
+        mandate_content_hash="b" * 64,
+        program_memory_ref="memory-record:223e4567-e89b-42d3-a456-426614174000:v1",
+        program_memory_content_hash=f"sha256:{'3' * 64}",
+        program_memory_version=1,
+        program_memory_expires_at="2026-09-05T00:00:00+00:00",
+        parent_kind="GROWTH_PROGRAM",
+        parent_ref="growth-program:123e4567-e89b-42d3-a456-426614174000:v1",
+        parent_fingerprint=f"sha256:{'1' * 64}",
+        campaign_ref="autopilot-campaign-alpha-program-batch-2",
+        campaign_fingerprint=f"sha256:{'2' * 64}",
+        hypothesis_ref="product-market-hypothesis-alpha-v1",
+        product_snapshot_ref="product-snapshot-pm-gear-g02-v1",
+        account_batch_ref="account-batch-sintera-009-016-v1",
+        account_batch_hash="c" * 64,
+        approved_claim_set_ref="approved-claim-set-pm-gear-g02-v1",
+        approved_claim_set_hash="d" * 64,
+        policy_bundle_ref="autopilot-policy-dry-run-v1",
+        policy_bundle_hash="e" * 64,
+        search_provider_ref="simulation-search-v1",
+        page_provider_ref="simulation-showra-page-v1",
+        channel_provider_ref="simulation-channel-v1",
+        event_provider_ref="simulation-event-v1",
+        provider_registry_hash="f" * 64,
+        followup_wall_microseconds=1_000,
+        work_items=JourneyWorkItemRefsV1(
+            account_researcher="work-item-program-account-researcher-v2",
+            content_specialist="work-item-program-content-specialist-v2",
+            experiment_manager="work-item-program-experiment-manager-v2",
+            engagement_agent="work-item-program-engagement-agent-v2",
+        ),
+    )

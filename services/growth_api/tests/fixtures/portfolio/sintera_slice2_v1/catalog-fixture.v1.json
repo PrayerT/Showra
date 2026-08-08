@@ -1,0 +1,2393 @@
+{
+  "captured_at": "2026-08-06T00:00:00.000000Z",
+  "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+  "catalog_portfolio_cursor": "sha256:5ff7fd1b19e6d268f59917849a9a4e7979536da5c870510541bc5bd463c27a5d",
+  "content_hash": "sha256:8886662146e7be9a93de1b77fffd859d14a58b32cd78faf84e874792b9da5520",
+  "contract_version": "1.0",
+  "product_count": 50,
+  "product_snapshots": [
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 2
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "b0a7afbe-6112-4895-9f4b-7f65f88abd17",
+      "category": "sintered-transmission-parts",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:d8afb248deafd8fcd26b44aa4e61d42f9102e22f1028b17498aa830f27402790",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.449217Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:93ab116ae613ae92f6ebb6041ae395e8b7421d6ee04102e8f6a654e4af409867",
+          "evidence_id": "99b21c85-4a26-4b8b-8571-32c943dfac3c"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "传动齿轮样件 G-01"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-G-01"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "齿轮类工业零件外观样件。材料、制造工艺、尺寸、精度、热处理和适用工况尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-G-01",
+      "product_name": "传动齿轮样件 G-01",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "d5a0ff46-4c5f-43b1-8918-cb2ef8ea13f4",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 2
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "eb1a99e7-23d0-4256-b386-09a9e896af27",
+      "category": "sintered-transmission-parts",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:8cf584d08ace40683dc09dffbdd324ca882077aea39410322e6e1398f96a224f",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.478157Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:8367ab4299b86fd0d5c4a09b3bf96a58ffc1bfe14e86ec8d7ce14c763304b4cb",
+          "evidence_id": "eb505515-a721-4b5c-8679-bf7ec41fe7fc"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "传动齿轮样件 G-02"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-G-02"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "齿轮类工业零件外观样件。材料、制造工艺、尺寸、精度、热处理和适用工况尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-G-02",
+      "product_name": "传动齿轮样件 G-02",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "bc752bbd-f355-4098-8a9d-483284cec23b",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 2
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "ec46813a-f056-40e5-91a5-db9e78f1d482",
+      "category": "sintered-transmission-parts",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:db0c559d0b2314f4f549a02a828daf5c7de399929c01668380026853451a35d5",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.480056Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:76c92438ee0d87512fb9024a31b17c48cf68bb826a59333503c58a50ff8c4114",
+          "evidence_id": "70600c11-98fc-4d5d-979a-829471630997"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "传动齿轮样件 G-03"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-G-03"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "齿轮类工业零件外观样件。材料、制造工艺、尺寸、精度、热处理和适用工况尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-G-03",
+      "product_name": "传动齿轮样件 G-03",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "c0369122-6869-4bcf-ad3b-81bcff7d457b",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 2
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "2df999a7-cac0-4679-a046-3239d8ed4cfa",
+      "category": "sintered-transmission-parts",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:cfe4af74fa75c0c01336da262603cb2c6208249b7378661a136adb6492f09a1a",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.394914Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:50fd63dbc6852c24131232b12ddd389781737ad5a587d18b87f96f424c93a780",
+          "evidence_id": "224b17da-bd3e-44d0-a344-8d2d0e4f0494"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "传动齿轮样件 G-04"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-G-04"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "齿轮类工业零件外观样件。材料、制造工艺、尺寸、精度、热处理和适用工况尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-G-04",
+      "product_name": "传动齿轮样件 G-04",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "3b0fa032-4b7e-40c2-8a4c-6e8ea3036bcf",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 1
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "5f5012fd-de39-488b-9f80-f0021d370eb5",
+      "category": "sintered-bearings-bushings",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:f0e66ff6f921f377ac14719c0ad8f238eec3091ad0a5112e7cbe7b9d2f645b52",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.413503Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:757ee41eb412f1cc7a868b7656a98602fbde89807e6a7eeb22f7e4641b33e9aa",
+          "evidence_id": "ea279dcc-8e15-4466-a857-78d85ee2f129"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "滑动轴承与轴套样件 B-01"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-B-01"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "滑动轴承或轴套类工业零件外观样件。材料、含油状态、尺寸、公差、载荷和速度范围尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-B-01",
+      "product_name": "滑动轴承与轴套样件 B-01",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "37d1640b-ecf3-47e1-a022-9802e72b09f7",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 2
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "422aea23-9f0a-4bc6-8ab8-0079be095b0b",
+      "category": "sintered-bearings-bushings",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:3714f75ec1ad7c0757abb8752b511899d27634ce8940ea84665a2d8bccbc357e",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.403215Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:2d2ab26e5f7a93d65dfc3a6f2a80c06c2f7620e534b5023e28211ae467961ba6",
+          "evidence_id": "60a18685-5dce-4146-8c1e-fff31e62bb96"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "滑动轴承与轴套样件 B-02"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-B-02"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "滑动轴承或轴套类工业零件外观样件。材料、含油状态、尺寸、公差、载荷和速度范围尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-B-02",
+      "product_name": "滑动轴承与轴套样件 B-02",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "d7881ad3-8cec-41a7-b10e-e08e9c9ac28b",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 1
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "cd68a451-de55-4da5-ab25-17f3c1b05c9b",
+      "category": "sintered-bearings-bushings",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:6687c3b11bf5d9ee5042b222ae0ae82ecc716a3abe2901d8ac4fa6e59b465414",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.462105Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:351e5ae9ec1f89ecfea140d920f2d6d720295cdc137079063e787a595a30396c",
+          "evidence_id": "6674b0d2-c5d4-49da-ace5-ea2e4ead2fc0"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "滑动轴承与轴套样件 B-03"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-B-03"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "滑动轴承或轴套类工业零件外观样件。材料、含油状态、尺寸、公差、载荷和速度范围尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-B-03",
+      "product_name": "滑动轴承与轴套样件 B-03",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "ca34434a-46dd-4c72-a52c-bb7035152573",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 1
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "06ef5291-853a-429b-a562-fb2596c1bc97",
+      "category": "sintered-bearings-bushings",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:fef346bce69095106561ec173d7c0675ea756af39994f221419cd06f33de8d33",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.381126Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:0b372ea065489dcad1e383c2f2435e279dba57d7684fa782b8d7e5cf6681df15",
+          "evidence_id": "7050d020-62a9-45ef-b6f0-6279a8483538"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "滑动轴承与轴套样件 B-04"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-B-04"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "滑动轴承或轴套类工业零件外观样件。材料、含油状态、尺寸、公差、载荷和速度范围尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-B-04",
+      "product_name": "滑动轴承与轴套样件 B-04",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "6da809b2-52ba-4567-b941-b41459f0d8c2",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 2
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "ed118e58-edc9-4a00-805a-eba3f7b523ce",
+      "category": "sintered-pump-rotors",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:8fe1bd32ec9bb9186f792aa13f14a9eb65c64d641ae406d3c865dc43279b1b67",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.482000Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:42ead871b35887d33ec7ca3a1857747aab4ed263890d33cbbf05617e6c213a65",
+          "evidence_id": "ce492a5c-37fb-4766-9d24-a502bd6b0f42"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "齿轮泵与转子样件 P-01"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-P-01"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "齿轮泵或泵类转子外观样件。内部转子形式、材料、间隙、介质和寿命要求尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-P-01",
+      "product_name": "齿轮泵与转子样件 P-01",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "99e7d5d3-60dc-46fb-aad0-f5254c46be3c",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 1
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "62241433-bd50-4114-a7ca-37ae898a81b0",
+      "category": "sintered-pump-rotors",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:b70eeb1098e92929229828fd08e582e223e3aca45a5ec7bef08923b0e82c3c72",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.415625Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:cba9a78b6a0c0f769eac5594989a5c7da7a8eba341544854f7cec40900a88b28",
+          "evidence_id": "fad5a357-6fe4-489e-bc81-1cbf5d78e1b1"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "齿轮泵与转子样件 P-02"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-P-02"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "齿轮泵或泵类转子外观样件。内部转子形式、材料、间隙、介质和寿命要求尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-P-02",
+      "product_name": "齿轮泵与转子样件 P-02",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "bfebe6f7-673f-4551-85b2-505ddc43e366",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 2
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "9d999da7-2f20-41d7-9dfb-daa830bf4203",
+      "category": "sintered-pump-rotors",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:a8689f3eb8cf3057ebb9743803de54c034e4bc3bd5537b7f38ddc61e6b70d2ac",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.440845Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:a6a63bd86fb4ba87cbd95269cf3725de58f1b3cb7d8e0aa3d5e5e16ab5ffd417",
+          "evidence_id": "fa3db257-f169-4bde-9179-31c833083d2a"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "齿轮泵与转子样件 P-03"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-P-03"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "齿轮泵或泵类转子外观样件。内部转子形式、材料、间隙、介质和寿命要求尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-P-03",
+      "product_name": "齿轮泵与转子样件 P-03",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "f9b38d65-5cd5-43bf-a8a6-a69a06dfd9f4",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    },
+    {
+      "applications": [],
+      "approved_claims": [],
+      "asset_summary": {
+        "original_image_count": 1,
+        "page_payload_ready": true,
+        "public_qa_passed_image_count": 2
+      },
+      "capacity_snapshot": {
+        "status": "UNKNOWN"
+      },
+      "catalog_organization_id": "f8d6181f-cc13-469f-a75c-ad5406bb2d0a",
+      "catalog_product_id": "780b5876-83a2-4cab-a9a8-c88e415a7b63",
+      "category": "sintered-pump-rotors",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false
+      },
+      "commercial_constraints": {
+        "allowed_regions": [],
+        "constraints_known": false,
+        "lead_time_days": null,
+        "moq": null
+      },
+      "content_hash": "sha256:8005583a3db12417e81e846b87dadc1d6918e974da2d63ef9bed5f5c7dbd6fe6",
+      "contract_version": "1.0",
+      "created_at": "2026-08-06T01:46:00.423715Z",
+      "cta_capabilities": [],
+      "evidence_refs": [
+        {
+          "content_hash": "sha256:f75ce862afde282e4db052b0642a82ab521cb32e3cda1a205c33cfc13f0cf65f",
+          "evidence_id": "94c1aa4a-02e9-4b63-99bd-2c54cde6627d"
+        }
+      ],
+      "facts": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "name",
+          "unit": null,
+          "value": "齿轮泵与转子样件 P-04"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "model_number",
+          "unit": null,
+          "value": "PM-BATCH-P-04"
+        },
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "description",
+          "unit": null,
+          "value": "齿轮泵或泵类转子外观样件。内部转子形式、材料、间隙、介质和寿命要求尚未确认。"
+        }
+      ],
+      "model_number": "PM-BATCH-P-04",
+      "product_name": "齿轮泵与转子样件 P-04",
+      "publication_status": "PUBLISHED",
+      "sequence": 1,
+      "snapshot_id": "549a262c-883e-4f66-b110-2d06a3170de7",
+      "snapshot_version": 1,
+      "technical_constraints": []
+    }
+  ],
+  "products": [
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:d8afb248deafd8fcd26b44aa4e61d42f9102e22f1028b17498aa830f27402790",
+        "model_number": "PM-BATCH-G-01",
+        "name": "传动齿轮样件 G-01",
+        "product_id": "b0a7afbe-6112-4895-9f4b-7f65f88abd17",
+        "sequence": 1,
+        "snapshot_id": "d5a0ff46-4c5f-43b1-8918-cb2ef8ea13f4",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.449217Z"
+      },
+      "ordinal": 1
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:8cf584d08ace40683dc09dffbdd324ca882077aea39410322e6e1398f96a224f",
+        "model_number": "PM-BATCH-G-02",
+        "name": "传动齿轮样件 G-02",
+        "product_id": "eb1a99e7-23d0-4256-b386-09a9e896af27",
+        "sequence": 1,
+        "snapshot_id": "bc752bbd-f355-4098-8a9d-483284cec23b",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.478157Z"
+      },
+      "ordinal": 2
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:db0c559d0b2314f4f549a02a828daf5c7de399929c01668380026853451a35d5",
+        "model_number": "PM-BATCH-G-03",
+        "name": "传动齿轮样件 G-03",
+        "product_id": "ec46813a-f056-40e5-91a5-db9e78f1d482",
+        "sequence": 1,
+        "snapshot_id": "c0369122-6869-4bcf-ad3b-81bcff7d457b",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.480056Z"
+      },
+      "ordinal": 3
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:cfe4af74fa75c0c01336da262603cb2c6208249b7378661a136adb6492f09a1a",
+        "model_number": "PM-BATCH-G-04",
+        "name": "传动齿轮样件 G-04",
+        "product_id": "2df999a7-cac0-4679-a046-3239d8ed4cfa",
+        "sequence": 1,
+        "snapshot_id": "3b0fa032-4b7e-40c2-8a4c-6e8ea3036bcf",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.394914Z"
+      },
+      "ordinal": 4
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:925cfa8e7a980414d57f8ae6a2e7de1db52bb03af408c1bb8902db9c4ece8b9c",
+        "model_number": "PM-BATCH-G-05",
+        "name": "传动齿轮样件 G-05",
+        "product_id": "92f35491-6d4e-43bc-a475-46252234efe0",
+        "sequence": 1,
+        "snapshot_id": "ffbc8cab-a09f-498e-86ae-cecea7528950",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.432232Z"
+      },
+      "ordinal": 5
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:08e6288e13125bf6907497709b05d96fff0b59d7548fc13572ff10a4ba2f715f",
+        "model_number": "PM-BATCH-G-06",
+        "name": "传动齿轮样件 G-06",
+        "product_id": "19f9fa69-0d6e-486b-b3ea-2d97e532cb5a",
+        "sequence": 1,
+        "snapshot_id": "82d1db9a-977d-4ea5-a5e4-083baa3e0427",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.389101Z"
+      },
+      "ordinal": 6
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:8efdae9419b03d009129ffd08923649c24ef7c9fe8c76a9376b8c85a0efeb2de",
+        "model_number": "PM-BATCH-G-07",
+        "name": "传动齿轮样件 G-07",
+        "product_id": "c4f3afb7-55bc-4532-877c-0beaba8e236d",
+        "sequence": 1,
+        "snapshot_id": "8f1ff1d7-73b4-48d2-8ea0-06dd1fa435f9",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.460111Z"
+      },
+      "ordinal": 7
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:aed9a884ef9ab863a2b63966b25f5e6253b80ce6439abe257a466093c0769195",
+        "model_number": "PM-BATCH-G-08",
+        "name": "传动齿轮样件 G-08",
+        "product_id": "a49df0be-c0e3-4978-94c6-a903a9409922",
+        "sequence": 1,
+        "snapshot_id": "890fd84a-d8c2-44d6-ba65-a8a40adc9685",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.442911Z"
+      },
+      "ordinal": 8
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:1ff7670817846b9e8b3fd9e76306c240644c9677e9c4f8455d91f012f0019798",
+        "model_number": "PM-BATCH-G-09",
+        "name": "传动齿轮样件 G-09",
+        "product_id": "3cd4407c-3eb3-4d25-b29b-d1b8918f5468",
+        "sequence": 1,
+        "snapshot_id": "78578aa9-d2f0-4697-ae2c-b0b896488502",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.397133Z"
+      },
+      "ordinal": 9
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:4141346d3b28ad5d1d302c4711cdffb187324738634101d8d32ac817cefec1b7",
+        "model_number": "PM-BATCH-G-10",
+        "name": "传动齿轮样件 G-10",
+        "product_id": "5df141f1-6891-42af-beb9-054f1b29a9af",
+        "sequence": 1,
+        "snapshot_id": "92c606ad-4ea3-48e8-bc5f-aab0184a8f8a",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.411305Z"
+      },
+      "ordinal": 10
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:a0bc24c3cf385f0e874db6d588bf3677df98af68aa97698cdcdfe4aad4f5cec2",
+        "model_number": "PM-BATCH-G-11",
+        "name": "传动齿轮样件 G-11",
+        "product_id": "f7f66463-c952-4b2d-8620-5c1d83373de6",
+        "sequence": 1,
+        "snapshot_id": "1a6401c1-4d3d-40c5-836c-b7996f6b6977",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.483967Z"
+      },
+      "ordinal": 11
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:25bcbb51738acdac94df50f07a7ab0b5da4efffe823400fceee62a328d80b65c",
+        "model_number": "PM-BATCH-G-12",
+        "name": "传动齿轮样件 G-12",
+        "product_id": "559b1598-155d-4db8-b99f-c1747884616b",
+        "sequence": 1,
+        "snapshot_id": "e4136f3a-427b-4af3-899c-31d8688b8e49",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.407488Z"
+      },
+      "ordinal": 12
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:210e45d72453090784cdec5a9606d59ca5c71a825258e79a82cbee0d8bd94371",
+        "model_number": "PM-BATCH-G-13",
+        "name": "传动齿轮样件 G-13",
+        "product_id": "e9486e62-73bc-4082-8561-c700ff69bd60",
+        "sequence": 1,
+        "snapshot_id": "cc31e7b9-3e25-49e7-a5ad-4f15248f482e",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.476253Z"
+      },
+      "ordinal": 13
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:6db6efb4aa841cb4db6ac8816ec908f345a55e0664d7d131215044fa80aa79b0",
+        "model_number": "PM-BATCH-G-14",
+        "name": "传动齿轮样件 G-14",
+        "product_id": "d74fa7e6-a79b-47cd-9e4a-74c975055777",
+        "sequence": 1,
+        "snapshot_id": "a95278cd-ba64-413e-9ae9-ec3604dc9da9",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.465976Z"
+      },
+      "ordinal": 14
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-transmission-parts",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:cc509321241a2c60f688553aeaa55d4a5e34b7e69f8772160b8028255f5fec0f",
+        "model_number": "PM-BATCH-G-15",
+        "name": "传动齿轮样件 G-15",
+        "product_id": "1ec47349-bf53-4c3e-a945-f1db17526b2d",
+        "sequence": 1,
+        "snapshot_id": "bbe08b1b-bb25-4b84-b4fb-8649e277d96a",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.391095Z"
+      },
+      "ordinal": 15
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 1
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:f0e66ff6f921f377ac14719c0ad8f238eec3091ad0a5112e7cbe7b9d2f645b52",
+        "model_number": "PM-BATCH-B-01",
+        "name": "滑动轴承与轴套样件 B-01",
+        "product_id": "5f5012fd-de39-488b-9f80-f0021d370eb5",
+        "sequence": 1,
+        "snapshot_id": "37d1640b-ecf3-47e1-a022-9802e72b09f7",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.413503Z"
+      },
+      "ordinal": 16
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:3714f75ec1ad7c0757abb8752b511899d27634ce8940ea84665a2d8bccbc357e",
+        "model_number": "PM-BATCH-B-02",
+        "name": "滑动轴承与轴套样件 B-02",
+        "product_id": "422aea23-9f0a-4bc6-8ab8-0079be095b0b",
+        "sequence": 1,
+        "snapshot_id": "d7881ad3-8cec-41a7-b10e-e08e9c9ac28b",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.403215Z"
+      },
+      "ordinal": 17
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 1
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:6687c3b11bf5d9ee5042b222ae0ae82ecc716a3abe2901d8ac4fa6e59b465414",
+        "model_number": "PM-BATCH-B-03",
+        "name": "滑动轴承与轴套样件 B-03",
+        "product_id": "cd68a451-de55-4da5-ab25-17f3c1b05c9b",
+        "sequence": 1,
+        "snapshot_id": "ca34434a-46dd-4c72-a52c-bb7035152573",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.462105Z"
+      },
+      "ordinal": 18
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 1
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:fef346bce69095106561ec173d7c0675ea756af39994f221419cd06f33de8d33",
+        "model_number": "PM-BATCH-B-04",
+        "name": "滑动轴承与轴套样件 B-04",
+        "product_id": "06ef5291-853a-429b-a562-fb2596c1bc97",
+        "sequence": 1,
+        "snapshot_id": "6da809b2-52ba-4567-b941-b41459f0d8c2",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.381126Z"
+      },
+      "ordinal": 19
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:9abd4a265cbadb26db0f75c099fdf35f5f92e0d94e63e6ce582215f79485cea8",
+        "model_number": "PM-BATCH-B-05",
+        "name": "滑动轴承与轴套样件 B-05",
+        "product_id": "d2841e7e-2592-40ad-92bf-266adaa49538",
+        "sequence": 1,
+        "snapshot_id": "dc0180f2-bcf7-412d-8c73-70314230ed7c",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.464029Z"
+      },
+      "ordinal": 20
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:25f6a913fa002d88d1c599b68bb85a18644d998b856827570600e0b17047ab97",
+        "model_number": "PM-BATCH-B-06",
+        "name": "滑动轴承与轴套样件 B-06",
+        "product_id": "58529445-ccac-481f-b25e-9b96738ae438",
+        "sequence": 1,
+        "snapshot_id": "3b9aca89-7fef-4319-8aac-3d007a22dacf",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.409442Z"
+      },
+      "ordinal": 21
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:36d0551057639803b873ebaaf38236017e20b9fbaf9c45ecb73c97d2e747da1f",
+        "model_number": "PM-BATCH-B-07",
+        "name": "滑动轴承与轴套样件 B-07",
+        "product_id": "9304bc38-dbaa-4c52-a9d7-2d14e3006622",
+        "sequence": 1,
+        "snapshot_id": "3b91932a-71a4-4696-a127-0cc6c3355454",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.434445Z"
+      },
+      "ordinal": 22
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:2bfcd83a8e7de12ab571c46304ebad29fa40d05db777035c1408e2fb8d164b85",
+        "model_number": "PM-BATCH-B-08",
+        "name": "滑动轴承与轴套样件 B-08",
+        "product_id": "a588a82d-9654-41d3-999d-970ffc3b778c",
+        "sequence": 1,
+        "snapshot_id": "dca721d4-f529-4426-a73f-8b5a800afd96",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.445170Z"
+      },
+      "ordinal": 23
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:3e702e12af61a320a239d0f6f2120e099c1d59bf73e774002f4605231c27b818",
+        "model_number": "PM-BATCH-B-09",
+        "name": "滑动轴承与轴套样件 B-09",
+        "product_id": "b363d0d1-4437-4fde-8a1c-941ccc0ea3e0",
+        "sequence": 1,
+        "snapshot_id": "9d6802ad-74a3-451b-8ea9-5836afbe6086",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.451542Z"
+      },
+      "ordinal": 24
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:b62597bdaf533c10b1011f4a6f978d4cfa87ac1620a82e38604fe52c1d951da8",
+        "model_number": "PM-BATCH-B-10",
+        "name": "滑动轴承与轴套样件 B-10",
+        "product_id": "7370307f-fbbc-4686-96f8-708f11067994",
+        "sequence": 1,
+        "snapshot_id": "a8f0ad65-16fa-46ef-9003-99b77243c3df",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.419702Z"
+      },
+      "ordinal": 25
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:28146b94b8b7a65622dc040bebee893c40b61f5ae18934e6ef6cf63541cd01ea",
+        "model_number": "PM-BATCH-B-11",
+        "name": "滑动轴承与轴套样件 B-11",
+        "product_id": "2bfffeb0-4b74-4352-8c78-5b9273881dbb",
+        "sequence": 1,
+        "snapshot_id": "eb10fbc1-4ece-417c-b6c9-860089b984e7",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.393073Z"
+      },
+      "ordinal": 26
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:ddd1a0b1c7591b85cc8917606ca5976e1160ae3ed1367b39224e0dc619c003f1",
+        "model_number": "PM-BATCH-B-12",
+        "name": "滑动轴承与轴套样件 B-12",
+        "product_id": "ba598114-7a90-4ae6-8d3c-36bc51d3ea0c",
+        "sequence": 1,
+        "snapshot_id": "62dda53e-70ce-44c8-b0af-0f376720d0b8",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.455594Z"
+      },
+      "ordinal": 27
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:852d0e989bcbe6e12520c6f81dc2d8d21d6def0d9dcb2b589c4af2d891342abe",
+        "model_number": "PM-BATCH-B-13",
+        "name": "滑动轴承与轴套样件 B-13",
+        "product_id": "0ec2cd90-1851-46a8-9f59-536ce183d272",
+        "sequence": 1,
+        "snapshot_id": "328fbcdd-b862-4ca3-a2df-75239bad7c7d",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.387170Z"
+      },
+      "ordinal": 28
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:22825e45017599c82a52f5535ebe81e65bce31158100c4f784b760c7a035de33",
+        "model_number": "PM-BATCH-B-14",
+        "name": "滑动轴承与轴套样件 B-14",
+        "product_id": "db3b1dd8-5d54-4360-8503-c8d1432ba1fa",
+        "sequence": 1,
+        "snapshot_id": "6f50bfba-b2d4-43e8-80a9-520cde350e72",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.472203Z"
+      },
+      "ordinal": 29
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:f543e9afb41f1763ce95b3b9f331d7314edd8688c4e2314f0715343422aa0ffd",
+        "model_number": "PM-BATCH-B-15",
+        "name": "滑动轴承与轴套样件 B-15",
+        "product_id": "02539260-b57b-4211-bc78-ec59fdf732f1",
+        "sequence": 1,
+        "snapshot_id": "bf3fcdcc-8a0e-406b-b75a-23890cee544a",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.374602Z"
+      },
+      "ordinal": 30
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:5b98059bb765de6856ef08f9e9550a96202f04fac2d67d46db431fcdf7eaaabd",
+        "model_number": "PM-BATCH-B-16",
+        "name": "滑动轴承与轴套样件 B-16",
+        "product_id": "0714056e-c42b-49ab-9696-e8aef657783a",
+        "sequence": 1,
+        "snapshot_id": "87e99ce0-a3a5-4001-aea5-54066b983268",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.383089Z"
+      },
+      "ordinal": 31
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:2d5cef6106a3343bc1e9bf78f7d5e3247f793176222f5dc89ac125373e81e27c",
+        "model_number": "PM-BATCH-B-17",
+        "name": "滑动轴承与轴套样件 B-17",
+        "product_id": "9404253e-f653-4fcb-a1a9-47d11438035f",
+        "sequence": 1,
+        "snapshot_id": "7b6d91eb-4b93-4e9e-beaf-154ff4ce3a49",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.436454Z"
+      },
+      "ordinal": 32
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:54d119495ba6386dc8bed7803dd61fc611dcf5c3d2ce863dab7096054655edbd",
+        "model_number": "PM-BATCH-B-18",
+        "name": "滑动轴承与轴套样件 B-18",
+        "product_id": "465cb76f-eeef-4eb8-9df8-3219e41339de",
+        "sequence": 1,
+        "snapshot_id": "17b34852-374c-4a6d-829a-0ab454acf02a",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.405513Z"
+      },
+      "ordinal": 33
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:0cee382615c1c16d193af24f0b2e89d2f4ee0c56dc1cde1d2fc33d1a2bcbc269",
+        "model_number": "PM-BATCH-B-19",
+        "name": "滑动轴承与轴套样件 B-19",
+        "product_id": "069df491-96e9-4b21-829b-2f5026b2e5e5",
+        "sequence": 1,
+        "snapshot_id": "803376ab-5ce0-48a1-9008-030b4ac95271",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.378998Z"
+      },
+      "ordinal": 34
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-bearings-bushings",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:39b425a05813370c18e3f6ee154e4d31b9141904503f96695685f042769fdcae",
+        "model_number": "PM-BATCH-B-20",
+        "name": "滑动轴承与轴套样件 B-20",
+        "product_id": "012ce85c-bc03-4dfc-9a3c-1903a91fe367",
+        "sequence": 1,
+        "snapshot_id": "25487d20-fe13-49c7-b500-b213bc868b0b",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.372072Z"
+      },
+      "ordinal": 35
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:8fe1bd32ec9bb9186f792aa13f14a9eb65c64d641ae406d3c865dc43279b1b67",
+        "model_number": "PM-BATCH-P-01",
+        "name": "齿轮泵与转子样件 P-01",
+        "product_id": "ed118e58-edc9-4a00-805a-eba3f7b523ce",
+        "sequence": 1,
+        "snapshot_id": "99e7d5d3-60dc-46fb-aad0-f5254c46be3c",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.482000Z"
+      },
+      "ordinal": 36
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 1
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:b70eeb1098e92929229828fd08e582e223e3aca45a5ec7bef08923b0e82c3c72",
+        "model_number": "PM-BATCH-P-02",
+        "name": "齿轮泵与转子样件 P-02",
+        "product_id": "62241433-bd50-4114-a7ca-37ae898a81b0",
+        "sequence": 1,
+        "snapshot_id": "bfebe6f7-673f-4551-85b2-505ddc43e366",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.415625Z"
+      },
+      "ordinal": 37
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:a8689f3eb8cf3057ebb9743803de54c034e4bc3bd5537b7f38ddc61e6b70d2ac",
+        "model_number": "PM-BATCH-P-03",
+        "name": "齿轮泵与转子样件 P-03",
+        "product_id": "9d999da7-2f20-41d7-9dfb-daa830bf4203",
+        "sequence": 1,
+        "snapshot_id": "f9b38d65-5cd5-43bf-a8a6-a69a06dfd9f4",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.440845Z"
+      },
+      "ordinal": 38
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:8005583a3db12417e81e846b87dadc1d6918e974da2d63ef9bed5f5c7dbd6fe6",
+        "model_number": "PM-BATCH-P-04",
+        "name": "齿轮泵与转子样件 P-04",
+        "product_id": "780b5876-83a2-4cab-a9a8-c88e415a7b63",
+        "sequence": 1,
+        "snapshot_id": "549a262c-883e-4f66-b110-2d06a3170de7",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.423715Z"
+      },
+      "ordinal": 39
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:7e454ef26a60ea4adea86a8aa2118110ff87efa35a662456134c0c3a353e0fdf",
+        "model_number": "PM-BATCH-P-05",
+        "name": "齿轮泵与转子样件 P-05",
+        "product_id": "3fe26b08-756c-4d96-aae8-2b99065ebaf4",
+        "sequence": 1,
+        "snapshot_id": "79c845ac-4277-4a6e-85bb-2d76687e49c7",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.399130Z"
+      },
+      "ordinal": 40
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:a255b618192764c7409035f36f221b2e84ba64a41524a0f91fa0f196fd5cc40b",
+        "model_number": "PM-BATCH-P-06",
+        "name": "齿轮泵与转子样件 P-06",
+        "product_id": "0df98f76-07cd-47ba-a751-b88b9cb0e540",
+        "sequence": 1,
+        "snapshot_id": "6ac7316f-702f-4135-85b6-6b990372df9c",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.385134Z"
+      },
+      "ordinal": 41
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:004da47ebf1aabac90d7c053ed9f8ca52f8daff9c0d0f7fba222855bd1b9d349",
+        "model_number": "PM-BATCH-P-07",
+        "name": "齿轮泵与转子样件 P-07",
+        "product_id": "baf22b81-d001-44dd-b772-9abd3be16489",
+        "sequence": 1,
+        "snapshot_id": "f872db39-4af5-4c33-b6c3-ac6e4ab697fb",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.458131Z"
+      },
+      "ordinal": 42
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:7ec2d3fc0c82917d4e2af295daafb8a3a820d563c795570de6140a1c00999cce",
+        "model_number": "PM-BATCH-P-08",
+        "name": "齿轮泵与转子样件 P-08",
+        "product_id": "7be7faf1-f20b-4ead-8e84-3ab8f14b8b58",
+        "sequence": 1,
+        "snapshot_id": "0fe2a041-1d7b-403d-a672-d24892c61b20",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.425713Z"
+      },
+      "ordinal": 43
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:60b819f0f908c68079872318e1687e9882a7c5e7a17c2277507ce25fb13767fa",
+        "model_number": "PM-BATCH-P-09",
+        "name": "齿轮泵与转子样件 P-09",
+        "product_id": "62abf885-ea6c-44f4-82c6-b842a04fa48b",
+        "sequence": 1,
+        "snapshot_id": "842a01b7-23aa-4c0a-9c82-8da19aebcf9e",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.417619Z"
+      },
+      "ordinal": 44
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:34ffba73ebf468ba63dc21e4e1894f7fba3b151111a409ba5c1d2a9b4910b130",
+        "model_number": "PM-BATCH-P-10",
+        "name": "齿轮泵与转子样件 P-10",
+        "product_id": "dae06b2e-14c4-4bd1-b17a-7f49e6c900c3",
+        "sequence": 1,
+        "snapshot_id": "427d0939-19b0-4292-83b7-376a295f4036",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.470252Z"
+      },
+      "ordinal": 45
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:07f9df9263c69d2a0695667d0f2f8459f5e27484875ac23436d038c8477ab418",
+        "model_number": "PM-BATCH-P-11",
+        "name": "齿轮泵与转子样件 P-11",
+        "product_id": "8c08b7b3-2123-456d-82b0-4426a7e964e8",
+        "sequence": 1,
+        "snapshot_id": "483b66b6-9122-4736-9e0a-0e94b7845715",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.427640Z"
+      },
+      "ordinal": 46
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:60bf8916e2ae423c1d0ee88a6dd02b3ad9494eb33c75b5468db0385eefe7f4b8",
+        "model_number": "PM-BATCH-P-12",
+        "name": "齿轮泵与转子样件 P-12",
+        "product_id": "40eab927-6990-4428-a6d5-264f481e2bb7",
+        "sequence": 1,
+        "snapshot_id": "f3a69318-fb9c-4bcc-b05d-24597c74c77d",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.401074Z"
+      },
+      "ordinal": 47
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:c37b453059b01dab950b1a8f965ed0aa5cbcf134f8a3bf444fe67ba3b31373e3",
+        "model_number": "PM-BATCH-P-13",
+        "name": "齿轮泵与转子样件 P-13",
+        "product_id": "e2d7b227-3ebf-4150-8577-51322f546e5b",
+        "sequence": 1,
+        "snapshot_id": "39c7e07c-0da0-4c27-8c23-f81d0466f642",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.474373Z"
+      },
+      "ordinal": 48
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:ece7eb0c48b59c20aaddac9b67162a6f5680c198e6074c9a6d16e3b64d9491bc",
+        "model_number": "PM-BATCH-P-14",
+        "name": "齿轮泵与转子样件 P-14",
+        "product_id": "0467c107-c761-48d8-a501-f6e6fde17b05",
+        "sequence": 1,
+        "snapshot_id": "674367bd-20c9-480c-b020-e8dbb8be62b9",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.376610Z"
+      },
+      "ordinal": 49
+    },
+    {
+      "index": {
+        "asset_summary": {
+          "original_image_count": 1,
+          "page_payload_ready": true,
+          "public_qa_passed_image_count": 2
+        },
+        "capacity_status": "UNKNOWN",
+        "category": "sintered-pump-rotors",
+        "certification_summary": [],
+        "claim_summary": {
+          "approved_count": 0,
+          "critical_unknown_count": 5
+        },
+        "commercial_summary": {
+          "allowed_regions": [],
+          "constraints_known": false,
+          "lead_time_days": null,
+          "moq": null
+        },
+        "content_hash": "sha256:d3dcb10991ab4771edac2ccca816dd768a8f27b4f8ddd69d7e57fcf610493862",
+        "model_number": "PM-BATCH-P-15",
+        "name": "齿轮泵与转子样件 P-15",
+        "product_id": "8e18000c-fd10-43a5-afc0-1a49cfd6f73e",
+        "sequence": 1,
+        "snapshot_id": "f05f7b5b-ce80-48f5-8813-60bc94112911",
+        "snapshot_version": 1,
+        "status": "PUBLISHED",
+        "updated_at": "2026-08-06T01:46:00.429663Z"
+      },
+      "ordinal": 50
+    }
+  ],
+  "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c"
+}

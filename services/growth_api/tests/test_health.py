@@ -9,7 +9,7 @@ def test_liveness_is_public_and_returns_request_id(client):
     assert response.json() == {
         "status": "ok",
         "service": "showra-growth-api",
-        "phase": "0",
+        "phase": "slice-2",
     }
     assert response.headers["X-Request-ID"] == "health-check-1"
 

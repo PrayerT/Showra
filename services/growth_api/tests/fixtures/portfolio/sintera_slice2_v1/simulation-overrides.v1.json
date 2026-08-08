@@ -1,0 +1,894 @@
+{
+  "contract_version": "1.0",
+  "overrides": [
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "ea8ef75a-81cb-5c7c-a728-bf88e73a53d3"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "工业设备滑动支承"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-b-04-sample-support-v1",
+          "evidence_ids": [
+            "ea8ef75a-81cb-5c7c-a728-bf88e73a53d3"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供规格验证、材料边界确认与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "6da809b2-52ba-4567-b941-b41459f0d8c2",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:fef346bce69095106561ec173d7c0675ea756af39994f221419cd06f33de8d33",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "06ef5291-853a-429b-a562-fb2596c1bc97",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:100d29dcac29e63975841138053890322da3b3f7b3ad7b3fa64a404d36673d85",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:41f0ba3ae28fb9234959e2f4e092a3890bfb28912854872cca2c276a5b6efb1f",
+          "evidence_id": "ea8ef75a-81cb-5c7c-a728-bf88e73a53d3",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-B-04",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向工业设备 OEM提供规格验证、材料边界确认与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "0400e711-3424-5214-bfa1-c2044dc10bb0",
+      "reason_codes": [
+        "FIXED_SLICE2_REVIEW_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "critical_dimension_tolerance",
+          "unit": "mm",
+          "value": null
+        }
+      ],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "1dc38167-bf62-5b5a-9528-268ab80c8650"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "工业设备滑动支承"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-b-02-sample-support-v1",
+          "evidence_ids": [
+            "1dc38167-bf62-5b5a-9528-268ab80c8650"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供规格验证、材料边界确认与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "d7881ad3-8cec-41a7-b10e-e08e9c9ac28b",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:3714f75ec1ad7c0757abb8752b511899d27634ce8940ea84665a2d8bccbc357e",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "422aea23-9f0a-4bc6-8ab8-0079be095b0b",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:7d331317a107d8f5ee9328133c69a5f444df3ef435c61ffbe6f8c148c5c21554",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:32aa10023717a157d939637ee080ad97387bd9267054904a76811e8f20c3716d",
+          "evidence_id": "1dc38167-bf62-5b5a-9528-268ab80c8650",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-B-02",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向工业设备 OEM提供规格验证、材料边界确认与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "058638f9-5810-50ed-92b6-bd46c538d3be",
+      "reason_codes": [
+        "FIXED_SLICE2_READY_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "7f4d04b7-492e-5196-9114-197757f634fc"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "无刷电钻传动"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-g-03-sample-support-v1",
+          "evidence_ids": [
+            "7f4d04b7-492e-5196-9114-197757f634fc"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供图纸评审、DFM 与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "c0369122-6869-4bcf-ad3b-81bcff7d457b",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:db0c559d0b2314f4f549a02a828daf5c7de399929c01668380026853451a35d5",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "ec46813a-f056-40e5-91a5-db9e78f1d482",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:85976b1da43b90bdd94488504183d664a93570e0aad2b07b2c4830388921d4fd",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:e2014749221c4bcf838b9e240395f6bbfd51da733d2c15e01e646e64de23faea",
+          "evidence_id": "7f4d04b7-492e-5196-9114-197757f634fc",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-G-03",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向电动工具 OEM提供图纸评审、DFM 与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "10bb1581-92a9-54e1-a59f-538a2ce92283",
+      "reason_codes": [
+        "FIXED_SLICE2_REVIEW_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "critical_dimension_tolerance",
+          "unit": "mm",
+          "value": null
+        }
+      ],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "16739840-78a3-5778-bdc6-34a5c3e0af4e"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "无刷电钻传动"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-g-01-sample-support-v1",
+          "evidence_ids": [
+            "16739840-78a3-5778-bdc6-34a5c3e0af4e"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供图纸评审、DFM 与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "d5a0ff46-4c5f-43b1-8918-cb2ef8ea13f4",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:d8afb248deafd8fcd26b44aa4e61d42f9102e22f1028b17498aa830f27402790",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "b0a7afbe-6112-4895-9f4b-7f65f88abd17",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:274e6c389e4a5f47c923a7ef6405b11dd1cf213ce82d3c8405b07a77eaf5404c",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:8f2860810475509b76f264c4451c9b0d3c50830cb75d0f6816f532ee6a1bd947",
+          "evidence_id": "16739840-78a3-5778-bdc6-34a5c3e0af4e",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-G-01",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向电动工具 OEM提供图纸评审、DFM 与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "1362f7d3-ebe1-5244-804c-0159558f98e3",
+      "reason_codes": [
+        "FIXED_SLICE2_READY_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "21835521-f995-5882-bb1e-cd5ce0835ab7"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "液压泵转子组件"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-p-01-sample-support-v1",
+          "evidence_ids": [
+            "21835521-f995-5882-bb1e-cd5ce0835ab7"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供关键尺寸确认、性能边界验证与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "99e7d5d3-60dc-46fb-aad0-f5254c46be3c",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:8fe1bd32ec9bb9186f792aa13f14a9eb65c64d641ae406d3c865dc43279b1b67",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "ed118e58-edc9-4a00-805a-eba3f7b523ce",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:f921bf0849b56326633109ce41f1769c5365a0dfd10af38796d5919ad80d0509",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:d6a9c902a073b5e2698de507b7fb27084d9383d5058f3438d4b0d83918dc66db",
+          "evidence_id": "21835521-f995-5882-bb1e-cd5ce0835ab7",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-P-01",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向液压设备 OEM提供关键尺寸确认、性能边界验证与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "18822aed-1dd2-5a73-b23f-59026defbb04",
+      "reason_codes": [
+        "FIXED_SLICE2_READY_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "bc595498-87c6-5fcf-b519-64ce5ebd807c"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "工业设备滑动支承"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-b-03-sample-support-v1",
+          "evidence_ids": [
+            "bc595498-87c6-5fcf-b519-64ce5ebd807c"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供规格验证、材料边界确认与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "ca34434a-46dd-4c72-a52c-bb7035152573",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:6687c3b11bf5d9ee5042b222ae0ae82ecc716a3abe2901d8ac4fa6e59b465414",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "cd68a451-de55-4da5-ab25-17f3c1b05c9b",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:a74ce5a4857b397db0f4ec87502bb8a1e9454bccbd0ed7e5266cbfc30697f8bf",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:3132035fa426b14d5ef5d0a8439e55c02f869978ef7b9b64292a0a5056110870",
+          "evidence_id": "bc595498-87c6-5fcf-b519-64ce5ebd807c",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-B-03",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向工业设备 OEM提供规格验证、材料边界确认与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "21051717-d7a5-5a6e-b589-b17051337c46",
+      "reason_codes": [
+        "FIXED_SLICE2_REVIEW_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "critical_dimension_tolerance",
+          "unit": "mm",
+          "value": null
+        }
+      ],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "525b7beb-9ba5-5734-b804-ce737fe13d10"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "无刷电钻传动"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-g-04-sample-support-v1",
+          "evidence_ids": [
+            "525b7beb-9ba5-5734-b804-ce737fe13d10"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供图纸评审、DFM 与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "3b0fa032-4b7e-40c2-8a4c-6e8ea3036bcf",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:cfe4af74fa75c0c01336da262603cb2c6208249b7378661a136adb6492f09a1a",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "2df999a7-cac0-4679-a046-3239d8ed4cfa",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:5fe22b2d28eef0780d0e096ad61c6f20eb5c9e04dd2e21bdc23c07135139e834",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:ff83804bee37324ac728ff3651e6632981d6de337e6695372addc032b9353d3a",
+          "evidence_id": "525b7beb-9ba5-5734-b804-ce737fe13d10",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-G-04",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向电动工具 OEM提供图纸评审、DFM 与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "4976057f-29b7-5217-b85b-5f8cc1ff6fa8",
+      "reason_codes": [
+        "FIXED_SLICE2_REVIEW_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "critical_dimension_tolerance",
+          "unit": "mm",
+          "value": null
+        }
+      ],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "a46d4941-90b9-589a-b280-3f5c5174aab2"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "无刷电钻传动"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-g-02-sample-support-v1",
+          "evidence_ids": [
+            "a46d4941-90b9-589a-b280-3f5c5174aab2"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供图纸评审、DFM 与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "bc752bbd-f355-4098-8a9d-483284cec23b",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:8cf584d08ace40683dc09dffbdd324ca882077aea39410322e6e1398f96a224f",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "eb1a99e7-23d0-4256-b386-09a9e896af27",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:493e894e1d70cae079a97d93da37eb89cdc9314ab2ca4a27cdf639c98d330dd3",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:dec644a6a3274c99cf8e1143076c25928e80ac1daa14c629c0954dc41318c188",
+          "evidence_id": "a46d4941-90b9-589a-b280-3f5c5174aab2",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-G-02",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向电动工具 OEM提供图纸评审、DFM 与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "5c26c09d-341e-5c54-b997-791b7b3a328d",
+      "reason_codes": [
+        "FIXED_SLICE2_READY_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "5c18392a-7bf3-52f5-8360-63476aa61def"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "液压泵转子组件"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-p-02-sample-support-v1",
+          "evidence_ids": [
+            "5c18392a-7bf3-52f5-8360-63476aa61def"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供关键尺寸确认、性能边界验证与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "bfebe6f7-673f-4551-85b2-505ddc43e366",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:b70eeb1098e92929229828fd08e582e223e3aca45a5ec7bef08923b0e82c3c72",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "62241433-bd50-4114-a7ca-37ae898a81b0",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:2d4ad78c4e2d3bce96905ea3b565e14f138e8121d659d3010cb6f4b11b26885a",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:c48113093f59c89128aa6edecdaee13522afc61099f5372bb3f22a6e30e0375b",
+          "evidence_id": "5c18392a-7bf3-52f5-8360-63476aa61def",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-P-02",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向液压设备 OEM提供关键尺寸确认、性能边界验证与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "72dc4689-4989-551a-825b-c8763760fa69",
+      "reason_codes": [
+        "FIXED_SLICE2_READY_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "680a32b0-3684-5ecd-8609-c64948752da8"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "液压泵转子组件"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-p-03-sample-support-v1",
+          "evidence_ids": [
+            "680a32b0-3684-5ecd-8609-c64948752da8"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供关键尺寸确认、性能边界验证与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "f9b38d65-5cd5-43bf-a8a6-a69a06dfd9f4",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:a8689f3eb8cf3057ebb9743803de54c034e4bc3bd5537b7f38ddc61e6b70d2ac",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "9d999da7-2f20-41d7-9dfb-daa830bf4203",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:98ee85124cbd3b5178b5313ea33a4e4cc2f11485825603632cea82e6fe482b84",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:01b705fd63a62d67512bebcdc731d4354754232cab7c548f3354fb86e482f46d",
+          "evidence_id": "680a32b0-3684-5ecd-8609-c64948752da8",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-P-03",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向液压设备 OEM提供关键尺寸确认、性能边界验证与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "83cba924-793b-5277-a9e1-4b6fddc3e350",
+      "reason_codes": [
+        "FIXED_SLICE2_REVIEW_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "critical_dimension_tolerance",
+          "unit": "mm",
+          "value": null
+        }
+      ],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "76ca7ae2-afec-585e-acb4-2cd3ba61e377"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "工业设备滑动支承"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-b-01-sample-support-v1",
+          "evidence_ids": [
+            "76ca7ae2-afec-585e-acb4-2cd3ba61e377"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供规格验证、材料边界确认与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "37d1640b-ecf3-47e1-a022-9802e72b09f7",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:f0e66ff6f921f377ac14719c0ad8f238eec3091ad0a5112e7cbe7b9d2f645b52",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "5f5012fd-de39-488b-9f80-f0021d370eb5",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:2216ffd227d6ddfd5f937454f7fd5681a3c7dcb51e35dd65e275f4fb7c73e254",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:2d2120ec1fdb407687798697911a8094c9c972b3a37e819dc5b32d9ab47f304f",
+          "evidence_id": "76ca7ae2-afec-585e-acb4-2cd3ba61e377",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-B-01",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向工业设备 OEM提供规格验证、材料边界确认与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "a952b905-0824-511e-9dcf-c58e67a81a04",
+      "reason_codes": [
+        "FIXED_SLICE2_READY_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [],
+      "version": 1
+    },
+    {
+      "applications": [
+        {
+          "epistemic_type": "SUPPORTED_INFERENCE",
+          "evidence_ids": [
+            "02b351bd-4f7b-5232-a9ca-a96bf72854a6"
+          ],
+          "key": "application_scenario",
+          "unit": null,
+          "value": "液压泵转子组件"
+        }
+      ],
+      "approved_claims": [
+        {
+          "approval_scope": "OUTBOUND",
+          "claim_id": "simulation-pm-batch-p-04-sample-support-v1",
+          "evidence_ids": [
+            "02b351bd-4f7b-5232-a9ca-a96bf72854a6"
+          ],
+          "key": "sample_and_engineering_support",
+          "text": "可提供关键尺寸确认、性能边界验证与小批量打样。"
+        }
+      ],
+      "base_catalog_snapshot_id": "549a262c-883e-4f66-b110-2d06a3170de7",
+      "base_catalog_snapshot_version": 1,
+      "base_content_hash": "sha256:8005583a3db12417e81e846b87dadc1d6918e974da2d63ef9bed5f5c7dbd6fe6",
+      "capacity_snapshot": {
+        "scope": "SMALL_BATCH_DRY_RUN",
+        "status": "AVAILABLE"
+      },
+      "catalog_product_id": "780b5876-83a2-4cab-a9a8-c88e415a7b63",
+      "certification_snapshot": {
+        "certifications": [],
+        "external_claim_allowed": false,
+        "scope_known": true
+      },
+      "commercial_constraints": {
+        "allowed_regions": [
+          "CN-JS"
+        ],
+        "constraints_known": true,
+        "lead_time_days": 30,
+        "moq": 1000
+      },
+      "content_hash": "sha256:a668ad71cf4c3028be96ecfb3903bed15beb4c3516eeb3fac5475b69ddd4cad4",
+      "contract_version": "1.0",
+      "cta_capabilities": [
+        "DRAWING_UPLOAD",
+        "SAMPLE_REQUEST"
+      ],
+      "evidence": [
+        {
+          "content_hash": "sha256:0329e56c835812dd6b2cdf563503a55589b9c8e0bb6d3ee033b9953b4e39d494",
+          "evidence_id": "02b351bd-4f7b-5232-a9ca-a96bf72854a6",
+          "evidence_type": "SIMULATED_USER_DECLARATION",
+          "source_ref": "scenario://sintera-pm-slice2-v1/PM-BATCH-P-04",
+          "statement": "DRY_RUN 场景假定供应商已确认该产品可在江苏区域面向液压设备 OEM提供关键尺寸确认、性能边界验证与小批量打样；该声明不得进入 LIVE。"
+        }
+      ],
+      "override_id": "d83e146f-e1cf-5f96-aa7d-1680cce380cd",
+      "reason_codes": [
+        "FIXED_SLICE2_REVIEW_BRANCH"
+      ],
+      "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c",
+      "source_refs": [
+        "scenario://sintera-pm-slice2-v1/mandate-assumptions"
+      ],
+      "technical_constraints": [
+        {
+          "epistemic_type": "UNKNOWN",
+          "evidence_ids": [],
+          "key": "critical_dimension_tolerance",
+          "unit": "mm",
+          "value": null
+        }
+      ],
+      "version": 1
+    }
+  ],
+  "scenario_id": "d932182d-a5ac-52a8-a159-ec71ef12312c"
+}
