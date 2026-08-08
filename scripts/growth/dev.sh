@@ -45,7 +45,10 @@ run_api() {
 
 run_worker() {
   cd "$repo_dir/services/growth_api"
-  exec uv run celery -A config worker -B -l info --concurrency "$worker_concurrency"
+  # RUNTIME_PROBE supervisor must Continue-As-New after every bounded run so the
+  # runtime smoke can observe continuation accounting (matches smoke.sh/CI probe).
+  GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY=1 \
+    exec uv run celery -A config worker -B -l info --concurrency "$worker_concurrency"
 }
 
 run_agent_worker() {

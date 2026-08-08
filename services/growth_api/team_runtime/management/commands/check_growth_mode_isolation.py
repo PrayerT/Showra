@@ -322,6 +322,10 @@ LIVE_ONLY_EXTRA_TRIGGERS = {
             "growth_validate_market_research_study_accounting",
             "AFTER INSERT OR UPDATE",
         ),
+        "growth_search_attempt_operation_contract_guard": (
+            "growth_assert_search_attempt_operation_contract_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
         "growth_searchattempt_exact_phase_v1": (
             "growth_enforce_exact_search_attempt_phase_v1",
             "BEFORE UPDATE",
@@ -331,7 +335,7 @@ LIVE_ONLY_EXTRA_TRIGGERS = {
             "BEFORE INSERT OR UPDATE",
         ),
         "growth_network_dispatch_attempt_reverse_v2": (
-            "growth_validate_network_dispatch_phase_reverse_v2",
+            "growth_validate_network_dispatch_attempt_reverse_v2",
             "AFTER UPDATE",
         ),
     },
@@ -367,7 +371,7 @@ LIVE_ONLY_EXTRA_TRIGGERS = {
             "BEFORE INSERT OR UPDATE",
         ),
         "growth_network_dispatch_grant_reverse_v2": (
-            "growth_validate_network_dispatch_phase_reverse_v2",
+            "growth_validate_network_dispatch_grant_reverse_v2",
             "AFTER UPDATE",
         ),
     },
