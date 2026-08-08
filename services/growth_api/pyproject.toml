@@ -5,12 +5,16 @@ description = "Showra Growth industrial procurement opportunity discovery API"
 requires-python = ">=3.12"
 dependencies = [
   "celery[redis]>=5.5,<6",
+  "cryptography>=45,<47",
   "django>=5.2,<6",
   "django-cors-headers>=4.7,<5",
   "django-environ>=0.12,<1",
   "djangorestframework>=3.16,<4",
   "djangorestframework-simplejwt>=5.5,<6",
+  "httpx>=0.28,<1",
+  "pydantic-ai-slim[temporal]~=2.24.0",
   "psycopg[binary]>=3.2,<4",
+  "temporalio~=1.31.0",
   "uvicorn>=0.35,<1",
 ]
 
@@ -18,6 +22,7 @@ dependencies = [
 dev = [
   "jsonschema>=4.25,<5",
   "pytest>=8.4,<9",
+  "pytest-asyncio>=1.1,<2",
   "pytest-django>=4.11,<5",
   "ruff>=0.12,<1",
 ]

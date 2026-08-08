@@ -17,7 +17,9 @@ class OrganizationCreateSerializer(serializers.Serializer):
         max_length=120,
         validators=[UniqueValidator(queryset=Organization.objects.all())],
     )
-    type = serializers.ChoiceField(choices=OrganizationType.choices)
+    type = serializers.ChoiceField(
+        choices=[(OrganizationType.SUPPLIER, OrganizationType.SUPPLIER.label)]
+    )
 
 
 class MembershipSerializer(serializers.ModelSerializer):

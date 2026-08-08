@@ -12,7 +12,7 @@ class LivenessView(APIView):
             {
                 "status": "ok",
                 "service": "showra-growth-api",
-                "phase": "0",
+                "phase": "slice-2",
             }
         )
 
@@ -22,8 +22,21 @@ class ReadinessView(APIView):
 
     def get(self, request):
         with connection.cursor() as cursor:
-            cursor.execute("SELECT 1")
-            cursor.fetchone()
+            for table in (
+                "django_migrations",
+                "organizations_organization",
+                "teams_companygrowthteam",
+                "teams_growthmandate",
+                "team_runtime_teamruntimebinding",
+                "team_runtime_teamrun",
+                "team_runtime_runtimeoutboxmessage",
+                "portfolio_portfolioreadmodel",
+                "portfolio_portfoliosnapshot",
+                "portfolio_productpromotionassessment",
+                "portfolio_productmarkethypothesis",
+                "portfolio_opportunitybacklogitem",
+            ):
+                cursor.execute(f"SELECT 1 FROM {connection.ops.quote_name(table)} LIMIT 0")
         return Response(
             {
                 "status": "ready",

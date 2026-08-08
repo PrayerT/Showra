@@ -1,6 +1,26 @@
 import uuid
 
+from rest_framework import status
+from rest_framework.exceptions import APIException
 from rest_framework.views import exception_handler as drf_exception_handler
+
+
+class GrowthConflict(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "当前资源状态与请求冲突。"
+    default_code = "growth_conflict"
+
+
+class GrowthPreconditionFailed(APIException):
+    status_code = status.HTTP_412_PRECONDITION_FAILED
+    default_detail = "资源版本已变化，请刷新后重试。"
+    default_code = "growth_precondition_failed"
+
+
+class GrowthServiceUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "Growth 运行时暂不可用。"
+    default_code = "growth_runtime_unavailable"
 
 
 def growth_exception_handler(exc, context):

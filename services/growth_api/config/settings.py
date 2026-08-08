@@ -1,3 +1,5 @@
+import os
+import sys
 from pathlib import Path
 
 import environ
@@ -10,8 +12,24 @@ env = environ.Env(
     GROWTH_DEBUG=(bool, False),
     GROWTH_ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1"]),
     GROWTH_CORS_ALLOWED_ORIGINS=(list, ["http://localhost:5174"]),
+    GROWTH_RUNTIME_AUTODISPATCH=(bool, True),
+    GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY=(int, 100),
+    GROWTH_CATALOG_SERVICE_TOKEN_TTL_SECONDS=(int, 120),
+    GROWTH_CATALOG_HTTP_TIMEOUT_SECONDS=(float, 10.0),
+    GROWTH_CATALOG_HTTP_MAX_RESPONSE_BYTES=(int, 2_000_000),
+    GROWTH_CATALOG_TLS_REQUIRED=(bool, False),
 )
-environ.Env.read_env(REPO_ROOT / ".env")
+disable_repository_dotenv = (
+    os.environ.get("GROWTH_DISABLE_DOTENV", "").strip().lower()
+    in {
+        "1",
+        "true",
+        "yes",
+    }
+    or "run_growth_agent_worker" in sys.argv
+)
+if not disable_repository_dotenv:
+    environ.Env.read_env(REPO_ROOT / ".env")
 
 SECRET_KEY = env(
     "GROWTH_SECRET_KEY",
@@ -33,6 +51,14 @@ INSTALLED_APPS = [
     "common",
     "organizations",
     "audit",
+    "teams.apps.TeamsConfig",
+    "team_runtime.apps.TeamRuntimeConfig",
+    "growth_runtime.apps.GrowthRuntimeConfig",
+    "portfolio.apps.PortfolioConfig",
+    "experiments.apps.ExperimentsConfig",
+    "journeys.apps.JourneysConfig",
+    "market_research.apps.MarketResearchConfig",
+    "webhooks.apps.WebhooksConfig",
 ]
 
 MIDDLEWARE = [
@@ -76,6 +102,48 @@ if database_url := env(
 else:
     raise RuntimeError("GROWTH_DATABASE_URL 不能为空。")
 
+# Legacy owner-backed control-plane identity. Empty is an intentional
+# fail-closed default; production network dispatch never uses this connection.
+GROWTH_LIVE_SHADOW_CONTROL_PLANE_DB_ROLE = env(
+    "GROWTH_LIVE_SHADOW_CONTROL_PLANE_DB_ROLE",
+    default="",
+)
+
+# The post-intent network broker has its own direct-login PostgreSQL role and
+# connection pool.  It receives EXECUTE on three SECURITY DEFINER RPCs only;
+# it must never fall back to the owner-backed default database connection.
+if live_shadow_broker_database_url := env(
+    "GROWTH_LIVE_SHADOW_BROKER_DATABASE_URL",
+    default="",
+):
+    live_shadow_broker_database_config = env.db_url_config(live_shadow_broker_database_url)
+    live_shadow_broker_database_config["CONN_MAX_AGE"] = 0
+    live_shadow_broker_database_options = live_shadow_broker_database_config.setdefault(
+        "OPTIONS", {}
+    )
+    live_shadow_broker_server_options = str(
+        live_shadow_broker_database_options.get("options", "")
+    ).strip()
+    live_shadow_broker_database_options.update(
+        {
+            "connect_timeout": 3,
+            "options": " ".join(
+                part
+                for part in (
+                    live_shadow_broker_server_options,
+                    (
+                        "-c statement_timeout=5000 "
+                        "-c lock_timeout=2000 "
+                        "-c transaction_timeout=8000 "
+                        "-c idle_in_transaction_session_timeout=8000"
+                    ),
+                )
+                if part
+            ),
+        }
+    )
+    DATABASES["live_shadow_broker"] = live_shadow_broker_database_config
+
 LANGUAGE_CODE = "zh-hans"
 TIME_ZONE = "Asia/Shanghai"
 USE_I18N = True
@@ -101,6 +169,83 @@ CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 15 * 60
 CELERY_TASK_ALWAYS_EAGER = env.bool("GROWTH_CELERY_EAGER", default=False)
+CELERY_BEAT_SCHEDULE = {
+    "growth-runtime-dispatch-outbox": {
+        "task": "growth.runtime.dispatch_pending_outbox",
+        "schedule": 2.0,
+    },
+    "growth-runtime-reconcile-bindings": {
+        "task": "growth.runtime.reconcile_open_bindings",
+        "schedule": 5.0,
+    },
+    "growth-portfolio-reconcile-catalog": {
+        "task": "growth.portfolio.dispatch_catalog_reconciliations",
+        "schedule": 300.0,
+    },
+    "growth-portfolio-poll-catalog-events": {
+        "task": "growth.portfolio.dispatch_catalog_event_polls",
+        "schedule": 15.0,
+    },
+}
+
+GROWTH_TEMPORAL_ADDRESS = env(
+    "GROWTH_TEMPORAL_ADDRESS",
+    default="127.0.0.1:7233",
+)
+GROWTH_TEMPORAL_NAMESPACE = env(
+    "GROWTH_TEMPORAL_NAMESPACE",
+    default="showra-growth-dry-run-v1",
+)
+GROWTH_TEMPORAL_TASK_QUEUE = env(
+    "GROWTH_TEMPORAL_TASK_QUEUE",
+    default="showra-growth-agent-dry-run-v1",
+)
+GROWTH_RUNTIME_AUTODISPATCH = env("GROWTH_RUNTIME_AUTODISPATCH")
+GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY = env("GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY")
+
+GROWTH_CATALOG_API_BASE_URL = env(
+    "GROWTH_CATALOG_API_BASE_URL",
+    default="http://127.0.0.1:8000/api/v1",
+)
+GROWTH_CATALOG_SERVICE_SIGNING_KEY = env(
+    "GROWTH_CATALOG_SERVICE_SIGNING_KEY",
+    default="",
+)
+GROWTH_CATALOG_SERVICE_TOKEN_TTL_SECONDS = env("GROWTH_CATALOG_SERVICE_TOKEN_TTL_SECONDS")
+GROWTH_CATALOG_HTTP_TIMEOUT_SECONDS = env("GROWTH_CATALOG_HTTP_TIMEOUT_SECONDS")
+GROWTH_CATALOG_HTTP_MAX_RESPONSE_BYTES = env("GROWTH_CATALOG_HTTP_MAX_RESPONSE_BYTES")
+GROWTH_CATALOG_TLS_REQUIRED = env("GROWTH_CATALOG_TLS_REQUIRED")
+
+# Corporate SMTP ChannelProvider deployment binding.  The adapter factory must
+# still validate the complete immutable binding with ``SmtpChannelConfig``;
+# these defaults keep every real customer-side send disabled and never select a
+# console/no-op backend as a fallback.
+GROWTH_SMTP_ENABLED = env.bool("GROWTH_SMTP_ENABLED", default=False)
+GROWTH_SMTP_EXECUTION_MODE = env("GROWTH_SMTP_EXECUTION_MODE", default="")
+GROWTH_SMTP_HOST = env("GROWTH_SMTP_HOST", default="")
+GROWTH_SMTP_PORT = env.int("GROWTH_SMTP_PORT", default=465)
+GROWTH_SMTP_TLS_MODE = env("GROWTH_SMTP_TLS_MODE", default="IMPLICIT_TLS")
+GROWTH_SMTP_USERNAME = env("GROWTH_SMTP_USERNAME", default="")
+GROWTH_SMTP_PASSWORD = env("GROWTH_SMTP_PASSWORD", default="")
+GROWTH_SMTP_SENDER_ADDRESS = env("GROWTH_SMTP_SENDER_ADDRESS", default="")
+GROWTH_SMTP_SENDER_DISPLAY_NAME = env("GROWTH_SMTP_SENDER_DISPLAY_NAME", default="")
+GROWTH_SMTP_SENDER_IDENTITY_REF = env("GROWTH_SMTP_SENDER_IDENTITY_REF", default="")
+GROWTH_SMTP_REPLY_TO_ADDRESS = env("GROWTH_SMTP_REPLY_TO_ADDRESS", default="")
+GROWTH_SMTP_REGIONS = env.list("GROWTH_SMTP_REGIONS", default=[])
+GROWTH_SMTP_DAILY_LIMIT = env.int("GROWTH_SMTP_DAILY_LIMIT", default=0)
+GROWTH_SMTP_TIMEOUT_SECONDS = env.int("GROWTH_SMTP_TIMEOUT_SECONDS", default=30)
+GROWTH_SMTP_SANDBOX_ALLOWLIST = env.list("GROWTH_SMTP_SANDBOX_ALLOWLIST", default=[])
+GROWTH_SMTP_LIVE_SEND_ENABLED = env.bool("GROWTH_SMTP_LIVE_SEND_ENABLED", default=False)
+
+# Webhook secrets are deployment bindings, never repository defaults.  Slice 3
+# tests inject DRY_RUN-only bindings around a test-only secret; LIVE keys remain
+# absent until a separately authorized admission slice.
+GROWTH_DRY_RUN_WEBHOOK_SIGNING_KEYS = env.json(
+    "GROWTH_DRY_RUN_WEBHOOK_SIGNING_KEYS",
+    default={},
+)
+GROWTH_WEBHOOK_MAX_AGE_SECONDS = env.int("GROWTH_WEBHOOK_MAX_AGE_SECONDS", default=300)
+GROWTH_WEBHOOK_MAX_BODY_BYTES = env.int("GROWTH_WEBHOOK_MAX_BODY_BYTES", default=65_536)
 
 LOGGING = {
     "version": 1,

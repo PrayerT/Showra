@@ -9,4 +9,9 @@ urlpatterns = [
     path("auth/token", TokenObtainPairView.as_view(), name="growth-token"),
     path("auth/refresh", TokenRefreshView.as_view(), name="growth-token-refresh"),
     path("", include("organizations.urls")),
+    path("", include("teams.urls")),
+    path("", include("team_runtime.urls")),
+    path("", include("portfolio.urls")),
+    path("", include("journeys.urls")),
+    path("", include("webhooks.urls")),
 ]

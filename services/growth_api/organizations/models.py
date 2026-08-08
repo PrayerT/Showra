@@ -35,6 +35,7 @@ class Organization(TimeStampedUUIDModel):
 
 class OrganizationRole(models.TextChoices):
     ORG_ADMIN = "ORG_ADMIN", "Organization admin"
+    OPERATOR = "OPERATOR", "Growth operator"
     SALES_MANAGER = "SALES_MANAGER", "Sales manager"
     SALES_REP = "SALES_REP", "Sales representative"
     TECH_REVIEWER = "TECH_REVIEWER", "Technical reviewer"

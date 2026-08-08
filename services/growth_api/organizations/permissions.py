@@ -2,7 +2,7 @@ import uuid
 
 from rest_framework.permissions import BasePermission
 
-from .models import Membership
+from .models import Membership, OrganizationStatus, OrganizationType
 
 
 class OrganizationContextPermission(BasePermission):
@@ -27,6 +27,12 @@ class OrganizationContextPermission(BasePermission):
             .first()
         )
         if membership is None:
+            return False
+        if membership.organization.status != OrganizationStatus.ACTIVE:
+            self.message = "该组织已暂停，当前不可访问 Growth。"
+            return False
+        if membership.organization.type != OrganizationType.SUPPLIER:
+            self.message = "只有供应商组织可以访问 Growth。"
             return False
 
         required_roles = getattr(view, "required_roles", ())
