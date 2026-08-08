@@ -67,6 +67,7 @@ class AgentRole(models.TextChoices):
     PORTFOLIO_STRATEGIST = "PORTFOLIO_STRATEGIST", "Portfolio strategist"
     MARKET_RESEARCHER = "MARKET_RESEARCHER", "Market researcher"
     ACCOUNT_RESEARCHER = "ACCOUNT_RESEARCHER", "Account researcher"
+    SOURCE_VERIFIER = "SOURCE_VERIFIER", "Source verifier"
     CONTENT_SPECIALIST = "CONTENT_SPECIALIST", "Content specialist"
     EXPERIMENT_MANAGER = "EXPERIMENT_MANAGER", "Experiment manager"
     ENGAGEMENT_AGENT = "ENGAGEMENT_AGENT", "Engagement agent"
