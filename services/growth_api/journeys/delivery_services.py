@@ -6,8 +6,10 @@ new outbound operation becomes eligible for a provider call is the atomic
 the database transaction; retries reuse the same prepared object and
 idempotency key, while a known provider delivery is reconciled by polling only.
 
-Slice 3 admits only a no-network DRY_RUN ``SIMULATION_LEDGER`` provider.  LIVE
-is therefore fail-closed here even if a caller constructs a LIVE registry.
+DRY_RUN admits only a no-network ``SIMULATION_LEDGER`` provider.  LIVE admits
+a shadow-allowed real provider, but the client's in-product Campaign
+authorization is re-verified inside the claim transaction; without an ACTIVE
+authorization LIVE submission fails closed.
 """
 
 from __future__ import annotations
@@ -68,9 +70,14 @@ from teams.models import (
 )
 
 from .account_locking import acquire_account_transaction_lock
+from .campaign_authorization_services import (
+    AUTHORIZATION_SCHEMA_VERSION as CAMPAIGN_AUTHORIZATION_SCHEMA_VERSION,
+)
 from .models import (
     AutomationStopLatch,
     BudgetReservation,
+    CampaignAuthorizationStatus,
+    CampaignDeliveryAuthorization,
     ChannelEndpoint,
     ChannelEndpointStatus,
     ContactKind,
@@ -267,14 +274,48 @@ def _assert_live_currentness_lease_at_submission(
         )
 
 
-def _resolve_dry_run_provider(
+def _resolve_submission_provider(
     registry: ProviderRegistry,
     *,
     journey_mode: str,
     provider_id: str,
 ):
-    if journey_mode != ExecutionMode.DRY_RUN:
-        _fail("LIVE_DELIVERY_NOT_AUTHORIZED", "Slice 3 delivery accepts DRY_RUN only")
+    """Resolve the registered channel for one PREPARED -> SUBMITTED claim.
+
+    DRY_RUN journeys keep the simulation-ledger contract (no network, zero
+    side effects).  LIVE journeys require a shadow-allowed real provider whose
+    descriptor truthfully declares network access and customer side effects;
+    the campaign authorization fence re-verifies the client grant at the same
+    linearization point, so capability alone is never a send permit.
+    """
+    if journey_mode not in {ExecutionMode.DRY_RUN, ExecutionMode.LIVE}:
+        _fail("DELIVERY_MODE_NOT_SUPPORTED", "delivery does not support this execution mode")
+    if journey_mode == ExecutionMode.LIVE:
+        if registry.execution_mode is not ProviderExecutionMode.LIVE:
+            _fail(
+                "DELIVERY_PROVIDER_MODE_MISMATCH",
+                "provider registry mode does not match Journey",
+            )
+        try:
+            provider = registry.channel(
+                provider_id,
+                required_delivery_capability=DeliveryCapability.SANDBOX_ALLOWLIST,
+            )
+        except ProviderRegistryError as exc:
+            raise _provider_error(exc, "DELIVERY_PROVIDER_NOT_ADMITTED") from exc
+        capabilities = provider.capabilities()
+        descriptor = capabilities.descriptor
+        if (
+            descriptor.simulation
+            or not descriptor.network_access
+            or not descriptor.customer_side_effects
+            or capabilities.delivery_capability is not DeliveryCapability.SANDBOX_ALLOWLIST
+        ):
+            _fail(
+                "LIVE_PROVIDER_CAPABILITY_INVALID",
+                "LIVE submission requires a real-egress, side-effect-capable provider",
+            )
+        return provider, capabilities
     if registry.execution_mode is not ProviderExecutionMode.DRY_RUN:
         _fail("DELIVERY_PROVIDER_MODE_MISMATCH", "provider registry mode does not match Journey")
     try:
@@ -300,6 +341,8 @@ def _resolve_dry_run_provider(
 
 
 def _scenario_ref(journey: ProspectJourney, endpoint: ChannelEndpoint) -> str:
+    if journey.execution_mode != ExecutionMode.DRY_RUN:
+        return ""
     if not journey.simulation or journey.scenario_id is None:
         _fail("DELIVERY_SIMULATION_CONTEXT_REQUIRED", "DRY_RUN delivery requires a scenario")
     if not endpoint.provider_scenario_ref:
@@ -338,7 +381,11 @@ def _context_for(
 ) -> JourneyDeliveryContext:
     return JourneyDeliveryContext(
         execution_mode=ProviderExecutionMode(journey.execution_mode),
-        scenario_id=_scenario_ref(journey, endpoint),
+        scenario_id=(
+            _scenario_ref(journey, endpoint)
+            if journey.execution_mode == ExecutionMode.DRY_RUN
+            else None
+        ),
         organization_id=str(journey.organization_id),
         journey_id=str(journey.id),
         campaign_id=str(journey.campaign_id),
@@ -354,6 +401,8 @@ def _context_for(
 
 
 def _scenario_business_offset(*, journey: ProspectJourney, business_at: datetime) -> int:
+    if journey.execution_mode != ExecutionMode.DRY_RUN:
+        return 0
     if journey.scenario_id is None:
         _fail("SIMULATION_CLOCK_SCENARIO_MISSING", "delivery has no Scenario clock")
     delta = business_at - journey.scenario.clock_origin
@@ -378,10 +427,16 @@ def _assert_preparation_records(
     idempotency_key: str,
     now: datetime,
 ) -> None:
-    if journey.execution_mode != ExecutionMode.DRY_RUN or not journey.simulation:
-        _fail("LIVE_DELIVERY_NOT_AUTHORIZED", "Slice 3 delivery accepts DRY_RUN only")
-    if journey.scenario.status != SimulationScenarioStatus.ACTIVE:
-        _fail("SIMULATION_SCENARIO_NOT_ACTIVE", "Journey scenario must remain ACTIVE")
+    if journey.execution_mode == ExecutionMode.DRY_RUN:
+        if not journey.simulation or journey.scenario_id is None:
+            _fail(
+                "DELIVERY_SIMULATION_CONTEXT_REQUIRED",
+                "DRY_RUN delivery requires a simulation scenario",
+            )
+        if journey.scenario.status != SimulationScenarioStatus.ACTIVE:
+            _fail("SIMULATION_SCENARIO_NOT_ACTIVE", "Journey scenario must remain ACTIVE")
+    elif journey.execution_mode != ExecutionMode.LIVE:
+        _fail("DELIVERY_MODE_NOT_SUPPORTED", "delivery does not support this execution mode")
     initial_delivery = journey.status == JourneyStatus.DELIVERY_READY
     followup_delivery = False
     if journey.status == JourneyStatus.SENT:
@@ -419,7 +474,7 @@ def _assert_preparation_records(
         _fail("ACCOUNT_NOT_SEND_ELIGIBLE", "account gate and priority do not permit delivery")
     if endpoint.journey_id != journey.id or endpoint.status != ChannelEndpointStatus.VALID:
         _fail("CHANNEL_NOT_VALID", "selected endpoint must be VALID for this Journey")
-    if not endpoint.provider_scenario_ref:
+    if journey.execution_mode == ExecutionMode.DRY_RUN and not endpoint.provider_scenario_ref:
         _fail("PROVIDER_SCENARIO_REF_MISSING", "endpoint provider scenario is not pinned")
     if endpoint.valid_until is not None and endpoint.valid_until <= now:
         _fail("CHANNEL_VALIDATION_EXPIRED", "selected endpoint validation has expired")
@@ -481,10 +536,11 @@ def _assert_prepared_matches(
     idempotency_key: str,
     business_offset_seconds: int,
 ) -> None:
+    live = journey.execution_mode == ExecutionMode.LIVE
     expected = {
         "provider_id": provider_id,
-        "execution_mode": ProviderExecutionMode.DRY_RUN,
-        "scenario_id": _scenario_ref(journey, endpoint),
+        "execution_mode": (ProviderExecutionMode.LIVE if live else ProviderExecutionMode.DRY_RUN),
+        "scenario_id": None if live else _scenario_ref(journey, endpoint),
         "organization_id": str(journey.organization_id),
         "journey_id": str(journey.id),
         "endpoint_id": endpoint.provider_endpoint_ref,
@@ -492,7 +548,7 @@ def _assert_prepared_matches(
         "action_version": action_version,
         "idempotency_key": idempotency_key,
         "business_offset_seconds": business_offset_seconds,
-        "simulation": True,
+        "simulation": not live,
     }
     for field, value in expected.items():
         if getattr(prepared, field) != value:
@@ -513,7 +569,7 @@ def _call_prepare(
     sender_identity_ref: str,
     business_offset_seconds: int,
 ) -> _PreparedInputs:
-    provider, _capabilities = _resolve_dry_run_provider(
+    provider, _capabilities = _resolve_submission_provider(
         registry,
         journey_mode=journey.execution_mode,
         provider_id=provider_id,
@@ -661,7 +717,7 @@ def prepare_delivery_attempt(
         idempotency_key=idempotency_key,
         now=now,
     )
-    _resolve_dry_run_provider(
+    _resolve_submission_provider(
         provider_registry,
         journey_mode=journey.execution_mode,
         provider_id=provider_id,
@@ -905,6 +961,91 @@ def _assert_runtime_fences(
     return current_snapshot_fence
 
 
+def _assert_campaign_delivery_authorization(
+    graph: _LockedGraph,
+    *,
+    amount: Decimal,
+    now: datetime,
+) -> CampaignDeliveryAuthorization | None:
+    """Re-verify the in-product Campaign authorization inside the send lock.
+
+    DRY_RUN/SANDBOX and simulated journeys keep the simulation ledger path
+    and are not gated.  A LIVE journey may only be submitted while an ACTIVE
+    client authorization exists and its frozen snapshot still matches the
+    current Campaign/Mandate/binding/product; any drift fails closed and
+    requires a fresh authorization.  The frozen budget cap also bounds this
+    attempt's amount.
+    """
+    journey = graph.journey
+    if journey.execution_mode != ExecutionMode.LIVE or journey.simulation:
+        return None
+    authorization = (
+        CampaignDeliveryAuthorization.objects.select_for_update()
+        .filter(
+            organization_id=journey.organization_id,
+            campaign_id=graph.campaign.id,
+            status=CampaignAuthorizationStatus.ACTIVE,
+        )
+        .order_by("-version")
+        .first()
+    )
+    if authorization is None:
+        _fail(
+            "CAMPAIGN_DELIVERY_AUTHORIZATION_REQUIRED",
+            "LIVE delivery requires an in-product Campaign authorization",
+        )
+    document = authorization.authorization_document
+    try:
+        authorized_budget = Decimal(str(document.get("budget_cap", "")))
+        authorized_daily_limit = int(document.get("daily_delivery_limit", -1))
+        authorized_target_count = int(document.get("target_count", -1))
+    except (TypeError, ValueError, ArithmeticError):
+        authorized_budget = Decimal("-1")
+        authorized_daily_limit = -1
+        authorized_target_count = -1
+    if (
+        document.get("schema_version") != CAMPAIGN_AUTHORIZATION_SCHEMA_VERSION
+        or document.get("organization_id") != str(journey.organization_id)
+        or document.get("campaign_id") != str(graph.campaign.id)
+        or document.get("campaign_version") != graph.campaign.version
+        or document.get("mandate_id") != str(graph.mandate.id)
+        or document.get("mandate_version") != graph.mandate.version
+        or document.get("runtime_binding_id") != str(graph.binding.id)
+        or document.get("activation_epoch") != graph.binding.activation_epoch
+        or document.get("binding_generation") != graph.binding.generation
+        or document.get("product_snapshot_id") != str(journey.product_snapshot_id)
+        or document.get("product_snapshot_hash") != journey.product_snapshot.content_hash
+        or graph.endpoint.endpoint_type not in document.get("allowed_channels", ())
+        or authorized_daily_limit < graph.mandate.daily_delivery_limit
+        or authorized_budget < graph.campaign.budget_cap
+        or authorized_budget < 0
+        or authorized_target_count < 0
+    ):
+        _fail(
+            "CAMPAIGN_AUTHORIZATION_STALE",
+            "Campaign authorization no longer matches the current Campaign/Mandate",
+        )
+    submitted = DeliveryAttempt.objects.filter(
+        journey__campaign_id=graph.campaign.id,
+        status__in=[
+            DeliveryAttemptStatus.SUBMITTED,
+            DeliveryAttemptStatus.SENT,
+            DeliveryAttemptStatus.DELIVERED,
+        ],
+    ).count()
+    if submitted >= authorized_target_count:
+        _fail(
+            "CAMPAIGN_AUTHORIZATION_TARGET_EXCEEDED",
+            "Campaign delivery would exceed the authorized target count",
+        )
+    if amount > authorized_budget:
+        _fail(
+            "CAMPAIGN_AUTHORIZATION_BUDGET_EXCEEDED",
+            "delivery amount exceeds the authorized Campaign budget",
+        )
+    return authorization
+
+
 def _active_suppression_exists(graph: _LockedGraph, *, now: datetime) -> bool:
     scopes = {
         "*",
@@ -1124,6 +1265,7 @@ def _authorization_fence_document(
     budget: BudgetReservation,
     frequency: FrequencyReservation,
     current_snapshot_fence,
+    campaign_authorization: CampaignDeliveryAuthorization | None = None,
 ) -> dict[str, object]:
     parent = graph.parent
     return {
@@ -1168,6 +1310,15 @@ def _authorization_fence_document(
         "provider_capabilities_hash": canonical_sha256(provider_capabilities),
         "budget_reservation_id": str(budget.id),
         "frequency_reservation_id": str(frequency.id),
+        "campaign_authorization_id": (
+            str(campaign_authorization.id) if campaign_authorization is not None else None
+        ),
+        "campaign_authorization_version": (
+            campaign_authorization.version if campaign_authorization is not None else None
+        ),
+        "campaign_authorization_hash": (
+            campaign_authorization.content_hash if campaign_authorization is not None else None
+        ),
     }
 
 
@@ -1207,16 +1358,17 @@ def _prepare_from_attempt(
     message = MessageVersion.objects.select_related("page_version").get(
         id=attempt.message_version_id
     )
-    provider, _capabilities = _resolve_dry_run_provider(
+    provider, _capabilities = _resolve_submission_provider(
         registry,
         journey_mode=journey.execution_mode,
         provider_id=provider_id,
     )
     profile = journey.account_profile
+    live = journey.execution_mode == ExecutionMode.LIVE
     try:
         target = TargetAccount(
-            execution_mode=ProviderExecutionMode.DRY_RUN,
-            scenario_id=_scenario_ref(journey, endpoint),
+            execution_mode=(ProviderExecutionMode.LIVE if live else ProviderExecutionMode.DRY_RUN),
+            scenario_id=None if live else _scenario_ref(journey, endpoint),
             account_key=journey.normalized_account_key,
             legal_name=profile["legal_name"],
             geographic_region=profile["geographic_region"],
@@ -1251,7 +1403,7 @@ def _prepare_from_attempt(
             or provider_endpoint.source_ref != endpoint.source_ref
             or provider_endpoint.authorization_basis.value != endpoint.authorization_basis
             or provider_endpoint.content_hash != endpoint.content_hash
-            or not provider_endpoint.simulation
+            or provider_endpoint.simulation != journey.simulation
         ):
             _fail(
                 "PROVIDER_ENDPOINT_REDISCOVERY_MISMATCH",
@@ -1359,6 +1511,11 @@ def _claim_attempt(
         provider_daily_limit=provider_capabilities.daily_limit,
         now=effective_now,
     )
+    campaign_authorization = _assert_campaign_delivery_authorization(
+        graph,
+        amount=amount,
+        now=effective_now,
+    )
     graph.journey.latest_delivery_attempt = attempt
     graph.journey.version += 1
     graph.journey.save(update_fields=["latest_delivery_attempt", "version", "updated_at"])
@@ -1369,6 +1526,7 @@ def _claim_attempt(
         budget=budget,
         frequency=frequency,
         current_snapshot_fence=current_snapshot_fence,
+        campaign_authorization=campaign_authorization,
     )
     attempt.authorization_fence_document = fence_document
     attempt.authorization_fence_version = AUTHORIZATION_FENCE_VERSION
@@ -1531,13 +1689,18 @@ def _validate_delivery_result(
     provider_id: str,
     prepared: PreparedDelivery,
 ) -> None:
+    # The result's simulation flag must match the prepared delivery it claims:
+    # DRY_RUN prepares expect a simulation receipt, LIVE prepares expect a real
+    # one (the client's Campaign authorization has already been re-verified).
     if (
         result.provider_id != provider_id
         or result.prepared_delivery_id != prepared.prepared_delivery_id
-        or not result.simulation
+        or result.simulation != prepared.simulation
     ):
         _fail("PROVIDER_DELIVERY_RESULT_SCOPE_MISMATCH", "provider result scope is invalid")
-    if result.customer_side_effect_count != 0:
+    # A simulation provider must never claim a customer-side effect; a real
+    # provider may report one (the send itself), so only DRY_RUN is bounded.
+    if prepared.simulation and result.customer_side_effect_count != 0:
         _fail(
             "DRY_RUN_EXTERNAL_SIDE_EFFECT_DETECTED",
             "simulation provider reported a customer-side effect",
@@ -1594,7 +1757,7 @@ def submit_delivery_attempt(
         attempt=seed,
         sender_identity_ref=sender_identity_ref,
     )
-    provider, capabilities = _resolve_dry_run_provider(
+    provider, capabilities = _resolve_submission_provider(
         provider_registry,
         journey_mode=seed.execution_mode,
         provider_id=provider_id,
@@ -1664,7 +1827,7 @@ def _apply_poll_status(
     if (
         result.provider_id != provider_id
         or result.delivery_id != attempt.provider_delivery_ref
-        or not result.simulation
+        or result.simulation != attempt.journey.simulation
     ):
         _fail("PROVIDER_POLL_RESULT_SCOPE_MISMATCH", "provider poll result scope is invalid")
     expected_hash = canonical_sha256(result.model_dump(mode="python", exclude={"content_hash"}))
@@ -1716,7 +1879,7 @@ def recover_delivery_attempt(
         _fail("DELIVERY_NOT_RECOVERABLE", "only SUBMITTED or UNKNOWN attempts can recover")
     if not attempt.authorization_fence:
         _fail("DELIVERY_AUTHORIZATION_FENCE_MISSING", "submitted attempt has no claim fence")
-    provider, _capabilities = _resolve_dry_run_provider(
+    provider, _capabilities = _resolve_submission_provider(
         provider_registry,
         journey_mode=attempt.execution_mode,
         provider_id=provider_id,

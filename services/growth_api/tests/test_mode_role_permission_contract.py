@@ -112,6 +112,9 @@ def test_worker_grants_and_boot_health_check_use_the_same_update_columns():
         "journeys.migrations.0013_delivery_authorization_fence_v2"
     )
     smtp_migration = import_module("journeys.migrations.0014_smtp_sandbox_durable_ledger")
+    authorization_model_migration = import_module(
+        "journeys.migrations.0016_campaigndeliveryauthorization_mode_isolation"
+    )
     supervisor_ledger_migration = import_module(
         "team_runtime.migrations.0012_program_supervisor_child_ledger_access"
     )
@@ -140,6 +143,9 @@ def test_worker_grants_and_boot_health_check_use_the_same_update_columns():
         migration_columns.setdefault(table, set()).update(columns)
     for table, columns in smtp_migration.UPDATE_COLUMNS.items():
         migration_columns.setdefault(table, set()).update(columns)
+    migration_columns[authorization_model_migration.TABLE] = set(
+        authorization_model_migration.UPDATE_COLUMNS
+    )
 
     assert migration_columns == HEALTH_CHECK_UPDATE_COLUMNS
     assert "recovery_count" in migration_columns["team_runtime_teamrun"]
@@ -178,6 +184,9 @@ def test_worker_boot_health_check_covers_portfolio_rls_and_grants():
     clock_migration = import_module("experiments.migrations.0004_simulation_clock_checkpoint")
     journey_migration = import_module("journeys.migrations.0002_mode_rls_least_privilege")
     smtp_migration = import_module("journeys.migrations.0014_smtp_sandbox_durable_ledger")
+    authorization_model_migration = import_module(
+        "journeys.migrations.0016_campaigndeliveryauthorization_mode_isolation"
+    )
     application_migration = import_module(
         "team_runtime.migrations.0010_journey_artifact_application_grants"
     )
@@ -197,6 +206,7 @@ def test_worker_boot_health_check_covers_portfolio_rls_and_grants():
         clock_migration.TABLE,
         *journey_migration.TABLES,
         *smtp_migration.TABLES,
+        authorization_model_migration.TABLE,
     }
     assert {
         *audit_read_migration.READ_TABLES,
@@ -208,6 +218,7 @@ def test_worker_boot_health_check_covers_portfolio_rls_and_grants():
         clock_migration.TABLE,
         *journey_migration.TABLES,
         *smtp_migration.TABLES,
+        authorization_model_migration.TABLE,
         *application_migration.READ_TABLES,
     } == HEALTH_CHECK_READ_TABLES
     assert {
@@ -221,6 +232,7 @@ def test_worker_boot_health_check_covers_portfolio_rls_and_grants():
         clock_migration.TABLE,
         *journey_migration.INSERT_TABLES,
         *smtp_migration.TABLES,
+        authorization_model_migration.TABLE,
         *application_migration.INSERT_TABLES,
     } == HEALTH_CHECK_INSERT_TABLES
     assert set(audit_migration.MODE_ROLES) == {

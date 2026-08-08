@@ -1692,3 +1692,127 @@ class FrequencyReservation(JourneyModeBoundModel):
         )
         if errors:
             raise ValidationError(errors)
+
+
+class CampaignAuthorizationStatus(models.TextChoices):
+    ACTIVE = "ACTIVE", "Active"
+    SUPERSEDED = "SUPERSEDED", "Superseded by a newer authorization"
+    REVOKED = "REVOKED", "Revoked by the operator"
+    EXPIRED = "EXPIRED", "Expired"
+
+
+class CampaignDeliveryAuthorization(TimeStampedUUIDModel):
+    """One client-side, campaign-level authorization to deliver the Campaign.
+
+    The client authorizes a Campaign once, in-product.  This row freezes the
+    selection rules and limits at that moment into an immutable
+    ``authorization_document`` (products, regions, account types, channel,
+    target count, budget, daily delivery limit, approved claims), so later
+    configuration drift cannot silently widen a delivery.  A new
+    authorization supersedes the previous one (versioned per campaign).
+
+    The send linearization point re-verifies that an ACTIVE authorization
+    exists and that the current Campaign/Mandate still matches its frozen
+    snapshot before any DeliveryAttempt may move PREPARED → SUBMITTED.
+    """
+
+    organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.PROTECT,
+        related_name="%(app_label)s_%(class)s_records",
+    )
+    execution_mode = models.CharField(max_length=16, choices=ExecutionMode)
+    simulation = models.BooleanField(default=False)
+    scenario = models.ForeignKey(
+        "portfolio.SimulationScenario",
+        on_delete=models.PROTECT,
+        related_name="%(app_label)s_%(class)s_records",
+        null=True,
+        blank=True,
+    )
+    campaign = models.ForeignKey(
+        "experiments.AutopilotCampaign",
+        on_delete=models.PROTECT,
+        related_name="delivery_authorizations",
+    )
+    version = models.PositiveBigIntegerField(default=1)
+    authorizer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="granted_campaign_delivery_authorizations",
+        null=True,
+        blank=True,
+    )
+    authorized_at = models.DateTimeField()
+    status = models.CharField(
+        max_length=16,
+        choices=CampaignAuthorizationStatus,
+        default=CampaignAuthorizationStatus.ACTIVE,
+    )
+    authorization_document = models.JSONField(default=dict)
+    content_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    superseded_by = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        related_name="superseded_authorizations",
+        null=True,
+        blank=True,
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoke_reason = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(execution_mode__in=ExecutionMode.values),
+                name="journeys_campaignauth_mode_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(simulation=False, scenario__isnull=True)
+                    | Q(
+                        simulation=True,
+                        scenario__isnull=False,
+                        execution_mode__in=[ExecutionMode.DRY_RUN, ExecutionMode.SANDBOX],
+                    )
+                ),
+                name="journeys_campaignauth_sim_valid",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "campaign", "version"],
+                name="journeys_campaignauth_version_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "campaign"],
+                condition=Q(status=CampaignAuthorizationStatus.ACTIVE),
+                name="journeys_campaignauth_one_active",
+            ),
+        ]
+        ordering = ["-version"]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        if self.simulation != bool(self.scenario_id):
+            errors["scenario"] = "simulation flag and scenario must agree."
+        if self.campaign_id and (
+            self.organization_id != self.campaign.organization_id
+            or self.execution_mode != self.campaign.execution_mode
+            or self.simulation != self.campaign.simulation
+            or self.scenario_id != self.campaign.scenario_id
+        ):
+            errors["campaign"] = "Authorization scope must match its Campaign."
+        errors.update(
+            _immutable_field_errors(
+                self,
+                (
+                    "campaign_id",
+                    "version",
+                    "authorized_at",
+                    "authorization_document",
+                    "content_hash",
+                ),
+            )
+        )
+        if errors:
+            raise ValidationError(errors)

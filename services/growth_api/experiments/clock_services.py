@@ -493,7 +493,9 @@ def persist_clock_checkpoint(
 
 def record_delivery_clock_checkpoint(attempt: DeliveryAttempt) -> ClockReceiptResult | None:
     experiment = _experiment_for_campaign(attempt.journey.campaign_id)
-    if experiment is None:
+    if experiment is None or experiment.execution_mode != ExecutionMode.DRY_RUN:
+        # LIVE/SANDBOX deliveries carry their own real or frozen timestamps;
+        # the simulation clock is a DRY_RUN offline-replay ledger only.
         return None
     timeline = _timeline_contract(experiment)
     return persist_clock_checkpoint(
@@ -507,7 +509,7 @@ def record_delivery_clock_checkpoint(attempt: DeliveryAttempt) -> ClockReceiptRe
 
 def record_event_clock_checkpoint(event: EngagementEvent) -> ClockReceiptResult | None:
     experiment = _experiment_for_campaign(event.journey.campaign_id)
-    if experiment is None:
+    if experiment is None or experiment.execution_mode != ExecutionMode.DRY_RUN:
         return None
     return persist_clock_checkpoint(
         experiment=experiment,
@@ -517,7 +519,7 @@ def record_event_clock_checkpoint(event: EngagementEvent) -> ClockReceiptResult 
 
 def record_followup_clock_checkpoint(schedule: FollowupSchedule) -> ClockReceiptResult | None:
     experiment = _experiment_for_campaign(schedule.journey.campaign_id)
-    if experiment is None:
+    if experiment is None or experiment.execution_mode != ExecutionMode.DRY_RUN:
         return None
     timeline = _timeline_contract(experiment)
     return persist_clock_checkpoint(

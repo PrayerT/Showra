@@ -70,6 +70,7 @@ MODE_TABLES = (
     "journeys_handoff",
     "journeys_budgetreservation",
     "journeys_frequencyreservation",
+    "journeys_campaigndeliveryauthorization",
 )
 
 # These rows intentionally use SANDBOX Journey lineage while performing a real,
@@ -468,6 +469,7 @@ READ_TABLES = {
     "journeys_handoff",
     "journeys_budgetreservation",
     "journeys_frequencyreservation",
+    "journeys_campaigndeliveryauthorization",
 }
 
 INSERT_TABLES = {
@@ -507,6 +509,7 @@ INSERT_TABLES = {
     "journeys_handoff",
     "journeys_budgetreservation",
     "journeys_frequencyreservation",
+    "journeys_campaigndeliveryauthorization",
 }
 
 UPDATE_COLUMNS = {
@@ -690,6 +693,13 @@ UPDATE_COLUMNS = {
         "status",
         "committed_at",
         "released_at",
+        "updated_at",
+    },
+    "journeys_campaigndeliveryauthorization": {
+        "status",
+        "superseded_by_id",
+        "revoked_at",
+        "revoke_reason",
         "updated_at",
     },
 }
