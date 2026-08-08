@@ -26,6 +26,12 @@ from domains.assets.models import Asset, AssetType
 from domains.assets.storage.local import _save_private, resolve_private_path
 from domains.capture.models import CaptureMedia
 
+# Imported for Celery autodiscovery; the implementation is kept separate from
+# model-generation tasks so its no-Provider boundary stays explicit.
+from .catalog_tasks import (  # noqa: F401
+    dispatch_catalog_product_snapshot_repairs,
+    refresh_catalog_product_snapshot,
+)
 from .image_normalization import (
     WHITE_BACKGROUND_NORMALIZATION_VERSION,
     normalize_white_background,
@@ -43,6 +49,10 @@ from .models import (
     SourceType,
     VariantAttributeValue,
 )
+
+# Imported for Celery autodiscovery; promotion drafts stay in a separate task
+# module because they can only call the promotion domain service, never publish.
+from .promotion_profile_tasks import process_promotion_profile_draft  # noqa: F401
 from .providers import Fixture3DProvider, FixtureTranslationProvider
 from .services import (
     category_lineage,
@@ -63,6 +73,7 @@ class ScenePlanValidationError(ProviderResponseError):
     def __init__(self, diagnostics: list[dict[str, Any]]) -> None:
         super().__init__("Scene plan does not satisfy its response schema")
         self.diagnostics = diagnostics
+
 
 TASKS = {
     LogicalTask.WHITE_BACKGROUND_EDIT.value: LogicalTask.WHITE_BACKGROUND_EDIT,
@@ -291,11 +302,7 @@ def _compact_scene_text(value: str, max_length: int) -> str:
         return compact
     clipped = compact[: max_length + 1]
     boundary = clipped.rfind(" ", 0, max_length + 1)
-    clipped = (
-        clipped[:boundary]
-        if boundary >= round(max_length * 0.75)
-        else clipped[:max_length]
-    )
+    clipped = clipped[:boundary] if boundary >= round(max_length * 0.75) else clipped[:max_length]
     return clipped.rstrip(" ,;:-")
 
 
@@ -350,9 +357,7 @@ def _repair_scene_plan(
     return repaired, changes
 
 
-def _scene_plan_diagnostics(
-    candidate: Any, schema: dict[str, Any]
-) -> list[dict[str, Any]]:
+def _scene_plan_diagnostics(candidate: Any, schema: dict[str, Any]) -> list[dict[str, Any]]:
     diagnostics = []
     for error in Draft202012Validator(schema).iter_errors(candidate):
         actual_length = (
@@ -684,9 +689,11 @@ def _persist_result(
     if framing_applied is not None:
         output["framing_applied"] = framing_applied
     if framing_applied is False:
-        output["framing_failure_reason"] = review_metadata.get("automatic", {}).get(
-            "framing", {}
-        ).get("fallback_reason", "unknown")
+        output["framing_failure_reason"] = (
+            review_metadata.get("automatic", {})
+            .get("framing", {})
+            .get("fallback_reason", "unknown")
+        )
     return output
 
 
@@ -724,20 +731,16 @@ def _enqueue_scene_after_white_background(
                     process_product_generation.delay(str(repair_job.id))
                 except Exception as error:
                     repair_job.status = GenerationJobStatus.FAILED_RETRYABLE
-                    repair_job.last_error_code = str(
-                        getattr(error, "code", type(error).__name__)
-                    )[:80]
-                    repair_job.save(
-                        update_fields=["status", "last_error_code", "updated_at"]
-                    )
+                    repair_job.last_error_code = str(getattr(error, "code", type(error).__name__))[
+                        :80
+                    ]
+                    repair_job.save(update_fields=["status", "last_error_code", "updated_at"])
             return
         Notification.objects.create(
             organization=product.organization,
             type="PRODUCT_ATTENTION_REQUIRED",
             title="白底图主体隔离需要审核",
-            message=(
-                "自动隔离修复后仍无法确认产品完整边界，场景图生成已安全停止。"
-            ),
+            message=("自动隔离修复后仍无法确认产品完整边界，场景图生成已安全停止。"),
             entity_type="Product",
             entity_id=product.id,
             action_url=f"/products/{product.id}",

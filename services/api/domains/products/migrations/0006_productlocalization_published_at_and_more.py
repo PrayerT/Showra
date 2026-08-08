@@ -6,7 +6,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("products", "0005_product_category_confidence_product_category_source"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

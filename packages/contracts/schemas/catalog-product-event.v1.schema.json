@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://showra.local/contracts/catalog-product-event.v1.schema.json",
+  "title": "Showra Catalog Product Event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "event_id",
+    "event_cursor",
+    "event_type",
+    "organization_id",
+    "product_id",
+    "snapshot_id",
+    "snapshot_version",
+    "sequence",
+    "occurred_at",
+    "changed_fields",
+    "payload"
+  ],
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_cursor": { "type": "integer", "minimum": 1 },
+    "event_type": {
+      "enum": [
+        "PRODUCT_PUBLISHED",
+        "PRODUCT_UPDATED",
+        "PRODUCT_ARCHIVED",
+        "PRODUCT_CAPACITY_CHANGED",
+        "PRODUCT_CERTIFICATION_CHANGED"
+      ]
+    },
+    "organization_id": { "type": "string", "format": "uuid" },
+    "product_id": { "type": "string", "format": "uuid" },
+    "snapshot_id": { "type": "string", "format": "uuid" },
+    "snapshot_version": { "type": "integer", "minimum": 1 },
+    "sequence": { "type": "integer", "minimum": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "changed_fields": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "payload": { "type": "object" }
+  }
+}

@@ -21,6 +21,11 @@ from domains.capture.models import CaptureMedia
 from domains.common.api import OrganizationContextMixin, idempotent_create, json_safe
 from domains.common.state_machine import InvalidStateTransition
 
+from .enterprise_declarations import (
+    EnterpriseDeclarationValidationError,
+    validate_allowed_regions,
+    validate_product_evidence_ids,
+)
 from .models import (
     AttributeDefinition,
     AttributeDefinitionStatus,
@@ -166,6 +171,7 @@ def _products(organization):
             "variants__attribute_values__attribute_definition",
             "assets",
             "localizations",
+            "promotion_profiles__outbound_claims",
         )
     )
 
@@ -1104,6 +1110,7 @@ class ProductCommercialFactView(OrganizationContextMixin, APIView):
         "price",
         "price_min",
         "price_max",
+        "allowed_regions",
         "moq",
         "lead_time_days",
         "trade_terms",
@@ -1116,10 +1123,24 @@ class ProductCommercialFactView(OrganizationContextMixin, APIView):
     def post(self, request, product_id, field_key):
         if field_key not in self.allowed_fields:
             raise NotFound()
-        product = get_object_or_404(_products(request.organization), id=product_id)
+        product = get_object_or_404(
+            _products(request.organization).select_for_update(of=("self",)),
+            id=product_id,
+        )
         serializer = CommercialFactUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        try:
+            evidence_ids = validate_product_evidence_ids(
+                organization=request.organization,
+                product=product,
+                evidence_ids=data["evidence_ids"],
+                require_non_empty=data["confirmation_status"] == "confirmed",
+            )
+            if field_key == "allowed_regions":
+                data["value"] = validate_allowed_regions(data["value"])
+        except EnterpriseDeclarationValidationError as error:
+            raise ValidationError({"evidence_ids": str(error)}) from error
         terms = dict(product.commercial_terms or {})
         before = {
             "value": (
@@ -1150,7 +1171,7 @@ class ProductCommercialFactView(OrganizationContextMixin, APIView):
             "source_type": (
                 "confirmed" if data["confirmation_status"] == "confirmed" else data["source_type"]
             ),
-            "evidence_ids": [str(item) for item in data["evidence_ids"]],
+            "evidence_ids": evidence_ids,
             "actor_id": request.user.id,
             "confirmed_at": (
                 timezone.now().isoformat() if data["confirmation_status"] == "confirmed" else None

@@ -290,6 +290,7 @@ class ProductSerializer(serializers.ModelSerializer):
     schema_state = serializers.SerializerMethodField()
     customer_ready = serializers.SerializerMethodField()
     customer_ready_reasons = serializers.SerializerMethodField()
+    promotion_profile = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -318,6 +319,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "schema_state",
             "customer_ready",
             "customer_ready_reasons",
+            "promotion_profile",
             "created_at",
             "updated_at",
         ]
@@ -345,6 +347,30 @@ class ProductSerializer(serializers.ModelSerializer):
 
     def get_customer_ready_reasons(self, product):
         return self._customer_ready_reasons(product)
+
+    def get_promotion_profile(self, product):
+        profiles = sorted(
+            product.promotion_profiles.all(),
+            key=lambda item: (item.version, item.created_at),
+            reverse=True,
+        )
+        latest = profiles[0] if profiles else None
+        published = next((item for item in profiles if item.status == "PUBLISHED"), None)
+        return {
+            "latest_profile_id": str(latest.id) if latest else None,
+            "latest_version": latest.version if latest else None,
+            "status": latest.status if latest else "NOT_CREATED",
+            "published_profile_id": str(published.id) if published else None,
+            "published_catalog_snapshot_id": (
+                str(published.published_catalog_snapshot_id)
+                if published and published.published_catalog_snapshot_id
+                else None
+            ),
+            "requires_enterprise_action": bool(
+                latest
+                and latest.status in {"AI_DRAFT", "PENDING_CONFIRMATION", "CONFIRMED", "STALE"}
+            ),
+        }
 
 
 PUBLIC_COMMERCIAL_FIELDS = {
