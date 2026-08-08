@@ -11,12 +11,39 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Reference = Annotated[
     str,
-    Field(min_length=1, max_length=192, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$"),
+    Field(
+        min_length=1,
+        max_length=192,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        description=(
+            "内部资源引用标识符，例如 product-snapshot:sintered-pm-gear:v1。"
+            "必须从输入 JSON 中逐字原样复制现有的引用值，禁止改写、翻译、"
+            "添加空格或发明新值；引用未出现在输入中时留空字符串。"
+        ),
+    ),
 ]
-ContentHash = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+ContentHash = Annotated[
+    str,
+    Field(
+        pattern=r"^[a-f0-9]{64}$",
+        description=(
+            "64 位小写十六进制内容指纹（SHA-256）。必须从输入 JSON 中逐字原样"
+            "复制现有的哈希值，禁止计算、缩写或发明；输入中不存在时使用"
+            "64 个连续的小写字母 f。"
+        ),
+    ),
+]
 ReasonCode = Annotated[
     str,
-    Field(min_length=1, max_length=96, pattern=r"^[A-Z][A-Z0-9_]*$"),
+    Field(
+        min_length=1,
+        max_length=96,
+        pattern=r"^[A-Z][A-Z0-9_]*$",
+        description=(
+            "全大写下划线分隔的原因代码，例如 READY_PRODUCT_CANDIDATE。"
+            "只能从输入中已有的代码或提示给定的候选代码中选择，禁止发明新代码。"
+        ),
+    ),
 ]
 
 

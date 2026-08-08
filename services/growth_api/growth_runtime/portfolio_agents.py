@@ -24,6 +24,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from temporalio.common import RetryPolicy
 from temporalio.workflow import ActivityConfig
 
+from .llm import real_model_or
 from .portfolio_contracts import (
     GrowthLeadOutputV1,
     MarketResearchOutputV1,
@@ -229,9 +230,11 @@ def _growth_lead_model(messages: list[ModelMessage], info: AgentInfo) -> ModelRe
 
 
 portfolio_strategist_agent = Agent(
-    FunctionModel(
-        _portfolio_strategist_model,
-        model_name="showra-growth-portfolio-strategist-offline-v1",
+    real_model_or(
+        FunctionModel(
+            _portfolio_strategist_model,
+            model_name="showra-growth-portfolio-strategist-offline-v1",
+        ),
     ),
     output_type=PortfolioStrategistOutputV1,
     name=PORTFOLIO_STRATEGIST_AGENT_V1,
@@ -246,9 +249,11 @@ portfolio_strategist_agent = Agent(
 
 
 market_researcher_agent = Agent(
-    FunctionModel(
-        _market_research_model,
-        model_name="showra-growth-market-researcher-offline-v1",
+    real_model_or(
+        FunctionModel(
+            _market_research_model,
+            model_name="showra-growth-market-researcher-offline-v1",
+        ),
     ),
     output_type=MarketResearchOutputV1,
     name=MARKET_RESEARCHER_AGENT_V1,
@@ -263,6 +268,7 @@ market_researcher_agent = Agent(
 
 
 risk_reviewer_agent = Agent(
+    # 保持确定性：BLOCK/REVIEW/ALLOW 是发送门槛输入，不允许真实模型覆盖。
     FunctionModel(
         _risk_review_model,
         model_name="showra-growth-risk-reviewer-offline-v1",
@@ -280,9 +286,11 @@ risk_reviewer_agent = Agent(
 
 
 growth_lead_agent = Agent(
-    FunctionModel(
-        _growth_lead_model,
-        model_name="showra-growth-growth-lead-offline-v1",
+    real_model_or(
+        FunctionModel(
+            _growth_lead_model,
+            model_name="showra-growth-growth-lead-offline-v1",
+        ),
     ),
     output_type=GrowthLeadOutputV1,
     name=GROWTH_LEAD_AGENT_V1,

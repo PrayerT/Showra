@@ -26,6 +26,7 @@ from .journey_names import (
     ENGAGEMENT_AGENT_V1,
     EXPERIMENT_MANAGER_AGENT_V1,
 )
+from .llm import real_model_or
 
 JOURNEY_AGENT_ACTIVITY_CONFIG: ActivityConfig = {
     "schedule_to_close_timeout": timedelta(seconds=20),
@@ -103,19 +104,21 @@ def _proposal_model(
 
 
 account_researcher_agent = Agent(
-    FunctionModel(
-        _proposal_model(
-            role="ACCOUNT_RESEARCHER",
-            artifact_type="ACCOUNT_RESEARCH_PROPOSAL",
-            payload_ref="journey-account-research:sintera-slice3:v1",
-            payload_hash="1" * 64,
-            proposed_action="DISCOVER_AND_SCREEN",
-            reason_codes=[
-                "EVIDENCE_BACKED_ACCOUNT_RESEARCH_PROPOSED",
-                "DETERMINISTIC_ACCOUNT_GATES_REQUIRED",
-            ],
+    real_model_or(
+        FunctionModel(
+            _proposal_model(
+                role="ACCOUNT_RESEARCHER",
+                artifact_type="ACCOUNT_RESEARCH_PROPOSAL",
+                payload_ref="journey-account-research:sintera-slice3:v1",
+                payload_hash="1" * 64,
+                proposed_action="DISCOVER_AND_SCREEN",
+                reason_codes=[
+                    "EVIDENCE_BACKED_ACCOUNT_RESEARCH_PROPOSED",
+                    "DETERMINISTIC_ACCOUNT_GATES_REQUIRED",
+                ],
+            ),
+            model_name="showra-growth-account-researcher-offline-v1",
         ),
-        model_name="showra-growth-account-researcher-offline-v1",
     ),
     output_type=JourneyAgentProposalV1,
     name=ACCOUNT_RESEARCHER_AGENT_V1,
@@ -129,19 +132,21 @@ account_researcher_agent = Agent(
 )
 
 content_specialist_agent = Agent(
-    FunctionModel(
-        _proposal_model(
-            role="CONTENT_SPECIALIST",
-            artifact_type="CONTENT_PLAN",
-            payload_ref="journey-content-plan:sintera-pm-dfm:v1",
-            payload_hash="2" * 64,
-            proposed_action="PREPARE_AND_DELIVER",
-            reason_codes=[
-                "APPROVED_CLAIM_REFERENCES_ONLY",
-                "DETERMINISTIC_CLAIM_AUDIT_REQUIRED",
-            ],
+    real_model_or(
+        FunctionModel(
+            _proposal_model(
+                role="CONTENT_SPECIALIST",
+                artifact_type="CONTENT_PLAN",
+                payload_ref="journey-content-plan:sintera-pm-dfm:v1",
+                payload_hash="2" * 64,
+                proposed_action="PREPARE_AND_DELIVER",
+                reason_codes=[
+                    "APPROVED_CLAIM_REFERENCES_ONLY",
+                    "DETERMINISTIC_CLAIM_AUDIT_REQUIRED",
+                ],
+            ),
+            model_name="showra-growth-content-specialist-offline-v1",
         ),
-        model_name="showra-growth-content-specialist-offline-v1",
     ),
     output_type=JourneyAgentProposalV1,
     name=CONTENT_SPECIALIST_AGENT_V1,
@@ -155,19 +160,21 @@ content_specialist_agent = Agent(
 )
 
 experiment_manager_agent = Agent(
-    FunctionModel(
-        _proposal_model(
-            role="EXPERIMENT_MANAGER",
-            artifact_type="EXPERIMENT_EXECUTION_PLAN",
-            payload_ref="journey-followup-plan:one-after-72h:v1",
-            payload_hash="3" * 64,
-            proposed_action="SCHEDULE_FOLLOWUP",
-            reason_codes=[
-                "ONE_FOLLOWUP_AFTER_72H_PROPOSED",
-                "DETERMINISTIC_LIMITS_REQUIRED",
-            ],
+    real_model_or(
+        FunctionModel(
+            _proposal_model(
+                role="EXPERIMENT_MANAGER",
+                artifact_type="EXPERIMENT_EXECUTION_PLAN",
+                payload_ref="journey-followup-plan:one-after-72h:v1",
+                payload_hash="3" * 64,
+                proposed_action="SCHEDULE_FOLLOWUP",
+                reason_codes=[
+                    "ONE_FOLLOWUP_AFTER_72H_PROPOSED",
+                    "DETERMINISTIC_LIMITS_REQUIRED",
+                ],
+            ),
+            model_name="showra-growth-experiment-manager-offline-v1",
         ),
-        model_name="showra-growth-experiment-manager-offline-v1",
     ),
     output_type=JourneyAgentProposalV1,
     name=EXPERIMENT_MANAGER_AGENT_V1,
@@ -181,19 +188,21 @@ experiment_manager_agent = Agent(
 )
 
 engagement_agent = Agent(
-    FunctionModel(
-        _proposal_model(
-            role="ENGAGEMENT_AGENT",
-            artifact_type="ENGAGEMENT_PLAN",
-            payload_ref="journey-engagement-plan:sintera-slice3:v1",
-            payload_hash="4" * 64,
-            proposed_action="APPLY_EVENTS_AND_FOLLOWUP",
-            reason_codes=[
-                "EVENT_BRANCH_ACTIONS_PROPOSED",
-                "STOP_LATCH_AND_POLICY_APPLICATION_REQUIRED",
-            ],
+    real_model_or(
+        FunctionModel(
+            _proposal_model(
+                role="ENGAGEMENT_AGENT",
+                artifact_type="ENGAGEMENT_PLAN",
+                payload_ref="journey-engagement-plan:sintera-slice3:v1",
+                payload_hash="4" * 64,
+                proposed_action="APPLY_EVENTS_AND_FOLLOWUP",
+                reason_codes=[
+                    "EVENT_BRANCH_ACTIONS_PROPOSED",
+                    "STOP_LATCH_AND_POLICY_APPLICATION_REQUIRED",
+                ],
+            ),
+            model_name="showra-growth-engagement-agent-offline-v1",
         ),
-        model_name="showra-growth-engagement-agent-offline-v1",
     ),
     output_type=JourneyAgentProposalV1,
     name=ENGAGEMENT_AGENT_V1,

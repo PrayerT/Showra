@@ -33,6 +33,7 @@ from .journey_names import (
     PROGRAM_EXPERIMENT_MANAGER_AGENT_V2,
     PROGRAM_OUTCOME_AGENT_V2,
 )
+from .llm import real_model_or
 
 PROGRAM_JOURNEY_AGENT_ACTIVITY_CONFIG_V2: ActivityConfig = {
     "schedule_to_close_timeout": timedelta(seconds=20),
@@ -127,19 +128,21 @@ def _proposal_model(
 
 
 program_account_researcher_agent = Agent(
-    FunctionModel(
-        _proposal_model(
-            role="ACCOUNT_RESEARCHER",
-            artifact_type="ACCOUNT_RESEARCH_PROPOSAL",
-            payload_ref="program-journey-account-research:sintera-slice4:v2",
-            payload_hash="5" * 64,
-            proposed_action="DISCOVER_AND_SCREEN",
-            reason_codes=[
-                "PROGRAM_ACCOUNT_RESEARCH_PROPOSED",
-                "CROSS_CAMPAIGN_SUPPRESSION_REQUIRED",
-            ],
+    real_model_or(
+        FunctionModel(
+            _proposal_model(
+                role="ACCOUNT_RESEARCHER",
+                artifact_type="ACCOUNT_RESEARCH_PROPOSAL",
+                payload_ref="program-journey-account-research:sintera-slice4:v2",
+                payload_hash="5" * 64,
+                proposed_action="DISCOVER_AND_SCREEN",
+                reason_codes=[
+                    "PROGRAM_ACCOUNT_RESEARCH_PROPOSED",
+                    "CROSS_CAMPAIGN_SUPPRESSION_REQUIRED",
+                ],
+            ),
+            model_name="showra-growth-program-account-researcher-offline-v2",
         ),
-        model_name="showra-growth-program-account-researcher-offline-v2",
     ),
     output_type=JourneyAgentProposalV1,
     name=PROGRAM_ACCOUNT_RESEARCHER_AGENT_V2,
@@ -153,19 +156,21 @@ program_account_researcher_agent = Agent(
 )
 
 program_content_specialist_agent = Agent(
-    FunctionModel(
-        _proposal_model(
-            role="CONTENT_SPECIALIST",
-            artifact_type="CONTENT_PLAN",
-            payload_ref="program-journey-content-plan:sintera-pm-dfm:v2",
-            payload_hash="6" * 64,
-            proposed_action="PREPARE_AND_DELIVER",
-            reason_codes=[
-                "VALIDATED_PLAYBOOK_REFERENCED",
-                "DETERMINISTIC_CLAIM_AUDIT_REQUIRED",
-            ],
+    real_model_or(
+        FunctionModel(
+            _proposal_model(
+                role="CONTENT_SPECIALIST",
+                artifact_type="CONTENT_PLAN",
+                payload_ref="program-journey-content-plan:sintera-pm-dfm:v2",
+                payload_hash="6" * 64,
+                proposed_action="PREPARE_AND_DELIVER",
+                reason_codes=[
+                    "VALIDATED_PLAYBOOK_REFERENCED",
+                    "DETERMINISTIC_CLAIM_AUDIT_REQUIRED",
+                ],
+            ),
+            model_name="showra-growth-program-content-specialist-offline-v2",
         ),
-        model_name="showra-growth-program-content-specialist-offline-v2",
     ),
     output_type=JourneyAgentProposalV1,
     name=PROGRAM_CONTENT_SPECIALIST_AGENT_V2,
@@ -179,19 +184,21 @@ program_content_specialist_agent = Agent(
 )
 
 program_experiment_manager_agent = Agent(
-    FunctionModel(
-        _proposal_model(
-            role="EXPERIMENT_MANAGER",
-            artifact_type="EXPERIMENT_EXECUTION_PLAN",
-            payload_ref="program-journey-followup-plan:one-after-72h:v2",
-            payload_hash="7" * 64,
-            proposed_action="SCHEDULE_FOLLOWUP",
-            reason_codes=[
-                "PROGRAM_REMAINING_CAPS_REQUIRED",
-                "ONE_FOLLOWUP_AFTER_72H_PROPOSED",
-            ],
+    real_model_or(
+        FunctionModel(
+            _proposal_model(
+                role="EXPERIMENT_MANAGER",
+                artifact_type="EXPERIMENT_EXECUTION_PLAN",
+                payload_ref="program-journey-followup-plan:one-after-72h:v2",
+                payload_hash="7" * 64,
+                proposed_action="SCHEDULE_FOLLOWUP",
+                reason_codes=[
+                    "PROGRAM_REMAINING_CAPS_REQUIRED",
+                    "ONE_FOLLOWUP_AFTER_72H_PROPOSED",
+                ],
+            ),
+            model_name="showra-growth-program-experiment-manager-offline-v2",
         ),
-        model_name="showra-growth-program-experiment-manager-offline-v2",
     ),
     output_type=JourneyAgentProposalV1,
     name=PROGRAM_EXPERIMENT_MANAGER_AGENT_V2,
@@ -205,19 +212,21 @@ program_experiment_manager_agent = Agent(
 )
 
 program_engagement_agent = Agent(
-    FunctionModel(
-        _proposal_model(
-            role="ENGAGEMENT_AGENT",
-            artifact_type="ENGAGEMENT_PLAN",
-            payload_ref="program-journey-engagement-plan:sintera-slice4:v2",
-            payload_hash="8" * 64,
-            proposed_action="APPLY_EVENTS_AND_FOLLOWUP",
-            reason_codes=[
-                "PROGRAM_EVENT_BRANCH_ACTIONS_PROPOSED",
-                "STOP_LATCH_AND_POLICY_APPLICATION_REQUIRED",
-            ],
+    real_model_or(
+        FunctionModel(
+            _proposal_model(
+                role="ENGAGEMENT_AGENT",
+                artifact_type="ENGAGEMENT_PLAN",
+                payload_ref="program-journey-engagement-plan:sintera-slice4:v2",
+                payload_hash="8" * 64,
+                proposed_action="APPLY_EVENTS_AND_FOLLOWUP",
+                reason_codes=[
+                    "PROGRAM_EVENT_BRANCH_ACTIONS_PROPOSED",
+                    "STOP_LATCH_AND_POLICY_APPLICATION_REQUIRED",
+                ],
+            ),
+            model_name="showra-growth-program-engagement-agent-offline-v2",
         ),
-        model_name="showra-growth-program-engagement-agent-offline-v2",
     ),
     output_type=JourneyAgentProposalV1,
     name=PROGRAM_ENGAGEMENT_AGENT_V2,
@@ -255,9 +264,11 @@ def _outcome_model(*, model_name: str):
 
 
 program_outcome_agent = Agent(
-    FunctionModel(
-        _outcome_model(model_name="showra-growth-program-outcome-offline-v2"),
-        model_name="showra-growth-program-outcome-offline-v2",
+    real_model_or(
+        FunctionModel(
+            _outcome_model(model_name="showra-growth-program-outcome-offline-v2"),
+            model_name="showra-growth-program-outcome-offline-v2",
+        ),
     ),
     output_type=OutcomeRecommendationV1,
     name=PROGRAM_OUTCOME_AGENT_V2,
