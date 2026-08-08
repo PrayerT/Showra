@@ -29,6 +29,7 @@ import {
   Sparkles,
   Target,
   UserRound,
+  Wallet,
   Workflow,
   XCircle,
 } from "lucide-react";
@@ -56,6 +57,8 @@ import {
   getProspectJourneyInspection,
   getGrowthSessionSnapshot,
   getJourneyOperationsView,
+  getProviderHealthView,
+  getBudgetStatusView,
   loginGrowth,
   onGrowthAuthenticationExpired,
   pollGrowthRuntimeCommand,
@@ -73,6 +76,8 @@ import {
   type Handoff,
   type HandoffResolutionAction,
   type JourneyOperationsView,
+  type ProviderHealthView,
+  type BudgetStatusView,
   type ProductMarketHypothesis,
   type ProspectJourney,
   type ProspectJourneyDetail,
@@ -89,6 +94,8 @@ interface ConsoleState {
   portfolio: ResourceState<GrowthPortfolioView>;
   control: ResourceState<GrowthControlPlaneView>;
   journeys: ResourceState<JourneyOperationsView>;
+  providerHealth: ResourceState<ProviderHealthView>;
+  budgetStatus: ResourceState<BudgetStatusView>;
 }
 
 interface AuthenticatedIdentity {
@@ -108,6 +115,8 @@ const initialState: ConsoleState = {
   portfolio: { kind: "loading" },
   control: { kind: "loading" },
   journeys: { kind: "loading" },
+  providerHealth: { kind: "loading" },
+  budgetStatus: { kind: "loading" },
 };
 
 const pageTitles: Record<MainPage, { eyebrow: string; title: string }> = {
@@ -1358,12 +1367,16 @@ function OperationsPage({
   control,
   journeys,
   health,
+  providerHealth,
+  budgetStatus,
   onRetry,
 }: {
   portfolio: ResourceState<GrowthPortfolioView>;
   control: ResourceState<GrowthControlPlaneView>;
   journeys: ResourceState<JourneyOperationsView>;
   health: ResourceState<GrowthHealth>;
+  providerHealth: ResourceState<ProviderHealthView>;
+  budgetStatus: ResourceState<BudgetStatusView>;
   onRetry: () => void;
 }) {
   if (portfolio.kind === "loading") {
@@ -2111,6 +2124,257 @@ function OperationsPage({
             </article>
           </div>
         )}
+      </section>
+
+      <section aria-labelledby="provider-health-title">
+        <SectionHeading
+          id="provider-health-title"
+          kicker="真实 Provider 与 Mandate 预算"
+          title="发送链路与预算状态"
+          aside={
+            <span className="scope-note">
+              {dashboard.scope.execution_mode === "LIVE"
+                ? "LIVE 视图 · 只统计真实持久化记录"
+                : "模式视图 · 不参与 LIVE KPI"}
+            </span>
+          }
+        />
+        <div className="two-column provider-dashboard">
+          <article className="surface-card provider-health-card">
+            <div className="card-title-row">
+              <div className="card-icon">
+                <Activity size={20} aria-hidden="true" />
+              </div>
+              {providerHealth.kind === "ready" && (
+                <span
+                  className={`health-dot ${providerHealth.data.runtime.healthy ? "ok" : "bad"}`}
+                >
+                  {providerHealth.data.runtime.healthy ? "运行健康" : "运行异常"}
+                </span>
+              )}
+            </div>
+            <h3>Provider 健康度</h3>
+            {providerHealth.kind === "loading" && (
+              <StatePanel
+                kind="loading"
+                title="正在读取 Provider 健康度"
+                message="同步发送尝试、Provider 回执与运行时心跳。"
+              />
+            )}
+            {providerHealth.kind === "error" && (
+              <StatePanel
+                kind="error"
+                title="Provider 健康度暂不可读"
+                message={providerHealth.message}
+                onRetry={onRetry}
+              />
+            )}
+            {providerHealth.kind === "ready" && (
+              <>
+                <dl className="compact-definitions">
+                  <div>
+                    <dt>运行时绑定</dt>
+                    <dd>{compactRef(providerHealth.data.runtime.binding_id)}</dd>
+                  </div>
+                  <div>
+                    <dt>期望 / 观测状态</dt>
+                    <dd>
+                      {providerHealth.data.runtime.desired_state ?? "未确认"} /{" "}
+                      {providerHealth.data.runtime.observed_state ?? "未确认"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>最后心跳</dt>
+                    <dd>{formatTime(providerHealth.data.runtime.last_heartbeat_at)}</dd>
+                  </div>
+                </dl>
+                {providerHealth.data.providers.length ? (
+                  <table className="provider-table">
+                    <thead>
+                      <tr>
+                        <th>Provider</th>
+                        <th>已送达</th>
+                        <th>已发送</th>
+                        <th>失败</th>
+                        <th>事件</th>
+                        <th>最后活动</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {providerHealth.data.providers.map((provider) => (
+                        <tr key={provider.provider_id}>
+                          <td>
+                            <strong>{provider.provider_id}</strong>
+                          </td>
+                          <td>{provider.delivered}</td>
+                          <td>{provider.sent}</td>
+                          <td>{provider.failed}</td>
+                          <td>{provider.event_count}</td>
+                          <td>{formatTime(provider.last_activity_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="empty-copy">当前视图尚无真实发送记录；模拟账本不会计入。</p>
+                )}
+                {providerHealth.data.recent_receipts.length > 0 && (
+                  <details className="receipts-details">
+                    <summary>最近 Provider 回执（{providerHealth.data.recent_receipts.length}）</summary>
+                    <ul className="receipt-list">
+                      {providerHealth.data.recent_receipts.map((receipt) => (
+                        <li key={`${receipt.journey_id}-${receipt.attempted_at}`}>
+                          <span>
+                            <strong>{compactRef(receipt.journey_id)}</strong>
+                            <small>{receipt.provider_id}</small>
+                          </span>
+                          <span>
+                            <StatusBadge value={receipt.status} />
+                            <small>
+                              {compactRef(receipt.provider_delivery_ref, 10)} ·{" "}
+                              {compactRef(receipt.provider_receipt_ref, 10)}
+                            </small>
+                          </span>
+                          <time>{formatTime(receipt.attempted_at)}</time>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </>
+            )}
+          </article>
+          <article className="surface-card budget-card">
+            <div className="card-title-row">
+              <div className="card-icon">
+                <Wallet size={20} aria-hidden="true" />
+              </div>
+              {budgetStatus.kind === "ready" && (
+                <span
+                  className={`budget-state ${
+                    budgetStatus.data.budget_state === "EXHAUSTED"
+                      ? "exhausted"
+                      : budgetStatus.data.budget_state === "NO_MANDATE"
+                        ? "empty"
+                        : "ok"
+                  }`}
+                >
+                  {budgetStatus.data.budget_state === "EXHAUSTED"
+                    ? "预算已耗尽"
+                    : budgetStatus.data.budget_state === "NO_MANDATE"
+                      ? "未激活 Mandate"
+                      : "预算充足"}
+                </span>
+              )}
+            </div>
+            <h3>Mandate 预算占用</h3>
+            {budgetStatus.kind === "loading" && (
+              <StatePanel
+                kind="loading"
+                title="正在读取预算状态"
+                message="汇总 RESERVED/COMMITTED 预留与活动 Mandate 上限。"
+              />
+            )}
+            {budgetStatus.kind === "error" && (
+              <StatePanel
+                kind="error"
+                title="预算状态暂不可读"
+                message={budgetStatus.message}
+                onRetry={onRetry}
+              />
+            )}
+            {budgetStatus.kind === "ready" &&
+              (budgetStatus.data.budget_state === "NO_MANDATE" ? (
+                <p className="empty-copy">
+                  尚未激活 Mandate；激活后这里展示真实预算占用与 EXHAUSTED 信号。
+                </p>
+              ) : (
+                <>
+                  <dl className="compact-definitions">
+                    <div>
+                      <dt>Mandate</dt>
+                      <dd>{compactRef(budgetStatus.data.mandate_id)}</dd>
+                    </div>
+                    <div>
+                      <dt>总预算</dt>
+                      <dd>
+                        {formatMoney(budgetStatus.data.total_budget)} {budgetStatus.data.currency}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>已预留 / 笔数</dt>
+                      <dd>
+                        {formatMoney(budgetStatus.data.reserved_total)} {budgetStatus.data.currency} ·{" "}
+                        {budgetStatus.data.reservation_count} 笔
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>预算周期</dt>
+                      <dd>{budgetStatus.data.budget_period ?? "未配置"}</dd>
+                    </div>
+                    <div>
+                      <dt>更新时间</dt>
+                      <dd>{formatTime(budgetStatus.data.updated_at)}</dd>
+                    </div>
+                  </dl>
+                  {budgetStatus.data.budget_state === "EXHAUSTED" && (
+                    <p className="inline-warning" role="note">
+                      <AlertTriangle size={15} aria-hidden="true" />
+                      预留已达 Mandate 上限：确定性决策将建议 PAUSE，直到预算释放或上调。
+                    </p>
+                  )}
+                </>
+              ))}
+          </article>
+        </div>
+      </section>
+
+      <section className="pilot-guide" aria-labelledby="pilot-guide-title">
+        <SectionHeading
+          id="pilot-guide-title"
+          kicker="甲方试点验收"
+          title="五分钟完成一次完整闭环"
+        />
+        <ol className="pilot-steps">
+          <li>
+            <strong>登录并选择供应商组织</strong>
+            <span>左上角账号菜单；角色需为 OPERATOR 或 ORG_ADMIN。</span>
+          </li>
+          <li>
+            <strong>激活 Mandate</strong>
+            <span>Autopilot 页选择产品—市场组合、目标与预算后启动。</span>
+          </li>
+          <li>
+            <strong>查看真实 Journey</strong>
+            <span>Operations 页展示来源、选择理由、门槛与证据；数值标注 LIVE、来源与更新时间。</span>
+          </li>
+          <li>
+            <strong>活动级授权 Campaign</strong>
+            <span>真实外发必须先授权；未授权的发送一律 BLOCK。</span>
+          </li>
+          <li>
+            <strong>处理 Handoff</strong>
+            <span>异常与热机会转人工接管，可接受或解决。</span>
+          </li>
+        </ol>
+        <div className="pilot-notes">
+          <p>
+            <ShieldCheck size={15} aria-hidden="true" />
+            真实外发必须在产品内完成活动级授权；AI 建议不会自动成为发送许可。
+          </p>
+          <p>
+            <PauseCircle size={15} aria-hidden="true" />
+            随时可在 Autopilot 页对 Mandate 执行 PAUSE/STOP 停止自主运行。
+          </p>
+          <p>
+            <Clock3 size={15} aria-hidden="true" />
+            Provider 与预算数据每 30 秒自动刷新；失败时保留当前数据并停止自动刷新，可用右上角手动刷新。
+          </p>
+          <p>
+            <FlaskConical size={15} aria-hidden="true" />
+            当前为 {dashboard.scope.execution_mode} 视图：模拟数据与 LIVE KPI 严格隔离。
+          </p>
+        </div>
       </section>
 
       <footer className="data-footnote">
@@ -3076,7 +3340,66 @@ export default function App() {
         }));
       }
     }
+
+    try {
+      const [providerHealth, budgetStatus] = await Promise.all([
+        getProviderHealthView(portfolioView.dashboard.scope, signal),
+        getBudgetStatusView(portfolioView.dashboard.scope, signal),
+      ]);
+      if (!signal?.aborted) {
+        setState((current) => ({
+          ...current,
+          providerHealth: { kind: "ready", data: providerHealth },
+          budgetStatus: { kind: "ready", data: budgetStatus },
+        }));
+      }
+    } catch (error) {
+      if (!signal?.aborted) {
+        setState((current) => ({
+          ...current,
+          providerHealth: { kind: "error", message: errorMessage(error) },
+          budgetStatus: { kind: "error", message: errorMessage(error) },
+        }));
+      }
+    }
   }, []);
+
+  // 只刷新 Provider 健康度与预算状态的轻量轮询，不动其他页面状态；
+  // 失败时抛给调用方，由轮询层停止自动刷新并降级为手动刷新。
+  const refreshDashboard = useCallback(
+    async (signal?: AbortSignal): Promise<void> => {
+      if (state.portfolio.kind !== "ready") return;
+      const [providerHealth, budgetStatus] = await Promise.all([
+        getProviderHealthView(state.portfolio.data.dashboard.scope, signal),
+        getBudgetStatusView(state.portfolio.data.dashboard.scope, signal),
+      ]);
+      if (!signal?.aborted) {
+        setState((current) => ({
+          ...current,
+          providerHealth: { kind: "ready", data: providerHealth },
+          budgetStatus: { kind: "ready", data: budgetStatus },
+        }));
+      }
+    },
+    [state.portfolio],
+  );
+
+  useEffect(() => {
+    if (identity.kind !== "ready" || page !== "operations") return undefined;
+    const controller = new AbortController();
+    const intervalId = window.setInterval(() => {
+      // 页面不可见时不轮询，避免后台无谓请求。
+      if (document.visibilityState !== "visible") return;
+      void refreshDashboard(controller.signal).catch(() => {
+        // 自动刷新失败：保留当前数据并停止轮询，手动刷新仍可用。
+        window.clearInterval(intervalId);
+      });
+    }, 30_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(intervalId);
+    };
+  }, [identity, page, refreshDashboard]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -3273,6 +3596,8 @@ export default function App() {
               control={state.control}
               journeys={state.journeys}
               health={state.health}
+              providerHealth={state.providerHealth}
+              budgetStatus={state.budgetStatus}
               onRetry={() => void loadConsole()}
             />
           )}

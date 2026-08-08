@@ -601,6 +601,56 @@ export interface JourneyOperationsView {
   latestStrategy: SearchRoundStrategyDecision | null;
 }
 
+export interface ProviderHealthSlot {
+  provider_id: string;
+  delivered: number;
+  sent: number;
+  failed: number;
+  submitted: number;
+  unknown: number;
+  event_count: number;
+  last_activity_at: string | null;
+}
+
+export interface ProviderRuntimeHealth {
+  binding_id: string | null;
+  desired_state: string | null;
+  observed_state: string | null;
+  last_heartbeat_at: string | null;
+  started_at: string | null;
+  stopped_at: string | null;
+  healthy: boolean;
+}
+
+export interface ProviderReceiptRef {
+  journey_id: string;
+  provider_id: string;
+  status: string;
+  provider_delivery_ref: string;
+  provider_receipt_ref: string;
+  attempted_at: string | null;
+}
+
+export interface ProviderHealthView {
+  providers: ProviderHealthSlot[];
+  runtime: ProviderRuntimeHealth;
+  recent_receipts: ProviderReceiptRef[];
+}
+
+export type BudgetState = "OK" | "EXHAUSTED" | "NO_MANDATE";
+
+export interface BudgetStatusView {
+  mandate_id: string | null;
+  mandate_version: number | null;
+  total_budget: string | null;
+  currency: string | null;
+  budget_period: string | null;
+  reserved_total: string | null;
+  budget_state: BudgetState;
+  reservation_count: number;
+  updated_at: string | null;
+}
+
 export interface CursorPage<T> {
   count: number;
   limit: number;
@@ -923,6 +973,26 @@ export async function getJourneyOperationsView(
     handoffs: newestFirst(assertExactScope("Handoff", scope, handoffs)),
     latestStrategy: latestStrategy.latest,
   };
+}
+
+export async function getProviderHealthView(
+  scope: PortfolioDashboard["scope"],
+  signal?: AbortSignal,
+): Promise<ProviderHealthView> {
+  return getJson<ProviderHealthView>(
+    `/provider-health?${modeScopeQuery(scope)}`,
+    signal,
+  );
+}
+
+export async function getBudgetStatusView(
+  scope: PortfolioDashboard["scope"],
+  signal?: AbortSignal,
+): Promise<BudgetStatusView> {
+  return getJson<BudgetStatusView>(
+    `/budget-status?${modeScopeQuery(scope)}`,
+    signal,
+  );
 }
 
 export async function getProspectJourneyDetail(

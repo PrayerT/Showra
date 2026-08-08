@@ -45,6 +45,7 @@ from .models import (
 from .selectors import (
     JourneyReadScope,
     get_autopilot_campaign,
+    get_budget_status_view,
     get_growth_program,
     get_handoff,
     get_latest_graduation_decision,
@@ -52,6 +53,7 @@ from .selectors import (
     get_market_experiment,
     get_prospect_journey,
     get_prospect_journey_timeline,
+    get_provider_health_view,
     list_autopilot_campaigns,
     list_growth_programs,
     list_handoffs,
@@ -661,3 +663,38 @@ def _serialize_timeline_resource(resource):
     if isinstance(resource, AuditEvent):
         return JourneyAuditEventSerializer(resource).data
     raise TypeError(f"unsupported journey timeline resource: {type(resource)!r}")
+
+
+class ProviderHealthView(OrganizationJourneyAPIView):
+    """Real Provider health: durable delivery/event activity per provider.
+
+    Every counter is aggregated from persisted DeliveryAttempt and
+    EngagementEvent rows in the requested mode scope - never from fixtures or
+    the simulation ledger.  The runtime section mirrors the active binding
+    heartbeat so a stopped binding reads as unhealthy without external probes.
+    """
+
+    def get(self, request):
+        query = _validated_query(request, ModeScenarioQuerySerializer)
+        payload = get_provider_health_view(
+            organization_id=request.organization.id,
+            scope=_read_scope(query),
+        )
+        return Response(payload)
+
+
+class BudgetStatusView(OrganizationJourneyAPIView):
+    """Mandate budget usage for the operations dashboard.
+
+    EXHAUSTED mirrors the deterministic signal the outcome decision maps to a
+    PAUSE recommendation; the dashboard never mints or reserves budget, it
+    only reads reservations.
+    """
+
+    def get(self, request):
+        query = _validated_query(request, ModeScenarioQuerySerializer)
+        payload = get_budget_status_view(
+            organization_id=request.organization.id,
+            scope=_read_scope(query),
+        )
+        return Response(payload)

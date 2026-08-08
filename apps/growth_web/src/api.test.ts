@@ -3,11 +3,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   acceptGrowthHandoff,
   clearGrowthSession,
+  getBudgetStatusView,
   getGrowthControlPlaneView,
   getGrowthPortfolioView,
   getGrowthSessionSnapshot,
   getJourneyOperationsView,
   getProspectJourneyInspection,
+  getProviderHealthView,
   growthApiRequest,
   loginGrowth,
   onGrowthAuthenticationExpired,
@@ -596,4 +598,71 @@ test("rejects an unstable Journey timeline before presentation", async () => {
       scenario_id: "scenario-journey-v1",
     }),
   ).rejects.toThrow("Journey 时间线顺序不稳定");
+});
+
+test("reads provider health and budget status with the exact mode scope", async () => {
+  const seen: string[] = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(input.toString(), "http://growth.test");
+    seen.push(`${url.pathname}${url.search}`);
+    if (url.pathname.endsWith("/provider-health")) {
+      return jsonResponse({
+        providers: [
+          {
+            provider_id: "simulation-channel-v1",
+            delivered: 1,
+            sent: 0,
+            failed: 0,
+            submitted: 0,
+            unknown: 0,
+            event_count: 0,
+            last_activity_at: "2026-08-06T02:00:00Z",
+          },
+        ],
+        runtime: {
+          binding_id: "binding-1",
+          desired_state: "RUNNING",
+          observed_state: "RUNNING",
+          last_heartbeat_at: "2026-08-06T02:00:00Z",
+          started_at: "2026-08-06T01:00:00Z",
+          stopped_at: null,
+          healthy: true,
+        },
+        recent_receipts: [],
+      });
+    }
+    if (url.pathname.endsWith("/budget-status")) {
+      return jsonResponse({
+        mandate_id: "mandate-1",
+        mandate_version: 1,
+        total_budget: "100.00",
+        currency: "CNY",
+        budget_period: "月",
+        reserved_total: "0.10",
+        budget_state: "OK",
+        reservation_count: 1,
+        updated_at: "2026-08-06T02:00:00Z",
+      });
+    }
+    throw new Error(`Unexpected request: ${url.pathname}${url.search}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  const scope = {
+    execution_mode: "DRY_RUN" as const,
+    simulation: true,
+    scenario_id: "scenario-live-shadow",
+  };
+  const health = await getProviderHealthView(scope);
+  const budget = await getBudgetStatusView(scope);
+
+  expect(health.providers[0]?.provider_id).toBe("simulation-channel-v1");
+  expect(health.runtime.healthy).toBe(true);
+  expect(budget.budget_state).toBe("OK");
+  expect(budget.reserved_total).toBe("0.10");
+  expect(seen).toEqual([
+    "/api/v1/growth/provider-health?execution_mode=DRY_RUN&scenario_id=scenario-live-shadow",
+    "/api/v1/growth/budget-status?execution_mode=DRY_RUN&scenario_id=scenario-live-shadow",
+  ]);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

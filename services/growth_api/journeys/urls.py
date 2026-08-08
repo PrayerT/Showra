@@ -4,6 +4,7 @@ from .views import (
     AutopilotCampaignDetailView,
     AutopilotCampaignJourneysView,
     AutopilotCampaignListView,
+    BudgetStatusView,
     GrowthProgramCampaignsView,
     GrowthProgramDetailView,
     GrowthProgramListView,
@@ -19,6 +20,7 @@ from .views import (
     ProspectJourneyDetailView,
     ProspectJourneyListView,
     ProspectJourneyTimelineView,
+    ProviderHealthView,
     SandboxSmtpCanaryMaterializeView,
     SandboxSmtpCanarySubmitView,
 )
@@ -116,4 +118,6 @@ urlpatterns = [
         HandoffResolveView.as_view(),
         name="growth-handoff-resolve",
     ),
+    path("provider-health", ProviderHealthView.as_view(), name="growth-provider-health"),
+    path("budget-status", BudgetStatusView.as_view(), name="growth-budget-status"),
 ]

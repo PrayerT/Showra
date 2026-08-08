@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from django.db.models import Prefetch, Q, QuerySet
+from django.db.models import Count, Max, Prefetch, Q, QuerySet, Sum
 
 from audit.models import AuditEvent
 from experiments.models import (
@@ -15,7 +16,8 @@ from experiments.models import (
     MarketExperiment,
 )
 from market_research.models import LiveShadowStrategyDecision
-from teams.models import ExecutionMode
+from team_runtime.models import TeamRuntimeBinding
+from teams.models import ExecutionMode, GrowthMandate, MandateStatus
 
 from .models import (
     AutomationStopLatch,
@@ -32,6 +34,7 @@ from .models import (
     PersonalizedPageVersion,
     PolicyDecisionRecord,
     ProspectJourney,
+    ReservationStatus,
     ScoreComponent,
 )
 
@@ -745,3 +748,200 @@ def get_latest_strategy_decision(
         .order_by("-round_number", "-evaluated_at", "-id")
         .first()
     )
+
+
+def _provider_id_from_binding(provider_binding_version: str) -> str:
+    """``{provider_id}@{version}`` binding keys aggregate per real provider."""
+    return str(provider_binding_version).split("@", 1)[0]
+
+
+def _newer(left: datetime | None, right: datetime | None) -> datetime | None:
+    if left is None:
+        return right
+    if right is None:
+        return left
+    return left if left >= right else right
+
+
+def get_provider_health_view(
+    *,
+    organization_id,
+    scope: JourneyReadScope,
+) -> dict:
+    """Provider activity and runtime health aggregated from durable rows.
+
+    The dashboard shows real Provider health only: every counter comes from
+    DeliveryAttempt / EngagementEvent rows in the requested mode scope, never
+    from fixtures or the simulation ledger.  The runtime section reflects the
+    active TeamRuntimeBinding heartbeat, so a stopped or silent binding is
+    visible as unhealthy without any external probe.
+    """
+    scope_filter = Q(organization_id=organization_id) & _direct_scope_q(scope)
+
+    # TeamRuntimeBinding carries the mode fields directly (scenario_id is a
+    # plain UUID, not a FK), so it needs its own scope predicate.
+    runtime_scope = Q(organization_id=organization_id)
+    if scope.execution_mode == ExecutionMode.LIVE:
+        runtime_scope &= Q(
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            scenario_id__isnull=True,
+        )
+    else:
+        runtime_scope &= Q(
+            execution_mode=scope.execution_mode,
+            simulation=True,
+            scenario_id=scope.scenario_id,
+        )
+
+    delivery_rows = (
+        DeliveryAttempt.objects.filter(scope_filter)
+        .values("provider_binding_version", "status")
+        .annotate(
+            count=Count("id"),
+            last_activity_at=Max("updated_at"),
+        )
+    )
+    event_rows = (
+        EngagementEvent.objects.filter(scope_filter)
+        .values("provider_binding_version")
+        .annotate(
+            count=Count("id"),
+            last_activity_at=Max("occurred_at"),
+        )
+    )
+    providers: dict[str, dict] = {}
+    for row in delivery_rows:
+        provider_id = _provider_id_from_binding(row["provider_binding_version"])
+        slot = providers.setdefault(
+            provider_id,
+            {
+                "provider_id": provider_id,
+                "delivered": 0,
+                "sent": 0,
+                "failed": 0,
+                "submitted": 0,
+                "unknown": 0,
+                "event_count": 0,
+                "last_activity_at": None,
+            },
+        )
+        status = str(row["status"]).lower()
+        if status in slot:
+            slot[status] += row["count"]
+        slot["last_activity_at"] = _newer(slot["last_activity_at"], row["last_activity_at"])
+    for row in event_rows:
+        provider_id = _provider_id_from_binding(row["provider_binding_version"])
+        slot = providers.setdefault(
+            provider_id,
+            {
+                "provider_id": provider_id,
+                "delivered": 0,
+                "sent": 0,
+                "failed": 0,
+                "submitted": 0,
+                "unknown": 0,
+                "event_count": 0,
+                "last_activity_at": None,
+            },
+        )
+        slot["event_count"] += row["count"]
+        slot["last_activity_at"] = _newer(slot["last_activity_at"], row["last_activity_at"])
+
+    recent_receipts = [
+        {
+            "journey_id": attempt.journey_id,
+            "provider_id": _provider_id_from_binding(attempt.provider_binding_version),
+            "status": attempt.status,
+            "provider_delivery_ref": attempt.provider_delivery_ref,
+            "provider_receipt_ref": attempt.provider_receipt_ref,
+            "attempted_at": attempt.updated_at,
+        }
+        for attempt in (
+            DeliveryAttempt.objects.filter(scope_filter)
+            .select_related("journey")
+            .order_by("-updated_at", "-id")[:10]
+        )
+    ]
+
+    runtime_binding = (
+        TeamRuntimeBinding.objects.filter(runtime_scope).order_by("-created_at", "-id").first()
+    )
+    runtime = {
+        "binding_id": str(runtime_binding.id) if runtime_binding else None,
+        "desired_state": runtime_binding.desired_state if runtime_binding else None,
+        "observed_state": runtime_binding.observed_state if runtime_binding else None,
+        "last_heartbeat_at": runtime_binding.last_heartbeat_at if runtime_binding else None,
+        "started_at": runtime_binding.started_at if runtime_binding else None,
+        "stopped_at": runtime_binding.stopped_at if runtime_binding else None,
+    }
+    healthy = bool(
+        runtime_binding
+        and runtime_binding.observed_state == runtime_binding.desired_state
+        and runtime_binding.last_heartbeat_at is not None
+    )
+    return {
+        "providers": sorted(providers.values(), key=lambda slot: slot["provider_id"]),
+        "runtime": {**runtime, "healthy": healthy},
+        "recent_receipts": recent_receipts,
+    }
+
+
+def get_budget_status_view(
+    *,
+    organization_id,
+    scope: JourneyReadScope,
+) -> dict:
+    """Mandate-level budget usage and state for the operations dashboard.
+
+    The reserved total covers RESERVED + COMMITTED reservations in the mode
+    scope; EXHAUSTED means the reserved total reached the mandate budget, the
+    same deterministic signal the outcome decision uses for PAUSE.
+    """
+    # GrowthMandate itself carries no mode fields: the mode scope is resolved
+    # through its runtime bindings (each binding is mode-bound and immutable).
+    mandate = (
+        GrowthMandate.objects.filter(
+            organization_id=organization_id,
+            status=MandateStatus.ACTIVE,
+        )
+        .filter(_runtime_scope_q(scope, prefix="runtime_bindings"))
+        .distinct()
+        .order_by("-activated_at", "-id")
+        .first()
+    )
+    if mandate is None:
+        return {
+            "mandate_id": None,
+            "total_budget": None,
+            "currency": None,
+            "budget_period": None,
+            "reserved_total": None,
+            "budget_state": "NO_MANDATE",
+            "reservation_count": 0,
+            "updated_at": None,
+        }
+    reservations = BudgetReservation.objects.filter(
+        mandate=mandate,
+        status__in=[ReservationStatus.RESERVED, ReservationStatus.COMMITTED],
+    )
+    totals = reservations.aggregate(
+        reserved=Sum("amount"),
+        count=Count("id"),
+        latest=Max("reserved_at"),
+    )
+    reserved = totals["reserved"] or Decimal("0")
+    budget_cap = Decimal(str(mandate.total_budget))
+    budget_state = "EXHAUSTED" if budget_cap > 0 and reserved >= budget_cap else "OK"
+    currency_row = reservations.order_by("-reserved_at", "-id").values("currency").first()
+    return {
+        "mandate_id": str(mandate.id),
+        "mandate_version": mandate.version,
+        "total_budget": str(mandate.total_budget),
+        "currency": (currency_row or {}).get("currency"),
+        "budget_period": mandate.budget_period,
+        "reserved_total": str(reserved),
+        "budget_state": budget_state,
+        "reservation_count": totals["count"] or 0,
+        "updated_at": (totals["latest"] or mandate.updated_at),
+    }

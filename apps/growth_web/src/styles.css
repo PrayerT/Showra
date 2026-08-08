@@ -2206,6 +2206,211 @@ main {
   line-height: 1.45;
 }
 
+.scope-note {
+  color: var(--color-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.provider-dashboard {
+  align-items: start;
+}
+
+.provider-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: var(--space-4);
+  font-size: 0.72rem;
+}
+
+.provider-table th,
+.provider-table td {
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+.provider-table th {
+  color: var(--color-muted);
+  font-size: 0.62rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.provider-table td strong {
+  color: var(--color-foreground);
+}
+
+.health-dot,
+.budget-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  width: fit-content;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.health-dot.ok,
+.budget-state.ok {
+  color: var(--color-success);
+  background: var(--color-success-surface);
+  border: 1px solid color-mix(in srgb, var(--color-success) 24%, white);
+}
+
+.health-dot.bad,
+.budget-state.exhausted {
+  color: var(--color-error);
+  background: var(--color-error-surface);
+  border: 1px solid color-mix(in srgb, var(--color-error) 24%, white);
+}
+
+.budget-state.empty {
+  color: var(--color-muted);
+  background: var(--color-muted-surface);
+  border: 1px solid var(--color-border-strong);
+}
+
+.receipts-details {
+  margin-top: var(--space-3);
+  font-size: 0.68rem;
+}
+
+.receipts-details summary {
+  cursor: pointer;
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.receipt-list {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.receipt-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 0.3rem 0;
+  border-bottom: 1px dashed var(--color-border);
+}
+
+.receipt-list li > span {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.receipt-list small {
+  color: var(--color-muted);
+  font-size: 0.62rem;
+}
+
+.receipt-list time {
+  color: var(--color-muted);
+  font-size: 0.62rem;
+  white-space: nowrap;
+}
+
+.inline-warning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-warning);
+  background: var(--color-warning-surface);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 24%, white);
+  border-radius: var(--radius-sm);
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+
+.pilot-guide {
+  margin-top: var(--space-5);
+}
+
+.pilot-steps {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: pilot;
+}
+
+.pilot-steps li {
+  counter-increment: pilot;
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.pilot-steps li::before {
+  content: counter(pilot);
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  color: var(--color-accent);
+  background: var(--color-info-surface);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.pilot-steps li strong {
+  display: block;
+  margin-bottom: 0.15rem;
+  font-size: 0.82rem;
+}
+
+.pilot-steps li span {
+  color: var(--color-muted);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.pilot-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.pilot-notes p {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--color-secondary);
+  background: var(--color-muted-surface);
+  border-radius: var(--radius-sm);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.pilot-notes svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--color-accent);
+}
+
 .data-footnote {
   display: flex;
   flex-wrap: wrap;

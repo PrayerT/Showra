@@ -665,6 +665,54 @@ function successfulApiFetch() {
       expect(url.searchParams.get("execution_mode")).toBe("DRY_RUN");
       return jsonResponse({ latest: null });
     }
+    if (path.endsWith("/provider-health")) {
+      return jsonResponse({
+        providers: [
+          {
+            provider_id: "simulation-channel-v1",
+            delivered: 1,
+            sent: 0,
+            failed: 0,
+            submitted: 0,
+            unknown: 0,
+            event_count: 0,
+            last_activity_at: "2026-08-06T02:00:00Z",
+          },
+        ],
+        runtime: {
+          binding_id: "binding-1",
+          desired_state: "RUNNING",
+          observed_state: "RUNNING",
+          last_heartbeat_at: "2026-08-06T02:00:00Z",
+          started_at: "2026-08-06T01:00:00Z",
+          stopped_at: null,
+          healthy: true,
+        },
+        recent_receipts: [
+          {
+            journey_id: "journey-1",
+            provider_id: "simulation-channel-v1",
+            status: "DELIVERED",
+            provider_delivery_ref: "ref-delivery-1",
+            provider_receipt_ref: "ref-receipt-1",
+            attempted_at: "2026-08-06T02:00:00Z",
+          },
+        ],
+      });
+    }
+    if (path.endsWith("/budget-status")) {
+      return jsonResponse({
+        mandate_id: "mandate-1",
+        mandate_version: 1,
+        total_budget: "100.00",
+        currency: "CNY",
+        budget_period: "月",
+        reserved_total: "0.10",
+        budget_state: "OK",
+        reservation_count: 1,
+        updated_at: "2026-08-06T02:00:00Z",
+      });
+    }
     throw new Error(`Unexpected request: ${path}${url.search}`);
   });
 }
@@ -701,6 +749,19 @@ test("renders Slice 4 graduation, Program batch, and governed Memory without rea
   expect(screen.getByText(/不代表真实客户、真实送达、真实回复或买家意向/)).toBeTruthy();
   expect(screen.getByText("2 个实际角色")).toBeTruthy();
   expect(screen.getAllByText("最近 TeamRun 外部副作用").length).toBeGreaterThan(0);
+
+  // P6 dashboard: real Provider health, mandate budget and the pilot guide.
+  expect(screen.getByRole("heading", { name: "发送链路与预算状态" })).toBeTruthy();
+  expect(screen.getByText("运行健康")).toBeTruthy();
+  expect(screen.getAllByText("simulation-channel-v1").length).toBeGreaterThan(0);
+  expect(screen.getByText("1", { selector: "td" })).toBeTruthy();
+  expect(screen.getByText("预算充足")).toBeTruthy();
+  expect(screen.getByText("100 CNY")).toBeTruthy();
+  expect(screen.getByText(/0.1 CNY/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "五分钟完成一次完整闭环" })).toBeTruthy();
+  expect(screen.getByText(/每 30 秒自动刷新/)).toBeTruthy();
+  expect(screen.getAllByText(/活动级授权/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/PAUSE\/STOP 停止自主运行/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("link", { name: "Autopilot 设置" }));
   await waitFor(() => expect(screen.getByRole("heading", { name: "Autopilot 设置" })).toBeTruthy());
