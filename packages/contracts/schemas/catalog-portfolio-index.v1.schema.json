@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://showra.local/contracts/catalog-portfolio-index.v1.schema.json",
+  "title": "Showra Catalog Portfolio Index v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "catalog_organization_id",
+    "portfolio_cursor",
+    "indexed_product_count",
+    "products",
+    "next_cursor",
+    "generated_at"
+  ],
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "catalog_organization_id": { "type": "string", "format": "uuid" },
+    "portfolio_cursor": { "$ref": "#/$defs/hash" },
+    "indexed_product_count": { "type": "integer", "minimum": 0 },
+    "products": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/product" }
+    },
+    "next_cursor": { "type": ["string", "null"] },
+    "generated_at": { "type": "string", "format": "date-time" }
+  },
+  "$defs": {
+    "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "asset_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["public_qa_passed_image_count", "original_image_count", "page_payload_ready"],
+      "properties": {
+        "public_qa_passed_image_count": { "type": "integer", "minimum": 0 },
+        "original_image_count": { "type": "integer", "minimum": 0 },
+        "page_payload_ready": { "type": "boolean" }
+      }
+    },
+    "product": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "product_id",
+        "snapshot_id",
+        "snapshot_version",
+        "sequence",
+        "name",
+        "model_number",
+        "category",
+        "status",
+        "claim_summary",
+        "commercial_summary",
+        "capacity_status",
+        "certification_summary",
+        "asset_summary",
+        "content_hash",
+        "updated_at"
+      ],
+      "properties": {
+        "product_id": { "type": "string", "format": "uuid" },
+        "snapshot_id": { "type": "string", "format": "uuid" },
+        "snapshot_version": { "type": "integer", "minimum": 1 },
+        "sequence": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "model_number": { "type": ["string", "null"] },
+        "category": { "type": ["string", "null"] },
+        "status": { "enum": ["DRAFT", "PUBLISHED", "PAUSED", "ARCHIVED"] },
+        "claim_summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["approved_count", "critical_unknown_count"],
+          "properties": {
+            "approved_count": { "type": "integer", "minimum": 0 },
+            "critical_unknown_count": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "commercial_summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["allowed_regions", "moq", "lead_time_days", "constraints_known"],
+          "properties": {
+            "allowed_regions": {
+              "type": "array",
+              "items": { "type": "string" },
+              "uniqueItems": true
+            },
+            "moq": { "type": ["integer", "null"], "minimum": 0 },
+            "lead_time_days": { "type": ["integer", "null"], "minimum": 0 },
+            "constraints_known": { "type": "boolean" }
+          }
+        },
+        "capacity_status": {
+          "enum": ["AVAILABLE", "CONSTRAINED", "UNAVAILABLE", "UNKNOWN"]
+        },
+        "certification_summary": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "asset_summary": { "$ref": "#/$defs/asset_summary" },
+        "content_hash": { "$ref": "#/$defs/hash" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

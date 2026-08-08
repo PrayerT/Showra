@@ -28,6 +28,9 @@ model_routing:
   category_classification:
     fast: {provider: dashscope, model: qwen3.7-flash}
     quality: {provider: dashscope, model: qwen3.7-plus}
+  promotion_profile_draft:
+    fast: {provider: dashscope, model: qwen3.7-flash, max_tokens: 4096}
+    quality: {provider: dashscope, model: qwen3.7-plus, max_tokens: 4096}
   scene_planning:
     fast: {provider: dashscope, model: qwen3-vl-flash}
     quality: {provider: dashscope, model: qwen3-vl-plus}

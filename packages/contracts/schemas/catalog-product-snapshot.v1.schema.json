@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://showra.local/contracts/catalog-product-snapshot.v1.schema.json",
+  "title": "Showra Catalog Product Snapshot v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "catalog_organization_id",
+    "catalog_product_id",
+    "snapshot_id",
+    "snapshot_version",
+    "sequence",
+    "publication_status",
+    "product_name",
+    "model_number",
+    "category",
+    "facts",
+    "approved_claims",
+    "applications",
+    "technical_constraints",
+    "commercial_constraints",
+    "capacity_snapshot",
+    "certification_snapshot",
+    "asset_summary",
+    "cta_capabilities",
+    "evidence_refs",
+    "content_hash",
+    "created_at"
+  ],
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "catalog_organization_id": { "type": "string", "format": "uuid" },
+    "catalog_product_id": { "type": "string", "format": "uuid" },
+    "snapshot_id": { "type": "string", "format": "uuid" },
+    "snapshot_version": { "type": "integer", "minimum": 1 },
+    "sequence": { "type": "integer", "minimum": 1 },
+    "publication_status": { "enum": ["DRAFT", "PUBLISHED", "PAUSED", "ARCHIVED"] },
+    "product_name": { "type": "string", "minLength": 1 },
+    "model_number": { "type": ["string", "null"] },
+    "category": { "type": ["string", "null"] },
+    "facts": { "type": "array", "items": { "$ref": "#/$defs/fact" } },
+    "approved_claims": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/claim" }
+    },
+    "applications": { "type": "array", "items": { "$ref": "#/$defs/fact" } },
+    "technical_constraints": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/fact" }
+    },
+    "commercial_constraints": { "type": "object" },
+    "capacity_snapshot": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["AVAILABLE", "CONSTRAINED", "UNAVAILABLE", "UNKNOWN"] }
+      }
+    },
+    "certification_snapshot": { "type": "object" },
+    "asset_summary": { "$ref": "#/$defs/asset_summary" },
+    "cta_capabilities": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/evidence_ref" }
+    },
+    "content_hash": { "$ref": "#/$defs/hash" },
+    "created_at": { "type": "string", "format": "date-time" }
+  },
+  "$defs": {
+    "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "value", "epistemic_type", "evidence_ids"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "value": {},
+        "unit": { "type": ["string", "null"] },
+        "epistemic_type": {
+          "enum": ["VERIFIED_FACT", "SUPPORTED_INFERENCE", "HYPOTHESIS", "UNKNOWN"]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": { "type": "string", "format": "uuid" },
+          "uniqueItems": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "epistemic_type": {
+                "enum": ["VERIFIED_FACT", "SUPPORTED_INFERENCE"]
+              }
+            },
+            "required": ["epistemic_type"]
+          },
+          "then": {
+            "properties": {
+              "evidence_ids": { "minItems": 1 }
+            }
+          }
+        }
+      ]
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim_id", "key", "text", "evidence_ids", "approval_scope"],
+      "properties": {
+        "claim_id": { "type": "string", "minLength": 1 },
+        "key": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1 },
+        "evidence_ids": {
+          "type": "array",
+          "items": { "type": "string", "format": "uuid" },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "approval_scope": { "const": "OUTBOUND" }
+      }
+    },
+    "evidence_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "content_hash"],
+      "properties": {
+        "evidence_id": { "type": "string", "format": "uuid" },
+        "content_hash": { "$ref": "#/$defs/hash" }
+      }
+    },
+    "asset_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["public_qa_passed_image_count", "original_image_count", "page_payload_ready"],
+      "properties": {
+        "public_qa_passed_image_count": { "type": "integer", "minimum": 0 },
+        "original_image_count": { "type": "integer", "minimum": 0 },
+        "page_payload_ready": { "type": "boolean" }
+      }
+    }
+  }
+}

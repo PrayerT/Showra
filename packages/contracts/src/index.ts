@@ -1,15 +1,8 @@
 export type CaptureProfile = "FAST" | "QUALITY";
 export type ProductStatus =
-  | "DRAFT"
-  | "PROCESSING"
-  | "NEEDS_INPUT"
-  | "NEEDS_REVIEW"
-  | "ACTIVE"
-  | "PAUSED"
-  | "ARCHIVED";
+  "DRAFT" | "PROCESSING" | "NEEDS_INPUT" | "NEEDS_REVIEW" | "ACTIVE" | "PAUSED" | "ARCHIVED";
 
-export type SourceType =
-  "observed" | "declared" | "inferred" | "confirmed" | "imported";
+export type SourceType = "observed" | "declared" | "inferred" | "confirmed" | "imported";
 export type ConfirmationStatus = "unconfirmed" | "confirmed" | "unknown";
 
 export interface FactField<T> {
@@ -31,20 +24,9 @@ export type CaptureSessionStatus =
   | "FAILED"
   | "CANCELED";
 export type JobStatus =
-  | "QUEUED"
-  | "RUNNING"
-  | "SUCCEEDED"
-  | "FAILED_RETRYABLE"
-  | "FAILED_FINAL"
-  | "CANCELED";
+  "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED_RETRYABLE" | "FAILED_FINAL" | "CANCELED";
 export type InquiryStatus =
-  | "SUBMITTED"
-  | "ACKNOWLEDGED"
-  | "QUOTING"
-  | "NEGOTIATING"
-  | "WON"
-  | "LOST"
-  | "SPAM";
+  "SUBMITTED" | "ACKNOWLEDGED" | "QUOTING" | "NEGOTIATING" | "WON" | "LOST" | "SPAM";
 export type PageStatus = "DRAFT" | "PUBLISHED" | "PAUSED" | "ARCHIVED";
 
 export interface Organization {
@@ -172,3 +154,6 @@ export interface GenerationJob {
 }
 
 export * from "./product-fact";
+export * from "./catalog-portfolio";
+export * from "./simulation-portfolio";
+export * from "./showra-growth-page";

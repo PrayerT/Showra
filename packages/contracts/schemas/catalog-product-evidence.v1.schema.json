@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://showra.local/contracts/catalog-product-evidence.v1.schema.json",
+  "title": "Showra Catalog Product Evidence v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "catalog_organization_id",
+    "snapshot_id",
+    "product_id",
+    "evidence"
+  ],
+  "properties": {
+    "contract_version": { "const": "1.0" },
+    "catalog_organization_id": { "type": "string", "format": "uuid" },
+    "snapshot_id": { "type": "string", "format": "uuid" },
+    "product_id": { "type": "string", "format": "uuid" },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["evidence_id", "evidence_type", "source_asset_id", "raw_text", "content_hash"],
+        "properties": {
+          "evidence_id": { "type": "string", "format": "uuid" },
+          "evidence_type": { "type": "string", "minLength": 1 },
+          "source_asset_id": { "type": ["string", "null"], "format": "uuid" },
+          "raw_text": { "type": "string" },
+          "content_hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}

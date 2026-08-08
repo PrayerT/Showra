@@ -6,7 +6,17 @@
   "exports": {
     ".": "./src/index.ts",
     "./product-fact": "./src/product-fact.ts",
-    "./schemas/product-fact-snapshot.v1.schema.json": "./schemas/product-fact-snapshot.v1.schema.json"
+    "./catalog-portfolio": "./src/catalog-portfolio.ts",
+    "./simulation-portfolio": "./src/simulation-portfolio.ts",
+    "./showra-growth-page": "./src/showra-growth-page.ts",
+    "./schemas/product-fact-snapshot.v1.schema.json": "./schemas/product-fact-snapshot.v1.schema.json",
+    "./schemas/catalog-portfolio-index.v1.schema.json": "./schemas/catalog-portfolio-index.v1.schema.json",
+    "./schemas/catalog-product-snapshot.v1.schema.json": "./schemas/catalog-product-snapshot.v1.schema.json",
+    "./schemas/catalog-product-evidence.v1.schema.json": "./schemas/catalog-product-evidence.v1.schema.json",
+    "./schemas/catalog-product-event.v1.schema.json": "./schemas/catalog-product-event.v1.schema.json",
+    "./schemas/catalog-product-event-page.v1.schema.json": "./schemas/catalog-product-event-page.v1.schema.json",
+    "./schemas/simulation-portfolio-manifest.v1.schema.json": "./schemas/simulation-portfolio-manifest.v1.schema.json",
+    "./schemas/simulation-product-override.v1.schema.json": "./schemas/simulation-product-override.v1.schema.json"
   },
   "types": "./src/index.ts"
 }
