@@ -190,6 +190,20 @@ class HandoffStatus(models.TextChoices):
     CANCELLED = "CANCELLED", "Cancelled"
 
 
+class AiRecommendationAction(models.TextChoices):
+    CONTINUE = "CONTINUE", "Continue"
+    ITERATE = "ITERATE", "Iterate"
+    STOP = "STOP", "Stop"
+    PAUSE = "PAUSE", "Pause"
+
+
+class AiRecommendationStatus(models.TextChoices):
+    DRAFT = "DRAFT", "Draft"
+    ACCEPTED = "ACCEPTED", "Accepted"
+    REJECTED = "REJECTED", "Rejected"
+    SUPERSEDED = "SUPERSEDED", "Superseded"
+
+
 class ReservationStatus(models.TextChoices):
     RESERVED = "RESERVED", "Reserved"
     COMMITTED = "COMMITTED", "Committed"
@@ -1467,6 +1481,18 @@ class Handoff(JourneyModeBoundModel):
         blank=True,
     )
     resolution_code = models.CharField(max_length=64, blank=True)
+    # Immutable deterministic evidence snapshot captured at creation: the
+    # verified event reference, payload ref/hash and key payload fields.  LIVE
+    # evidence must stay faithful to the raw Provider payload; it is never
+    # rewritten after the Handoff opens.
+    evidence = models.JSONField(default=dict, blank=True)
+    # Recommended follow-up action for the takeover centre: a deterministic
+    # human-action default at creation (e.g. HUMAN_FOLLOWUP), which an AI
+    # decision may refine to CONTINUE | ITERATE | STOP | PAUSE for the
+    # automation flow.  The AI recommendation never expands country, channel
+    # or budget by itself.
+    recommended_action = models.CharField(max_length=64, blank=True)
+    recommended_action_reason = models.CharField(max_length=512, blank=True)
     opened_at = models.DateTimeField()
     accepted_at = models.DateTimeField(null=True, blank=True)
     resolved_at = models.DateTimeField(null=True, blank=True)
@@ -1498,7 +1524,76 @@ class Handoff(JourneyModeBoundModel):
                     "handoff_type",
                     "reason_codes",
                     "source_event_id",
+                    "evidence",
                     "opened_at",
+                ),
+            )
+        )
+        if errors:
+            raise ValidationError(errors)
+
+
+class AiRecommendation(JourneyModeBoundModel):
+    journey = models.ForeignKey(
+        ProspectJourney,
+        on_delete=models.PROTECT,
+        related_name="ai_recommendations",
+    )
+    action = models.CharField(max_length=16, choices=AiRecommendationAction)
+    reason_codes = models.JSONField(default=list)
+    # Refs to the sanitized real-outcome inputs (events, attempts, policy
+    # fence) the recommendation was derived from; never the raw payload body.
+    evidence_refs = models.JSONField(default=list)
+    # Canonical hash of the sanitized outcome input this recommendation answers.
+    input_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    model_route = models.CharField(max_length=128)
+    proposal_ref = models.CharField(max_length=192, blank=True)
+    status = models.CharField(
+        max_length=16,
+        choices=AiRecommendationStatus,
+        default=AiRecommendationStatus.DRAFT,
+    )
+    accepted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="accepted_growth_ai_recommendations",
+        null=True,
+        blank=True,
+    )
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    rejected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="rejected_growth_ai_recommendations",
+        null=True,
+        blank=True,
+    )
+    rejected_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(JourneyModeBoundModel.Meta):
+        constraints = [
+            *JourneyModeBoundModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=["journey", "input_hash"],
+                condition=Q(status=AiRecommendationStatus.DRAFT),
+                name="journey_one_draft_ai_recommendation",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors = _related_scope_errors(self, "journey", self.journey)
+        errors.update(
+            _immutable_field_errors(
+                self,
+                (
+                    "journey_id",
+                    "action",
+                    "reason_codes",
+                    "evidence_refs",
+                    "input_hash",
+                    "model_route",
+                    "proposal_ref",
                 ),
             )
         )

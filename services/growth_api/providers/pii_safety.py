@@ -90,12 +90,13 @@ _USCC_ALPHABET = "0123456789ABCDEFGHJKLMNPQRTUWXY"
 _USCC_VALUES = {character: index for index, character in enumerate(_USCC_ALPHABET)}
 _USCC_WEIGHTS = (1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28)
 _USCC_PATTERN = re.compile(rf"^[{_USCC_ALPHABET}]{{18}}$")
+_UUID_V4_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 _SAFE_OPAQUE_IDENTIFIER = re.compile(
     r"^(?:"
     r"dss1:[a-f0-9]{24}:[A-Za-z0-9_-]{43}|"
     r"(?:dashdoc|dashcandidate|dashnotice):[a-f0-9]{64}|"
     r"[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64}|sha256:[a-f0-9]{64}|"
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+    rf"{_UUID_V4_PATTERN}|source-fetch-request:{_UUID_V4_PATTERN}"
     r")$"
 )
 _PHONE_CATEGORIES = frozenset(

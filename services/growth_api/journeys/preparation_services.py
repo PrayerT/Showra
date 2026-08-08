@@ -2041,8 +2041,37 @@ def _admit_followup_channel_provider(
     registry: ProviderRegistry,
     channel_provider_id: str,
 ):
+    """Admit the follow-up channel provider for the registry's execution mode.
+
+    DRY_RUN keeps the zero-side-effect simulation-ledger contract.  LIVE
+    requires a shadow-allowed real provider whose descriptor truthfully
+    declares network access and customer side effects; the campaign
+    authorization fence re-verifies the client grant at the linearization
+    point, so capability alone is never a send permit.
+    """
     if registry.execution_mode is not ProviderExecutionMode.DRY_RUN:
-        _fail("PROVIDER_MODE_MISMATCH", "follow-up requires a DRY_RUN registry")
+        if registry.execution_mode is not ProviderExecutionMode.LIVE:
+            _fail("PROVIDER_MODE_MISMATCH", "follow-up requires a DRY_RUN or LIVE registry")
+        try:
+            channel = registry.channel(
+                channel_provider_id,
+                required_delivery_capability=DeliveryCapability.SANDBOX_ALLOWLIST,
+            )
+        except ProviderRegistryError as exc:
+            _fail(exc.code, str(exc))
+        capabilities = channel.capabilities()
+        descriptor = capabilities.descriptor
+        if (
+            descriptor.simulation
+            or not descriptor.network_access
+            or not descriptor.customer_side_effects
+            or capabilities.delivery_capability is not DeliveryCapability.SANDBOX_ALLOWLIST
+        ):
+            _fail(
+                "LIVE_PROVIDER_CAPABILITY_INVALID",
+                "LIVE follow-up requires a real-egress, side-effect-capable provider",
+            )
+        return capabilities
     try:
         channel = registry.channel(
             channel_provider_id,
@@ -2235,7 +2264,7 @@ def prepare_followup_for_delivery(
         organization_id=scope.journey.organization_id,
         execution_mode=scope.journey.execution_mode,
         correlation_id=scope.journey.correlation_id,
-        simulation=True,
+        simulation=scope.journey.simulation,
         scenario_id=scope.journey.scenario_id,
         journey=scope.journey,
         page_version=page,
@@ -2304,7 +2333,7 @@ def prepare_followup_for_delivery(
         organization_id=scope.journey.organization_id,
         execution_mode=scope.journey.execution_mode,
         correlation_id=scope.journey.correlation_id,
-        simulation=True,
+        simulation=scope.journey.simulation,
         scenario_id=scope.journey.scenario_id,
         journey=scope.journey,
         decision=policy.decision,

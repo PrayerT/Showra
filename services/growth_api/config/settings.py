@@ -237,11 +237,17 @@ GROWTH_SMTP_TIMEOUT_SECONDS = env.int("GROWTH_SMTP_TIMEOUT_SECONDS", default=30)
 GROWTH_SMTP_SANDBOX_ALLOWLIST = env.list("GROWTH_SMTP_SANDBOX_ALLOWLIST", default=[])
 GROWTH_SMTP_LIVE_SEND_ENABLED = env.bool("GROWTH_SMTP_LIVE_SEND_ENABLED", default=False)
 
-# Webhook secrets are deployment bindings, never repository defaults.  Slice 3
-# tests inject DRY_RUN-only bindings around a test-only secret; LIVE keys remain
-# absent until a separately authorized admission slice.
+# Webhook secrets are deployment bindings, never repository defaults.  Each
+# execution mode reads its own key map; a missing map fails closed with 503.
+# DRY_RUN keys pin a Scenario; LIVE keys must stay Scenario-free (LIVE events
+# carry no scenario) and are configured only after the client authorizes the
+# real channel/webhook in-product.
 GROWTH_DRY_RUN_WEBHOOK_SIGNING_KEYS = env.json(
     "GROWTH_DRY_RUN_WEBHOOK_SIGNING_KEYS",
+    default={},
+)
+GROWTH_LIVE_WEBHOOK_SIGNING_KEYS = env.json(
+    "GROWTH_LIVE_WEBHOOK_SIGNING_KEYS",
     default={},
 )
 GROWTH_WEBHOOK_MAX_AGE_SECONDS = env.int("GROWTH_WEBHOOK_MAX_AGE_SECONDS", default=300)

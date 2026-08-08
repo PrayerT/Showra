@@ -18,6 +18,7 @@ from portfolio.pagination import MAX_PAGE_LIMIT
 from teams.models import ExecutionMode
 
 from .models import (
+    AiRecommendation,
     AutomationStopLatch,
     BudgetReservation,
     ChannelEndpoint,
@@ -635,9 +636,40 @@ class HandoffSerializer(serializers.ModelSerializer):
             "status",
             "assigned_to_id",
             "resolution_code",
+            "evidence",
+            "recommended_action",
+            "recommended_action_reason",
             "opened_at",
             "accepted_at",
             "resolved_at",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class AiRecommendationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AiRecommendation
+        fields = [
+            "id",
+            "organization_id",
+            "execution_mode",
+            "simulation",
+            "scenario_id",
+            "correlation_id",
+            "journey_id",
+            "action",
+            "reason_codes",
+            "evidence_refs",
+            "input_hash",
+            "model_route",
+            "proposal_ref",
+            "status",
+            "accepted_by_id",
+            "accepted_at",
+            "rejected_by_id",
+            "rejected_at",
             "created_at",
             "updated_at",
         ]

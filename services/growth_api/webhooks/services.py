@@ -30,6 +30,7 @@ from journeys.engagement_services import (
     ingest_provider_event,
 )
 from journeys.models import DeliveryAttempt, PersonalizedPageVersion, ProspectJourney
+from journeys.tasks import propose_outcome_recommendation_task
 from organizations.models import Organization
 from providers.contracts import (
     CHANNEL_WEBHOOK_SCHEMA_VERSION_V1,
@@ -88,7 +89,7 @@ class TrustedWebhookContext:
     key_id: str
     organization_id: UUID
     execution_mode: str
-    scenario_id: UUID
+    scenario_id: UUID | None
     provider_kind: str
     provider_id: str
     provider_binding_version: str
@@ -156,19 +157,21 @@ def _bounded_int_setting(name: str, *, default: int, minimum: int, maximum: int)
 def _trusted_context(*, key_id: str, expected_kind: WebhookKind) -> TrustedWebhookContext:
     if not _KEY_ID_PATTERN.fullmatch(key_id):
         _fail("WEBHOOK_KEY_UNKNOWN", "webhook signing key is not recognized", http_status=401)
-    configured = getattr(settings, "GROWTH_DRY_RUN_WEBHOOK_SIGNING_KEYS", {})
-    if not isinstance(configured, dict):
+    dry_run_keys = getattr(settings, "GROWTH_DRY_RUN_WEBHOOK_SIGNING_KEYS", {})
+    live_keys = getattr(settings, "GROWTH_LIVE_WEBHOOK_SIGNING_KEYS", {})
+    if not isinstance(dry_run_keys, dict) or not isinstance(live_keys, dict):
         _fail(
             "WEBHOOK_KEY_CONFIGURATION_INVALID",
             "webhook signing key configuration is invalid",
             http_status=503,
         )
-    raw = configured.get(key_id)
+    raw = dry_run_keys.get(key_id)
+    if raw is None:
+        raw = live_keys.get(key_id)
     if not isinstance(raw, dict):
         _fail("WEBHOOK_KEY_UNKNOWN", "webhook signing key is not recognized", http_status=401)
     try:
         organization_id = UUID(str(raw["organization_id"]))
-        scenario_id = UUID(str(raw["scenario_id"]))
         execution_mode = str(raw["execution_mode"])
         provider_kind = str(raw["provider_kind"])
         provider_id = str(raw["provider_id"])
@@ -180,6 +183,29 @@ def _trusted_context(*, key_id: str, expected_kind: WebhookKind) -> TrustedWebho
             "webhook signing key configuration is invalid",
             http_status=503,
         ) from exc
+    if execution_mode not in (ExecutionMode.DRY_RUN, ExecutionMode.LIVE):
+        _fail(
+            "WEBHOOK_MODE_NOT_ADMITTED",
+            "only DRY_RUN and LIVE webhook bindings are admitted",
+            http_status=503,
+        )
+    if execution_mode == ExecutionMode.LIVE:
+        if "scenario_id" in raw:
+            _fail(
+                "WEBHOOK_KEY_CONFIGURATION_INVALID",
+                "LIVE webhook signing keys must not carry a Scenario",
+                http_status=503,
+            )
+        scenario_id = None
+    else:
+        try:
+            scenario_id = UUID(str(raw["scenario_id"]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WebhookApplicationError(
+                "WEBHOOK_KEY_CONFIGURATION_INVALID",
+                "DRY_RUN webhook signing keys require a Scenario",
+                http_status=503,
+            ) from exc
     if not isinstance(secret_value, str) or len(secret_value.encode()) < 32:
         _fail(
             "WEBHOOK_KEY_CONFIGURATION_INVALID",
@@ -196,14 +222,6 @@ def _trusted_context(*, key_id: str, expected_kind: WebhookKind) -> TrustedWebho
             "WEBHOOK_PROVIDER_KIND_MISMATCH",
             "signing key is not valid for this webhook endpoint",
             http_status=401,
-        )
-    # Slice 3 admits only the isolated simulation ingress.  LIVE/SANDBOX keys
-    # remain absent and fail closed until their own admission slice.
-    if execution_mode != ExecutionMode.DRY_RUN:
-        _fail(
-            "WEBHOOK_MODE_NOT_ADMITTED",
-            "only DRY_RUN webhook bindings are admitted in Slice 3",
-            http_status=503,
         )
     if not provider_id.strip() or len(provider_id) > 160:
         _fail(
@@ -329,6 +347,12 @@ def _lock_organization(context: TrustedWebhookContext) -> None:
         )
 
 
+def _mode_scope_kwargs(*, context: TrustedWebhookContext) -> dict[str, object]:
+    if context.execution_mode == ExecutionMode.LIVE:
+        return {"simulation": False, "scenario_id__isnull": True}
+    return {"simulation": True, "scenario_id": context.scenario_id}
+
+
 def _lock_journey(*, context: TrustedWebhookContext, journey_id: UUID) -> ProspectJourney:
     try:
         return (
@@ -338,8 +362,7 @@ def _lock_journey(*, context: TrustedWebhookContext, journey_id: UUID) -> Prospe
                 id=journey_id,
                 organization_id=context.organization_id,
                 execution_mode=context.execution_mode,
-                simulation=True,
-                scenario_id=context.scenario_id,
+                **_mode_scope_kwargs(context=context),
             )
         )
     except ProspectJourney.DoesNotExist:
@@ -358,10 +381,9 @@ def _lock_showra_subject(
         .filter(
             organization_id=context.organization_id,
             execution_mode=context.execution_mode,
-            simulation=True,
-            scenario_id=context.scenario_id,
             provider_binding_version=context.provider_binding_version,
             provider_page_version_ref=envelope.page_version_id,
+            **_mode_scope_kwargs(context=context),
         )
         .values("journey_id")[:2]
     )
@@ -381,7 +403,7 @@ def _lock_showra_subject(
     return TrustedWebhookSubject(
         journey=journey,
         provider_binding_version=context.provider_binding_version,
-        provider_scenario_ref=str(journey.scenario_id),
+        provider_scenario_ref=str(journey.scenario_id) if journey.scenario_id else "",
     )
 
 
@@ -395,10 +417,9 @@ def _lock_channel_subject(
         .filter(
             organization_id=context.organization_id,
             execution_mode=context.execution_mode,
-            simulation=True,
-            scenario_id=context.scenario_id,
             provider_binding_version=context.provider_binding_version,
             provider_delivery_ref=envelope.delivery_id,
+            **_mode_scope_kwargs(context=context),
         )
         .values("journey_id", "channel_endpoint__provider_scenario_ref")[:2]
     )
@@ -416,7 +437,10 @@ def _lock_channel_subject(
         )
     journey = _lock_journey(context=context, journey_id=rows[0]["journey_id"])
     provider_scenario_ref = rows[0]["channel_endpoint__provider_scenario_ref"]
-    if not provider_scenario_ref:
+    if context.execution_mode == ExecutionMode.LIVE:
+        # LIVE bindings carry no Scenario; the empty ref is the LIVE marker.
+        provider_scenario_ref = provider_scenario_ref or ""
+    elif not provider_scenario_ref:
         _fail(
             "WEBHOOK_BINDING_SCOPE_MISMATCH",
             "channel binding is missing its immutable Provider scenario ref",
@@ -435,7 +459,9 @@ def _provider_event(*, subject: TrustedWebhookSubject, envelope) -> ProviderEven
         "event_id": envelope.event_id,
         "sequence": 1,
         "execution_mode": ProviderExecutionMode(journey.execution_mode),
-        "scenario_id": subject.provider_scenario_ref,
+        "scenario_id": (
+            None if journey.execution_mode == ExecutionMode.LIVE else subject.provider_scenario_ref
+        ),
         "account_key": journey.normalized_account_key,
         "journey_ref": str(journey.id),
         "event_type": envelope.event_type,
@@ -556,7 +582,7 @@ def _audit_success(
             "event_type": event_type,
             "inbox_id": str(inbox.id),
             "execution_mode": context.execution_mode,
-            "scenario_id": str(context.scenario_id),
+            "scenario_id": str(context.scenario_id) if context.scenario_id else None,
             "stop_event": event_type in _STOP_PROVIDER_EVENT_TYPES,
         },
         request_id=request_id,
@@ -601,7 +627,7 @@ def _audit_rejection(
             "provider_event_id": provider_event_id,
             "reason_code": reason_code,
             "execution_mode": context.execution_mode,
-            "scenario_id": str(context.scenario_id),
+            "scenario_id": str(context.scenario_id) if context.scenario_id else None,
         },
         request_id=request_id,
     )
@@ -646,7 +672,11 @@ def _ingest_atomic(
             provider_binding_version=subject.provider_binding_version,
             event=event,
             expected_provider_journey_ref=str(subject.journey.id),
-            expected_provider_scenario_ref=subject.provider_scenario_ref,
+            expected_provider_scenario_ref=(
+                None
+                if subject.journey.execution_mode == ExecutionMode.LIVE
+                else subject.provider_scenario_ref
+            ),
             payload_schema_version=schema_version,
             payload_ref=inbox.payload_ref,
             channel_scope="ACCOUNT",
@@ -670,6 +700,13 @@ def _ingest_atomic(
             provider_event_id=envelope.event_id,
             event_type=envelope.event_type.value,
             request_id=request_id,
+        )
+        transaction.on_commit(
+            lambda: propose_outcome_recommendation_task.delay(
+                str(context.organization_id),
+                str(subject.journey.id),
+                request_id=request_id,
+            )
         )
     return WebhookIngestionResult(
         inbox_id=inbox.id,

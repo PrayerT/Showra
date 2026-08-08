@@ -115,6 +115,10 @@ def test_worker_grants_and_boot_health_check_use_the_same_update_columns():
     authorization_model_migration = import_module(
         "journeys.migrations.0016_campaigndeliveryauthorization_mode_isolation"
     )
+    handoff_evidence_migration = import_module(
+        "journeys.migrations.0017_handoff_evidence_and_recommendation"
+    )
+    recommendation_migration = import_module("journeys.migrations.0018_airecommendation")
     supervisor_ledger_migration = import_module(
         "team_runtime.migrations.0012_program_supervisor_child_ledger_access"
     )
@@ -146,6 +150,10 @@ def test_worker_grants_and_boot_health_check_use_the_same_update_columns():
     migration_columns[authorization_model_migration.TABLE] = set(
         authorization_model_migration.UPDATE_COLUMNS
     )
+    migration_columns[handoff_evidence_migration.TABLE].update(
+        handoff_evidence_migration.UPDATE_COLUMNS
+    )
+    migration_columns[recommendation_migration.TABLE] = set(recommendation_migration.UPDATE_COLUMNS)
 
     assert migration_columns == HEALTH_CHECK_UPDATE_COLUMNS
     assert "recovery_count" in migration_columns["team_runtime_teamrun"]
@@ -196,6 +204,7 @@ def test_worker_boot_health_check_covers_portfolio_rls_and_grants():
     supervisor_ledger_migration = import_module(
         "team_runtime.migrations.0012_program_supervisor_child_ledger_access"
     )
+    recommendation_migration = import_module("journeys.migrations.0018_airecommendation")
 
     assert set(HEALTH_CHECK_MODE_TABLES) == {
         "audit_auditevent",
@@ -207,6 +216,7 @@ def test_worker_boot_health_check_covers_portfolio_rls_and_grants():
         *journey_migration.TABLES,
         *smtp_migration.TABLES,
         authorization_model_migration.TABLE,
+        recommendation_migration.TABLE,
     }
     assert {
         *audit_read_migration.READ_TABLES,
@@ -219,6 +229,7 @@ def test_worker_boot_health_check_covers_portfolio_rls_and_grants():
         *journey_migration.TABLES,
         *smtp_migration.TABLES,
         authorization_model_migration.TABLE,
+        recommendation_migration.TABLE,
         *application_migration.READ_TABLES,
     } == HEALTH_CHECK_READ_TABLES
     assert {
@@ -233,6 +244,7 @@ def test_worker_boot_health_check_covers_portfolio_rls_and_grants():
         *journey_migration.INSERT_TABLES,
         *smtp_migration.TABLES,
         authorization_model_migration.TABLE,
+        recommendation_migration.TABLE,
         *application_migration.INSERT_TABLES,
     } == HEALTH_CHECK_INSERT_TABLES
     assert set(audit_migration.MODE_ROLES) == {

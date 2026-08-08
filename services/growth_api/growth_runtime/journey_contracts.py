@@ -59,6 +59,30 @@ class JourneyStage(StrEnum):
     APPLY_EVENTS_AND_FOLLOWUP = "APPLY_EVENTS_AND_FOLLOWUP"
 
 
+class OutcomeRecommendationAction(StrEnum):
+    """AI recommendation on the automation flow for one Journey's real outcome.
+
+    The schema intentionally carries no country, channel or budget fields: an
+    AI recommendation can never expand scope by itself.  The deterministic
+    execution side re-checks every safety fence; the recommendation is a
+    visible, auditable draft until a human accepts it in-product.
+    """
+
+    CONTINUE = "CONTINUE"
+    ITERATE = "ITERATE"
+    STOP = "STOP"
+    PAUSE = "PAUSE"
+
+
+class OutcomeRecommendationV1(StrictJourneyRuntimeDTO):
+    schema_version: Literal["showra.growth.outcome-recommendation.v1"] = (
+        "showra.growth.outcome-recommendation.v1"
+    )
+    action: OutcomeRecommendationAction
+    reason_codes: tuple[ReasonCode, ...] = Field(min_length=1, max_length=8)
+    evidence_refs: tuple[Reference, ...] = Field(default=(), max_length=8)
+
+
 class JourneyRunLimitsV1(StrictJourneyRuntimeDTO):
     max_work_items: Literal[4] = 4
     max_agent_turns: Literal[4] = 4

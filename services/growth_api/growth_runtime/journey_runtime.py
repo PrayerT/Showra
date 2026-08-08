@@ -45,6 +45,7 @@ from .journey_names import (
     PROGRAM_JOURNEY_OFFLINE_REPLAY_BUILD_ID_FALLBACK_V2,
     PROGRAM_JOURNEY_OFFLINE_REPLAY_DEPLOYMENT_NAME_V2,
     PROGRAM_JOURNEY_OFFLINE_REPLAY_TASK_QUEUE_V2,
+    PROGRAM_OUTCOME_AGENT_V2,
 )
 from .journey_workflows import JourneyOfflineReplayTeamRunWorkflow
 from .journey_workflows_v2 import ProgramJourneyOfflineReplayTeamRunWorkflow
@@ -86,6 +87,7 @@ class ProgramJourneyOfflineReplayProfileV2:
         PROGRAM_CONTENT_SPECIALIST_AGENT_V2,
         PROGRAM_EXPERIMENT_MANAGER_AGENT_V2,
         PROGRAM_ENGAGEMENT_AGENT_V2,
+        PROGRAM_OUTCOME_AGENT_V2,
     )
     provider_names: tuple[str, ...] = (
         SIMULATION_SEARCH_PROVIDER_ID,

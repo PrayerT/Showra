@@ -19,12 +19,19 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from temporalio.common import RetryPolicy
 from temporalio.workflow import ActivityConfig
 
-from .journey_contracts import JourneyAgentProposalV1
+from journeys.outcome_decision import OUTCOME_INPUT_SCHEMA_VERSION, propose_outcome_draft
+
+from .journey_contracts import (
+    JourneyAgentProposalV1,
+    OutcomeRecommendationAction,
+    OutcomeRecommendationV1,
+)
 from .journey_names import (
     PROGRAM_ACCOUNT_RESEARCHER_AGENT_V2,
     PROGRAM_CONTENT_SPECIALIST_AGENT_V2,
     PROGRAM_ENGAGEMENT_AGENT_V2,
     PROGRAM_EXPERIMENT_MANAGER_AGENT_V2,
+    PROGRAM_OUTCOME_AGENT_V2,
 )
 
 PROGRAM_JOURNEY_AGENT_ACTIVITY_CONFIG_V2: ActivityConfig = {
@@ -223,9 +230,51 @@ program_engagement_agent = Agent(
     capabilities=[_durability(PROGRAM_ENGAGEMENT_AGENT_V2)],
 )
 
+
+def _outcome_model(*, model_name: str):
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        prompt = _last_prompt(messages)
+        if (
+            prompt.get("schema_version") != OUTCOME_INPUT_SCHEMA_VERSION
+            or not prompt.get("input_set_ref", "").startswith("sha256:")
+            or not prompt.get("journey_status")
+        ):
+            raise ValueError("outcome recommendation requires a sanitized outcome input")
+        draft = propose_outcome_draft(prompt)
+        return _response(
+            info,
+            {
+                "schema_version": "showra.growth.outcome-recommendation.v1",
+                "action": OutcomeRecommendationAction(draft.action),
+                "reason_codes": draft.reason_codes,
+                "evidence_refs": draft.evidence_refs,
+            },
+        )
+
+    return model
+
+
+program_outcome_agent = Agent(
+    FunctionModel(
+        _outcome_model(model_name="showra-growth-program-outcome-offline-v2"),
+        model_name="showra-growth-program-outcome-offline-v2",
+    ),
+    output_type=OutcomeRecommendationV1,
+    name=PROGRAM_OUTCOME_AGENT_V2,
+    instructions=(
+        "只根据真实结果（事件类型、跟进状态、确定性围栏、预算状态）提出 "
+        "CONTINUE | ITERATE | STOP | PAUSE 草案。不得扩大国家、渠道或总预算；"
+        "不得覆盖确定性 BLOCK/REVIEW/DEFER；不得自行发送或激活任何外部动作。"
+    ),
+    tools=(),
+    retries=0,
+    capabilities=[_durability(PROGRAM_OUTCOME_AGENT_V2)],
+)
+
 PROGRAM_JOURNEY_OFFLINE_AGENTS_V2 = (
     program_account_researcher_agent,
     program_content_specialist_agent,
     program_experiment_manager_agent,
     program_engagement_agent,
+    program_outcome_agent,
 )

@@ -51,3 +51,8 @@ PROGRAM_EXPERIMENT_MANAGER_MODEL_ACTIVITY_V2 = (
     f"agent__{PROGRAM_EXPERIMENT_MANAGER_AGENT_V2}__model_request"
 )
 PROGRAM_ENGAGEMENT_MODEL_ACTIVITY_V2 = f"agent__{PROGRAM_ENGAGEMENT_AGENT_V2}__model_request"
+
+# Outcome recommendation agent: one Journey's real outcome (events, follow-up,
+# deterministic fence state) becomes a CONTINUE | ITERATE | STOP | PAUSE draft.
+PROGRAM_OUTCOME_AGENT_V2 = "showra_growth_program_outcome_agent_v2"
+PROGRAM_OUTCOME_MODEL_ACTIVITY_V2 = f"agent__{PROGRAM_OUTCOME_AGENT_V2}__model_request"

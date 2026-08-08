@@ -414,6 +414,7 @@ def _open_sales_handoff_locked(
     handoff_type: HandoffType,
     source_event_id: UUID,
     opened_at: datetime,
+    evidence: dict,
 ) -> Handoff:
     sales_types = [
         HandoffType.REPLY,
@@ -447,6 +448,11 @@ def _open_sales_handoff_locked(
         reason_codes=[f"CUSTOMER_{handoff_type}"],
         source_event_id=source_event_id,
         priority=priority,
+        evidence=evidence,
+        recommended_action="HUMAN_FOLLOWUP",
+        recommended_action_reason=(
+            f"CUSTOMER_{handoff_type}: high-value event requires human takeover"
+        ),
         status=HandoffStatus.OPEN,
         opened_at=opened_at,
     )
@@ -458,6 +464,7 @@ def _apply_event_state_locked(
     event_type: EngagementEventType,
     source_event_id: UUID,
     occurred_at: datetime,
+    evidence: dict,
     request_id: str,
 ) -> Handoff | None:
     current = JourneyStatus(journey.status)
@@ -503,6 +510,7 @@ def _apply_event_state_locked(
             handoff_type=handoff_type,
             source_event_id=source_event_id,
             opened_at=occurred_at,
+            evidence=evidence,
         )
         _apply_transition_locked(
             journey,
@@ -517,6 +525,7 @@ def _apply_event_state_locked(
             handoff_type=handoff_type,
             source_event_id=source_event_id,
             opened_at=occurred_at,
+            evidence=evidence,
         )
     return None
 
@@ -677,6 +686,17 @@ def ingest_provider_event(
         payload_ref=durable_payload_ref,
         content_hash=event.content_hash,
     )
+    evidence = {
+        "event_id": str(event.event_id),
+        "event_type": event.event_type,
+        "occurred_at": event.occurred_at.isoformat(),
+        "received_at": received.isoformat(),
+        "payload": event.payload,
+        "payload_ref": durable_payload_ref,
+        "payload_schema_version": payload_schema_version,
+        "content_hash": event.content_hash,
+        "provider_binding_version": provider_binding_version,
+    }
     handoff = None
     if (
         stop_rule is not None
@@ -688,6 +708,7 @@ def ingest_provider_event(
             event_type=event_type,
             source_event_id=source_event_id,
             occurred_at=event.occurred_at,
+            evidence=evidence,
             request_id=request_id,
         )
 

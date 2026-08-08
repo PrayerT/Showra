@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 
 from audit.models import ActorType, AuditEvent
@@ -16,6 +17,7 @@ from experiments.models import (
     MarketExperimentStatus,
 )
 from portfolio.models import ProductMarketHypothesisStatus
+from providers.contracts import canonical_sha256
 from team_runtime.models import RuntimeDesiredState, RuntimeObservedState
 from teams.models import ExecutionMode, MandateStatus, TeamStatus
 
@@ -25,6 +27,9 @@ from .account_decisions import (
 )
 from .contracts import EvidenceObjectInputV1, JourneyAccountInputV1
 from .models import (
+    AiRecommendation,
+    AiRecommendationStatus,
+    BudgetReservation,
     DeliveryReadiness,
     EpistemicType,
     EvidenceObject,
@@ -35,9 +40,12 @@ from .models import (
     HandoffStatus,
     HandoffType,
     JourneyStatus,
+    PolicyDecision,
     ProspectJourney,
+    ReservationStatus,
     ScoreComponent,
 )
+from .outcome_decision import OUTCOME_INPUT_SCHEMA_VERSION, propose_outcome_draft
 from .state_machines import assert_journey_transition
 
 
@@ -412,6 +420,10 @@ def create_prospect_journey_from_decision(
             handoff_type=HandoffType.ACCOUNT_REVIEW,
             reason_codes=list(decision.reason_codes),
             priority=80,
+            recommended_action="HUMAN_REVIEW",
+            recommended_action_reason=(
+                "ACCOUNT_GATE_REVIEW: deterministic gate requires human review"
+            ),
             status=HandoffStatus.OPEN,
             opened_at=now,
         )
@@ -794,4 +806,158 @@ def admit_qualified_prospect_journey(
         gate_count=len(links),
         score_component_count=0,
         handoff_id=None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class OutcomeRecommendationResult:
+    recommendation_id: UUID
+    journey_id: UUID
+    action: str
+    reason_codes: list[str]
+    status: str
+    created: bool
+    handoff_id: UUID | None
+
+
+@transaction.atomic
+def propose_outcome_recommendation(
+    *,
+    organization_id: UUID,
+    journey_id: UUID,
+    model_route: str = "program-outcome-offline-v2",
+    now: datetime | None = None,
+    request_id: str = "",
+) -> OutcomeRecommendationResult:
+    """Draft an AI recommendation from one Journey's sanitized real outcome.
+
+    The input is sanitized to enums, statuses and hashes only - never
+    enterprise names, URLs or raw payload bodies.  Deterministic fences
+    (BLOCK/REVIEW/DEFER) always win: the draft is forced to STOP and the fence
+    reason is kept.  The draft is never applied automatically and never expands
+    country, channel or budget; a human accepts it in-product.
+    """
+
+    _ = now or timezone.now()
+    try:
+        journey = (
+            ProspectJourney.objects.select_for_update(of=("self",))
+            .select_related("campaign__mandate")
+            .get(id=journey_id, organization_id=organization_id)
+        )
+    except ProspectJourney.DoesNotExist:
+        _fail("JOURNEY_NOT_FOUND", "Journey was not found in the organization")
+
+    recent_event_rows = list(
+        journey.engagement_events.order_by("-occurred_at", "-id")[:5].values("id", "event_type")
+    )
+    recent_events = [row["event_type"] for row in recent_event_rows]
+    latest_schedule = journey.followup_schedules.order_by("-created_at", "-id").first()
+    latest_policy = journey.policy_decisions.order_by("-created_at", "-id").first()
+    open_handoff = (
+        Handoff.objects.filter(
+            journey=journey,
+            status__in=[HandoffStatus.OPEN, HandoffStatus.ACCEPTED],
+        )
+        .order_by("-opened_at", "-id")
+        .first()
+    )
+    reserved = BudgetReservation.objects.filter(
+        journey=journey,
+        status__in=[ReservationStatus.RESERVED, ReservationStatus.COMMITTED],
+    ).aggregate(total=models.Sum("amount"))["total"] or Decimal("0")
+    budget_cap = journey.campaign.budget_cap if journey.campaign_id else Decimal("0")
+    budget_state = "EXHAUSTED" if budget_cap > 0 and reserved >= budget_cap else "OK"
+
+    policy_decision = latest_policy.decision if latest_policy else ""
+    deterministic_fence = (
+        policy_decision
+        if policy_decision in {PolicyDecision.BLOCK, PolicyDecision.REVIEW, PolicyDecision.DEFER}
+        else "OK"
+    )
+    evidence_refs = [
+        *[f"engagement-event:{row['id']}" for row in recent_event_rows],
+        *([f"followup-schedule:{latest_schedule.id}"] if latest_schedule else []),
+        *([f"policy-decision:{latest_policy.id}"] if latest_policy else []),
+        *([f"handoff:{open_handoff.id}"] if open_handoff else []),
+    ][:8]
+    input_doc = {
+        "schema_version": OUTCOME_INPUT_SCHEMA_VERSION,
+        "journey_status": journey.status,
+        "recent_event_types": list(recent_events),
+        "followup_status": latest_schedule.status if latest_schedule else None,
+        "handoff_status": open_handoff.status if open_handoff else None,
+        "deterministic_fence": deterministic_fence,
+        "budget_state": budget_state,
+        "input_set_ref": f"sha256:{canonical_sha256({'journey_id': str(journey.id)})}",
+        "evidence_refs": evidence_refs,
+    }
+    input_hash = canonical_sha256(input_doc)
+
+    existing = (
+        AiRecommendation.objects.filter(journey=journey, input_hash=input_hash)
+        .order_by("-created_at", "-id")
+        .first()
+    )
+    if existing is not None:
+        return OutcomeRecommendationResult(
+            recommendation_id=existing.id,
+            journey_id=journey.id,
+            action=existing.action,
+            reason_codes=list(existing.reason_codes),
+            status=existing.status,
+            created=False,
+            handoff_id=None,
+        )
+
+    draft = propose_outcome_draft(input_doc)
+    recommendation = AiRecommendation.objects.create(
+        organization_id=journey.organization_id,
+        execution_mode=journey.execution_mode,
+        correlation_id=journey.correlation_id,
+        simulation=journey.simulation,
+        scenario_id=journey.scenario_id,
+        journey=journey,
+        action=draft.action,
+        reason_codes=list(draft.reason_codes),
+        evidence_refs=list(draft.evidence_refs),
+        input_hash=input_hash,
+        model_route=model_route,
+        status=AiRecommendationStatus.DRAFT,
+    )
+
+    linked_handoff_id: UUID | None = None
+    if open_handoff is not None:
+        open_handoff.recommended_action = draft.action
+        open_handoff.recommended_action_reason = ";".join(draft.reason_codes)[:512]
+        open_handoff.save(
+            update_fields=["recommended_action", "recommended_action_reason", "updated_at"]
+        )
+        linked_handoff_id = open_handoff.id
+
+    AuditEvent.objects.create(
+        organization_id=journey.organization_id,
+        execution_mode=journey.execution_mode,
+        actor_type=ActorType.SYSTEM,
+        actor_id="growth-outcome-recommendation-service",
+        action="prospect_journey.ai_recommendation_drafted",
+        entity_type="ProspectJourney",
+        entity_id=journey.id,
+        before={},
+        after={
+            "recommendation_id": str(recommendation.id),
+            "action": draft.action,
+            "input_hash": input_hash,
+            "model_route": model_route,
+        },
+        request_id=request_id,
+    )
+    return OutcomeRecommendationResult(
+        recommendation_id=recommendation.id,
+        journey_id=journey.id,
+        action=draft.action,
+        reason_codes=list(draft.reason_codes),
+        status=recommendation.status,
+        created=True,
+        handoff_id=linked_handoff_id,
     )
