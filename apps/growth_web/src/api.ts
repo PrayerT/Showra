@@ -574,6 +574,23 @@ export interface HandoffCommandResponse {
   replayed: boolean;
 }
 
+export interface SearchRoundStrategyDecision {
+  search_run_id: string;
+  round_number: number;
+  run_status: string;
+  action: string;
+  reason_codes: string[];
+  decision_input_hash: string;
+  decision_hash: string;
+  next_query_strategy_hash: string | null;
+  next_scheduled_for: string | null;
+  evaluated_at: string;
+}
+
+export interface LatestSearchRoundStrategyView {
+  latest: SearchRoundStrategyDecision | null;
+}
+
 export interface JourneyOperationsView {
   experiments: MarketExperiment[];
   graduationDecisions: GraduationDecision[];
@@ -581,6 +598,7 @@ export interface JourneyOperationsView {
   campaigns: AutopilotCampaign[];
   journeys: ProspectJourney[];
   handoffs: Handoff[];
+  latestStrategy: SearchRoundStrategyDecision | null;
 }
 
 export interface CursorPage<T> {
@@ -871,13 +889,18 @@ export async function getJourneyOperationsView(
   signal?: AbortSignal,
 ): Promise<JourneyOperationsView> {
   const query = modeScopeQuery(scope);
-  const [experiments, programs, campaigns, journeys, handoffs] = await Promise.all([
-    getAllCursorPages<MarketExperiment>(`/market-experiments?${query}`, signal),
-    getAllCursorPages<GrowthProgram>(`/growth-programs?${query}`, signal),
-    getAllCursorPages<AutopilotCampaign>(`/autopilot-campaigns?${query}`, signal),
-    getAllCursorPages<ProspectJourney>(`/prospect-journeys?${query}`, signal),
-    getAllCursorPages<Handoff>(`/handoffs?${query}`, signal),
-  ]);
+  const [experiments, programs, campaigns, journeys, handoffs, latestStrategy] =
+    await Promise.all([
+      getAllCursorPages<MarketExperiment>(`/market-experiments?${query}`, signal),
+      getAllCursorPages<GrowthProgram>(`/growth-programs?${query}`, signal),
+      getAllCursorPages<AutopilotCampaign>(`/autopilot-campaigns?${query}`, signal),
+      getAllCursorPages<ProspectJourney>(`/prospect-journeys?${query}`, signal),
+      getAllCursorPages<Handoff>(`/handoffs?${query}`, signal),
+      getJson<LatestSearchRoundStrategyView>(
+        `/search-rounds/latest-strategy?${query}`,
+        signal,
+      ),
+    ]);
   const scopedExperiments = assertExactScope("MarketExperiment", scope, experiments);
   const graduationDecisions = (
     await Promise.all(
@@ -898,6 +921,7 @@ export async function getJourneyOperationsView(
     campaigns: newestFirst(assertExactScope("AutopilotCampaign", scope, campaigns)),
     journeys: newestFirst(assertExactScope("ProspectJourney", scope, journeys)),
     handoffs: newestFirst(assertExactScope("Handoff", scope, handoffs)),
+    latestStrategy: latestStrategy.latest,
   };
 }
 

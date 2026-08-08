@@ -246,6 +246,7 @@ function statusTone(value?: string | null): string {
       "PROMOTE",
       "RAMPING",
       "RESOLVED",
+      "PASS",
     ].includes(value)
   ) {
     return "success";
@@ -262,6 +263,7 @@ function statusTone(value?: string | null): string {
       "ITERATING",
       "ITERATE",
       "THROTTLED",
+      "UNKNOWN",
     ].includes(value)
   ) {
     return "warning";
@@ -274,6 +276,7 @@ function statusTone(value?: string | null): string {
       "DO_NOT_CONTACT",
       "EXCLUDED",
       "FAILED",
+      "FAIL",
       "INVALIDATED",
       "STOP",
       "SUPPRESSED",
@@ -317,6 +320,10 @@ function compactRef(value?: string | null, head = 18): string {
   if (!value) return "未固定";
   if (value.length <= head + 8) return value;
   return `${value.slice(0, head)}…${value.slice(-7)}`;
+}
+
+function truncate(value: string, max: number): string {
+  return value.length <= max ? value : `${value.slice(0, max)}…`;
 }
 
 function sourceRefLabel(value: Record<string, unknown>): string | null {
@@ -1695,6 +1702,78 @@ function OperationsPage({
         )}
       </section>
 
+      <section aria-labelledby="strategy-title">
+        <SectionHeading
+          id="strategy-title"
+          kicker="LIVE 研究轮次"
+          title="换源、耗尽与歧义的策略决策"
+          aside={
+            <span className="subtle-label">
+              只读决策投影：唯一写入口是服务端确定性结算，浏览器不可写
+            </span>
+          }
+        />
+        {journeys.kind === "ready" && !journeys.data.latestStrategy && (
+          <StatePanel
+            kind="empty"
+            title="当前研究轮次已完结或尚未进入 LIVE"
+            message="只有 LIVE 轮次结算出 INCONCLUSIVE / ITERATE / STOP 决策后才会显示；DRY_RUN 与 SANDBOX 一律不投影 LIVE 策略。"
+          />
+        )}
+        {journeys.kind === "ready" && journeys.data.latestStrategy && (
+          <div className="strategy-panel">
+            <div className="strategy-head">
+              <StatusBadge value={journeys.data.latestStrategy.action} />
+              <span className="mono-label">
+                ROUND {journeys.data.latestStrategy.round_number} · RUN{" "}
+                {journeys.data.latestStrategy.run_status}
+              </span>
+            </div>
+            <dl className="strategy-meta">
+              <div>
+                <dt>决策原因</dt>
+                <dd>
+                  {journeys.data.latestStrategy.reason_codes.length > 0 ? (
+                    <span className="reason-list">
+                      {journeys.data.latestStrategy.reason_codes.map((code) => (
+                        <span key={code}>{code}</span>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="muted-value">无</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>换源策略固定</dt>
+                <dd>{compactRef(journeys.data.latestStrategy.next_query_strategy_hash)}</dd>
+              </div>
+              <div>
+                <dt>下一轮排程</dt>
+                <dd>{formatTime(journeys.data.latestStrategy.next_scheduled_for)}</dd>
+              </div>
+              <div>
+                <dt>结算时间</dt>
+                <dd>{formatTime(journeys.data.latestStrategy.evaluated_at)}</dd>
+              </div>
+              <div>
+                <dt>决策输入哈希</dt>
+                <dd>{compactRef(journeys.data.latestStrategy.decision_input_hash)}</dd>
+              </div>
+              <div>
+                <dt>决策哈希</dt>
+                <dd>{compactRef(journeys.data.latestStrategy.decision_hash)}</dd>
+              </div>
+            </dl>
+            <p className="read-only-note">
+              <ShieldCheck size={15} aria-hidden="true" />
+              下一轮只有在策略线匹配该固定哈希与排程时才会触网（SEARCH_STRATEGY_LINEAGE_MISMATCH
+              否则 fail closed）；浏览器不能提交或更改该决策。
+            </p>
+          </div>
+        )}
+      </section>
+
       <section aria-labelledby="program-title">
         <SectionHeading
           id="program-title"
@@ -2116,6 +2195,142 @@ function timelineSummary(entry: ProspectJourneyTimelineEntry): string {
   );
 }
 
+const verificationScope = "ENTITY_IDENTITY";
+const discoveryScopes = new Set(["DIRECT_CHAIN", "MAKE_BUY", "DEMAND"]);
+
+type EvidenceChain = {
+  key: "verification" | "discovery";
+  kicker: string;
+  title: string;
+  evidence: Array<Record<string, unknown>>;
+  gates: Array<Record<string, unknown>>;
+};
+
+function evidenceRef(evidence: Record<string, unknown>): string | null {
+  return stringFromRecord(evidence, ["evidence_ref", "ref", "id"]);
+}
+
+function buildEvidenceChains(detail: ProspectJourneyDetail): EvidenceChain[] {
+  const chains: EvidenceChain[] = [
+    {
+      key: "verification",
+      kicker: "验证链",
+      title: "企业主体身份",
+      evidence: [],
+      gates: [],
+    },
+    {
+      key: "discovery",
+      kicker: "发现链",
+      title: "采购链条与需求信号",
+      evidence: [],
+      gates: [],
+    },
+  ];
+  for (const evidence of detail.evidence_objects) {
+    const scope = stringFromRecord(evidence, ["scope"]);
+    if (scope === verificationScope) chains[0].evidence.push(evidence);
+    else if (scope && discoveryScopes.has(scope)) chains[1].evidence.push(evidence);
+  }
+  const chainRefs = chains.map((chain) => {
+    const refs = new Set<string>();
+    for (const evidence of chain.evidence) {
+      const ref = evidenceRef(evidence);
+      if (ref) refs.add(ref);
+    }
+    return refs;
+  });
+  for (const gate of detail.gate_results) {
+    const refs = Array.isArray(gate.evidence_refs)
+      ? gate.evidence_refs.filter((item): item is string => typeof item === "string")
+      : [];
+    const target = chainRefs.findIndex((chainRefSet) =>
+      refs.some((ref) => chainRefSet.has(ref)),
+    );
+    if (target >= 0) chains[target].gates.push(gate);
+  }
+  return chains.filter((chain) => chain.evidence.length > 0 || chain.gates.length > 0);
+}
+
+function EvidenceChainSection({ detail }: { detail: ProspectJourneyDetail }) {
+  const chains = buildEvidenceChains(detail);
+  if (chains.length === 0) return null;
+  return (
+    <div className="evidence-chains" aria-label="双来源链：验证链与发现链">
+      {chains.map((chain) => (
+        <article className="evidence-chain" key={chain.key}>
+          <div className="chain-header">
+            <p className="section-kicker">{chain.kicker}</p>
+            <h3>{chain.title}</h3>
+          </div>
+          {chain.gates.length > 0 && (
+            <div className="chain-gates" aria-label={`${chain.kicker}硬门槛结果`}>
+              {chain.gates.map((gate) => (
+                <div className="gate-row" key={String(gate.id ?? gate.input_hash ?? "gate")}>
+                  <div className="gate-row-head">
+                    <span className="mono-label">{String(gate.gate_code ?? "GATE")}</span>
+                    <StatusBadge value={stringFromRecord(gate, ["outcome"])} />
+                  </div>
+                  {Array.isArray(gate.reason_codes) && gate.reason_codes.length > 0 && (
+                    <div className="reason-list" aria-label="门槛原因">
+                      {gate.reason_codes
+                        .filter((item): item is string => typeof item === "string")
+                        .map((code) => (
+                          <span key={code}>{code}</span>
+                        ))}
+                    </div>
+                  )}
+                  {Array.isArray(gate.evidence_refs) && gate.evidence_refs.length > 0 && (
+                    <div className="evidence-chips" aria-label="门槛依据">
+                      {gate.evidence_refs
+                        .filter((item): item is string => typeof item === "string")
+                        .map((ref) => (
+                          <span className="evidence-chip" key={ref}>
+                            {compactRef(ref)}
+                          </span>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {chain.evidence.length === 0 ? (
+            <p className="empty-copy">该链尚无持久化证据对象。</p>
+          ) : (
+            <ol className="chain-evidence">
+              {chain.evidence.map((evidence) => {
+                const ref = evidenceRef(evidence);
+                const excerpt = stringFromRecord(evidence, ["excerpt", "object_value"]);
+                return (
+                  <li key={ref ?? String(evidence.id ?? "evidence")}>
+                    <div>
+                      <span className="mono-label">
+                        {stringFromRecord(evidence, ["scope", "predicate"]) ?? "EVIDENCE"}
+                      </span>
+                      <strong>{excerpt ? truncate(excerpt, 96) : (ref ? "证据已入库" : "证据对象")}</strong>
+                      <small>
+                        {stringFromRecord(evidence, ["provider_name", "source_type"]) ?? "未知来源"}
+                        {numberFromRecord(evidence, "confidence") != null
+                          ? ` · 置信度 ${Math.round(numberFromRecord(evidence, "confidence")! * 100)}%`
+                          : ""}
+                        {stringFromRecord(evidence, ["fetched_at", "observed_at"])
+                          ? ` · ${formatTime(stringFromRecord(evidence, ["fetched_at", "observed_at"]))}`
+                          : ""}
+                        {ref ? ` · ${compactRef(ref, 12)}` : ""}
+                      </small>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </article>
+      ))}
+    </div>
+  );
+}
+
 function JourneyInspectionPanel({
   state,
   panelRef,
@@ -2192,6 +2407,8 @@ function JourneyInspectionPanel({
             <span>行为事件 {state.data.detail.engagement_events.length}</span>
             <span>跟进计划 {state.data.detail.followup_schedules.length}</span>
           </div>
+
+          <EvidenceChainSection detail={state.data.detail} />
 
           <div className="journey-timeline-block">
             <div>

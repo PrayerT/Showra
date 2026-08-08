@@ -178,6 +178,9 @@ test("binds every Journey read to the exact execution mode and scenario", async 
       expect(url.searchParams.get("execution_mode")).toBe("DRY_RUN");
       expect(url.searchParams.get("scenario_id")).toBe("scenario-journey-v1");
       seenResources.push(url.pathname.split("/").at(-1) ?? "");
+      if (url.pathname.endsWith("/search-rounds/latest-strategy")) {
+        return jsonResponse({ latest: null });
+      }
       return jsonResponse(cursorPage(0, [], null));
     }),
   );
@@ -193,6 +196,7 @@ test("binds every Journey read to the exact execution mode and scenario", async 
       "autopilot-campaigns",
       "growth-programs",
       "handoffs",
+      "latest-strategy",
       "market-experiments",
       "prospect-journeys",
     ].sort(),
@@ -204,7 +208,45 @@ test("binds every Journey read to the exact execution mode and scenario", async 
     campaigns: [],
     journeys: [],
     handoffs: [],
+    latestStrategy: null,
   });
+});
+
+test("exposes the latest LIVE strategy decision read-only with the journeys view", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(input.toString(), "http://growth.test");
+      expect(url.searchParams.get("execution_mode")).toBe("LIVE");
+      if (url.pathname.endsWith("/search-rounds/latest-strategy")) {
+        return jsonResponse({
+          latest: {
+            search_run_id: "run-live-round-1",
+            round_number: 1,
+            run_status: "FAILED",
+            action: "INCONCLUSIVE",
+            reason_codes: ["SEARCH_ATTEMPTS_EXHAUSTED"],
+            decision_input_hash: "sha256:input",
+            decision_hash: "sha256:decision",
+            next_query_strategy_hash: null,
+            next_scheduled_for: null,
+            evaluated_at: "2026-08-08T02:15:00Z",
+          },
+        });
+      }
+      return jsonResponse(cursorPage(0, [], null));
+    }),
+  );
+
+  const result = await getJourneyOperationsView({
+    execution_mode: "LIVE",
+    simulation: false,
+    scenario_id: null,
+  });
+
+  expect(result.latestStrategy?.action).toBe("INCONCLUSIVE");
+  expect(result.latestStrategy?.reason_codes).toEqual(["SEARCH_ATTEMPTS_EXHAUSTED"]);
+  expect(result.latestStrategy?.next_query_strategy_hash).toBeNull();
 });
 
 test("fails closed before Journey fetch when simulated scope has no scenario", async () => {

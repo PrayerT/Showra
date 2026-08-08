@@ -661,6 +661,10 @@ function successfulApiFetch() {
         ]),
       );
     }
+    if (path.endsWith("/search-rounds/latest-strategy")) {
+      expect(url.searchParams.get("execution_mode")).toBe("DRY_RUN");
+      return jsonResponse({ latest: null });
+    }
     throw new Error(`Unexpected request: ${path}${url.search}`);
   });
 }
@@ -1133,4 +1137,155 @@ test("opens a scoped Journey timeline and completes Handoff accept and resolve c
   expect(writes.every((request) => request.headers.get("X-Organization-ID") === "org-1")).toBe(
     true,
   );
+});
+
+test("renders the dual-source chains with gate outcomes and evidence refs", async () => {
+  window.location.hash = "#handoffs";
+  const baseFetch = successfulApiFetch();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input.toString(), "http://growth.test");
+      if (url.pathname.endsWith(`/prospect-journeys/${reviewJourneyId}`)) {
+        return jsonResponse({
+          ...journey(reviewJourneyId, {
+            account_profile: { company_name: "Beta 待复核" },
+            account_gate_status: "PASS",
+            status: "REVIEW",
+            handoff_id: "handoff-review",
+          }),
+          evidence_refs: [{ ref: "source:identity" }, { ref: "source:chain" }],
+          evidence_objects: [
+            {
+              id: "ev-identity",
+              evidence_ref: "source:identity",
+              scope: "ENTITY_IDENTITY",
+              predicate: "LEGAL_ENTITY_EXISTS",
+              provider_name: "enterprise-registry",
+              fetched_at: "2026-08-06T01:30:00Z",
+              confidence: 0.95,
+              excerpt: "公开登记信息确认企业存续且运营中",
+            },
+            {
+              id: "ev-chain",
+              evidence_ref: "source:chain",
+              scope: "DIRECT_CHAIN",
+              predicate: "SUPPLIES_TO",
+              provider_name: "industry-catalog",
+              fetched_at: "2026-08-06T01:35:00Z",
+              confidence: 0.8,
+              excerpt: "出现在该行业的直接采购链条中",
+            },
+          ],
+          gate_results: [
+            {
+              id: "gate-identity",
+              gate_code: "ENTITY_IDENTITY",
+              critical: true,
+              outcome: "PASS",
+              reason_codes: ["ENTITY_IDENTITY_VERIFIED"],
+              evidence_refs: ["source:identity"],
+            },
+            {
+              id: "gate-chain",
+              gate_code: "DIRECT_PROCUREMENT_CHAIN",
+              critical: true,
+              outcome: "UNKNOWN",
+              reason_codes: ["DIRECT_CHAIN_UNVERIFIED"],
+              evidence_refs: ["source:chain"],
+            },
+          ],
+          score_components: [],
+          channel_endpoints: [],
+          page_versions: [],
+          message_versions: [],
+          policy_decisions: [],
+          delivery_attempts: [],
+          engagement_events: [],
+          followup_schedules: [],
+          handoffs: [],
+        });
+      }
+      if (url.pathname.endsWith(`/prospect-journeys/${reviewJourneyId}/timeline`)) {
+        return jsonResponse([]);
+      }
+      return baseFetch(input, init);
+    }),
+  );
+
+  render(<App />);
+
+  expect(await screen.findByRole("heading", { name: "接管队列" })).toBeTruthy();
+  const betaCard = screen.getByRole("heading", { name: "Beta 待复核" }).closest("article");
+  expect(betaCard).toBeTruthy();
+  fireEvent.click(within(betaCard!).getByRole("button", { name: "查看旅程" }));
+
+  expect(await screen.findByRole("heading", { name: "从发现到接管的服务端记录" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "企业主体身份" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "采购链条与需求信号" })).toBeTruthy();
+  expect(screen.getAllByText("ENTITY_IDENTITY").length).toBeGreaterThan(0);
+  expect(screen.getByText("ENTITY_IDENTITY_VERIFIED")).toBeTruthy();
+  expect(screen.getAllByText("DIRECT_PROCUREMENT_CHAIN").length).toBeGreaterThan(0);
+  expect(screen.getByText("DIRECT_CHAIN_UNVERIFIED")).toBeTruthy();
+  expect(screen.getByText("公开登记信息确认企业存续且运营中")).toBeTruthy();
+  expect(screen.getAllByText(/source:identity|source:chain/).length).toBeGreaterThan(0);
+});
+
+test("renders the LIVE strategy decision section and its empty state", async () => {
+  window.location.hash = "#operations";
+  const baseFetch = successfulApiFetch();
+  const strategyResponses: Array<{ executionMode: string | null }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input.toString(), "http://growth.test");
+      if (url.pathname.endsWith("/search-rounds/latest-strategy")) {
+        strategyResponses.push({ executionMode: url.searchParams.get("execution_mode") });
+        return jsonResponse({
+          latest: {
+            search_run_id: "run-live-round-1",
+            round_number: 2,
+            run_status: "FAILED",
+            action: "ITERATE",
+            reason_codes: ["SOURCE_POLICY_CHANGED"],
+            decision_input_hash: `sha256:${"9".repeat(64)}`,
+            decision_hash: `sha256:${"8".repeat(64)}`,
+            next_query_strategy_hash: `sha256:${"7".repeat(64)}`,
+            next_scheduled_for: "2026-08-09T01:00:00Z",
+            evaluated_at: "2026-08-08T02:15:00Z",
+          },
+        });
+      }
+      return baseFetch(input, init);
+    }),
+  );
+
+  render(<App />);
+
+  expect(await screen.findByRole("heading", { name: "AI 经营看板" })).toBeTruthy();
+  expect(
+    await screen.findByRole("heading", { name: "换源、耗尽与歧义的策略决策" }),
+  ).toBeTruthy();
+  expect(screen.getByText("SOURCE_POLICY_CHANGED")).toBeTruthy();
+  expect(screen.getByText("ROUND 2 · RUN FAILED")).toBeTruthy();
+  expect(screen.getByText(/sha256:7{11}…7{7}/)).toBeTruthy();
+  expect(screen.getByText(/2026年8月9日/)).toBeTruthy();
+  expect(screen.queryByText(/当前研究轮次已完结或尚未进入 LIVE/)).toBeNull();
+  expect(strategyResponses).toContainEqual({ executionMode: "DRY_RUN" });
+});
+
+test("shows the strategy section empty state when no LIVE decision exists", async () => {
+  window.location.hash = "#operations";
+  const fetchMock = successfulApiFetch();
+  vi.stubGlobal("fetch", fetchMock);
+
+  render(<App />);
+
+  expect(await screen.findByRole("heading", { name: "AI 经营看板" })).toBeTruthy();
+  expect(
+    await screen.findByRole("heading", { name: "换源、耗尽与歧义的策略决策" }),
+  ).toBeTruthy();
+  expect(screen.getByText(/当前研究轮次已完结或尚未进入 LIVE/)).toBeTruthy();
+  expect(screen.queryByText("ROUND 1 · RUN")).toBeNull();
+  expect(screen.queryByText("SOURCE_POLICY_CHANGED")).toBeNull();
 });
