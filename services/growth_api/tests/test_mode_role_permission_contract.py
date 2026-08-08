@@ -154,11 +154,17 @@ def test_worker_grants_and_boot_health_check_use_the_same_update_columns():
     market_research_migration = import_module(
         "market_research.migrations.0012_live_shadow_exact_operation_fence"
     )
+    fetch_fence_migration = import_module(
+        "market_research.migrations.0020_sourcefetchattempt_live_shadow_fence"
+    )
     market_research_update_columns = {
         table: set(columns)
         for table, columns in market_research_migration.LEDGER_UPDATE_COLUMNS.items()
         if table in market_research_migration.UPDATE_CONDITIONS
     }
+    market_research_update_columns[fetch_fence_migration.FETCH_TABLE] = set(
+        fetch_fence_migration.FETCH_LEDGER_UPDATE_COLUMNS
+    )
     assert market_research_update_columns == HEALTH_CHECK_LIVE_ONLY_UPDATE_COLUMNS
 
 
@@ -317,10 +323,14 @@ def test_live_only_health_check_matches_exact_market_research_migration_contract
     exact_fence_migration = import_module(
         "market_research.migrations.0012_live_shadow_exact_operation_fence"
     )
+    fetch_fence_migration = import_module(
+        "market_research.migrations.0020_sourcefetchattempt_live_shadow_fence"
+    )
 
     assert tuple(HEALTH_CHECK_LIVE_ONLY_TABLES) == (
         *split_migration.TENANT_TABLES,
         *production_ledger_migration.NEW_TENANT_TABLES,
+        *fetch_fence_migration.FETCH_TENANT_TABLES,
         split_migration.GLOBAL_QUOTA_TABLE,
     )
     assert HEALTH_CHECK_LIVE_ONLY_POLICY_NAME == "growth_live_shadow_ledger_select"
@@ -344,6 +354,9 @@ def test_live_only_health_check_matches_exact_market_research_migration_contract
         for table, columns in exact_fence_migration.LEDGER_UPDATE_COLUMNS.items()
         if table in exact_fence_migration.UPDATE_CONDITIONS
     }
+    expected_update_columns[fetch_fence_migration.FETCH_TABLE] = set(
+        fetch_fence_migration.FETCH_LEDGER_UPDATE_COLUMNS
+    )
     assert expected_update_columns == HEALTH_CHECK_LIVE_ONLY_UPDATE_COLUMNS
     assert set(exact_fence_migration.INSERT_CONDITIONS) == HEALTH_CHECK_LIVE_ONLY_INSERT_TABLES
     assert set() == HEALTH_CHECK_LIVE_ONLY_INSERT_TABLES
@@ -366,13 +379,19 @@ def test_live_only_health_check_matches_exact_market_research_migration_contract
     exact_live_only_tables = (
         *exact_fence_migration.TENANT_TABLES,
         exact_fence_migration.GLOBAL_QUOTA_TABLE,
+        *fetch_fence_migration.FETCH_TENANT_TABLES,
     )
+    exact_select_conditions = {
+        **exact_fence_migration.SELECT_CONDITIONS,
+        fetch_fence_migration.FETCH_TABLE: fetch_fence_migration.FETCH_SELECT_CONDITION,
+    }
+    exact_update_conditions = {
+        **exact_fence_migration.UPDATE_CONDITIONS,
+        fetch_fence_migration.FETCH_TABLE: fetch_fence_migration.FETCH_UPDATE_CONDITION,
+    }
     expected_policy_keys = {
         (table, "growth_live_shadow_ledger_select") for table in exact_live_only_tables
-    } | {
-        (table, "growth_live_shadow_ledger_update")
-        for table in exact_fence_migration.UPDATE_CONDITIONS
-    }
+    } | {(table, "growth_live_shadow_ledger_update") for table in exact_update_conditions}
     assert set(policies) == expected_policy_keys
     assert all(policy["command"] != "INSERT" for policy in policies.values())
     for table in exact_live_only_tables:
@@ -381,12 +400,10 @@ def test_live_only_health_check_matches_exact_market_research_migration_contract
             "permissive": "PERMISSIVE",
             "roles": (HEALTH_CHECK_LEDGER_ROLE,),
             "command": "SELECT",
-            "using": canonical_live_only_policy_expression(
-                exact_fence_migration.SELECT_CONDITIONS[table]
-            ),
+            "using": canonical_live_only_policy_expression(exact_select_conditions[table]),
             "with_check": "",
         }
-    for table, condition in exact_fence_migration.UPDATE_CONDITIONS.items():
+    for table, condition in exact_update_conditions.items():
         canonical_condition = canonical_live_only_policy_expression(condition)
         assert policies[(table, "growth_live_shadow_ledger_update")] == {
             "permissive": "PERMISSIVE",

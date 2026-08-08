@@ -1,15 +1,19 @@
-"""PostgreSQL Search-only LIVE Shadow ledger adapter.
+"""PostgreSQL Search-and-SourceFetch LIVE Shadow ledger adapter.
 
 This module deliberately has no socket-capable Provider.  Its conformance
 network port always returns a fixed failure after validating the one-time
 ledger grant, so the production-shaped Workflow can be exercised with zero
-external I/O.
+external I/O.  Source-fetch attempts still use the real exact-operation
+ledger (reservation, network start, signed receipt commit, failure
+settlement) end-to-end.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from asgiref.sync import sync_to_async
@@ -20,17 +24,28 @@ from market_research.models import (
     LiveShadowStrategyDecision,
     LiveShadowStudy,
     SearchAttempt,
+    SearchAttemptStatus,
+    SearchCandidateObservation,
     SearchExecutionGrant,
+    SearchProviderBinding,
     SearchRun,
+    SourceEvidenceSnapshot,
+    SourceFetchAttempt,
     canonical_sha256,
 )
 from market_research.services import (
     MarketResearchConflict,
     _reserve_production_search_attempt,
+    _reserve_production_source_fetch_attempt,
+    begin_source_fetch_attempt_network,
+    commit_source_fetch_receipt,
     fail_production_search_attempt,
+    fail_production_source_fetch_attempt,
     finalize_production_search_round,
     start_production_search_run,
 )
+from providers.live_search_contracts import LiveSearchSourceRefV1
+from providers.live_source_fetch_contracts import LiveSourceFetchProviderV1
 
 from .live_shadow_contracts import (
     LiveNetworkAttemptSettlementV1,
@@ -51,6 +66,7 @@ from .live_shadow_contracts import (
     LiveShadowRoundResultV1,
     LiveShadowSearchRequestV1,
     LiveShadowStrategy,
+    LiveSourceFetchIntentRefV1,
     LiveSourceFetchPlanV1,
     LiveSourceFetchReceiptRefV1,
     LiveSourceFetchRequestV1,
@@ -62,6 +78,7 @@ from .live_shadow_contracts import (
     SourceFetchAttemptRefV1,
     SourceFetchNetworkAttemptOutcomeV1,
 )
+from .live_shadow_encrypted_transfer import ImmutableEncryptedTransferStoreV1
 
 LIVE_SHADOW_LEDGER_DB_ROLE = "showra_growth_live_shadow_ledger"
 LEDGER_WORKER_IDENTITY_ENV = "GROWTH_LIVE_SHADOW_LEDGER_WORKER_IDENTITY"
@@ -81,6 +98,42 @@ def _uuid_ref(value: str, *, name: str) -> UUID:
 
 def _search_intent_ref(run: SearchRun) -> str:
     return f"search-intent:{run.id}"
+
+
+def _source_fetch_intent_run_and_candidate(intent_ref: str) -> tuple[UUID, UUID]:
+    parts = intent_ref.split(":")
+    if len(parts) != 4 or parts[0] != "source-fetch-intent":
+        raise MarketResearchConflict("LIVE_SHADOW_SOURCE_FETCH_INTENT_INVALID")
+    try:
+        return UUID(parts[1]), UUID(parts[2])
+    except (TypeError, ValueError) as error:
+        raise MarketResearchConflict("LIVE_SHADOW_SOURCE_FETCH_INTENT_INVALID") from error
+
+
+def _source_fetch_attempt_ref(
+    attempt: SourceFetchAttempt,
+    *,
+    source_fetch_policy_set_hash: str,
+    network_policy_hash: str,
+) -> SourceFetchAttemptRefV1:
+    binding = attempt.fetch_provider_binding
+    return SourceFetchAttemptRefV1(
+        source_fetch_attempt_ref=str(attempt.id),
+        source_fetch_intent_ref=attempt.source_fetch_intent_ref,
+        attempt_ordinal=attempt.attempt_ordinal,
+        fetch_provider_binding_ref=str(binding.id),
+        source_document_hash=attempt.source_document_hash,
+        source_locator_capability_ref=attempt.source_locator_capability_ref,
+        source_locator_capability_hash=attempt.source_locator_capability_hash,
+        source_policy_hash=binding.source_policy_hash,
+        source_fetch_policy_set_hash=source_fetch_policy_set_hash,
+        network_policy_hash=network_policy_hash,
+        request_nonce=attempt.request_nonce,
+        execution_request_hash=attempt.execution_request_hash,
+        reservation_hash=attempt.reservation_hash,
+        reserved_at=attempt.reserved_at,
+        reservation_expires_at=attempt.reservation_expires_at,
+    )
 
 
 def _attempt_ref(attempt: SearchAttempt, grant: SearchExecutionGrant) -> SearchAttemptRefV1:
@@ -112,14 +165,22 @@ def _attempt_ref(attempt: SearchAttempt, grant: SearchExecutionGrant) -> SearchA
 
 
 class DjangoPostgresLiveShadowLedgerPortV1:
-    """Independent ledger-worker adapter for the bounded Search-only slice."""
+    """Independent ledger-worker adapter for the bounded LIVE Shadow slice."""
 
     requires_live_shadow_ledger_identity = True
-    max_source_fetches = 0
+    max_source_fetches = 5
     customer_write_operation_count = 0
 
-    def __init__(self, *, network_worker_identity: str) -> None:
+    def __init__(
+        self,
+        *,
+        network_worker_identity: str,
+        transfer_store: ImmutableEncryptedTransferStoreV1 | None = None,
+        fetch_receipt_verifier: LiveSourceFetchProviderV1 | None = None,
+    ) -> None:
         self.network_worker_identity = network_worker_identity
+        self.transfer_store = transfer_store
+        self.fetch_receipt_verifier = fetch_receipt_verifier
 
     def assert_startup_identity(self) -> None:
         configured = os.environ.get(LEDGER_WORKER_IDENTITY_ENV, "").strip()
@@ -175,8 +236,6 @@ class DjangoPostgresLiveShadowLedgerPortV1:
     def _plan_round(request: LiveShadowRoundInputV1) -> LiveShadowRoundPlanV1:
         organization_id = _uuid_ref(request.organization_id, name="organization_id")
         study_id = _uuid_ref(request.study_ref, name="study_ref")
-        if request.max_source_fetches != 0 or request.source_fetch_policy_set_hash is not None:
-            raise MarketResearchConflict("LIVE_SHADOW_SOURCE_FETCH_HARD_BLOCKED")
         study = LiveShadowStudy.objects.get(id=study_id, organization_id=organization_id)
         if (
             str(study.runtime_binding_id) != request.runtime_binding_id
@@ -307,48 +366,309 @@ class DjangoPostgresLiveShadowLedgerPortV1:
         self,
         request: LiveShadowFinalizeRequestV1,
     ) -> LiveSourceFetchPlanV1:
-        if request.source_fetch_policy_set_hash is not None:
-            raise ApplicationError(
-                "SourceFetch is hard-blocked in Slice 7A",
-                type="LiveShadowSourceFetchHardBlocked",
-                non_retryable=True,
+        return await sync_to_async(self._plan_source_fetches, thread_sensitive=True)(request)
+
+    @staticmethod
+    @transaction.atomic
+    def _plan_source_fetches(request: LiveShadowFinalizeRequestV1) -> LiveSourceFetchPlanV1:
+        """Plan at most five fetch intents from frozen candidate source refs.
+
+        Intents are only planned when the round produced a committed search
+        receipt and admitted a frozen source-fetch policy set; every intent is
+        the deterministic projection of one candidate source-ref document onto
+        the unique ``supports_fetch`` binding that owns its source.
+        """
+
+        organization_id = _uuid_ref(request.organization_id, name="organization_id")
+        study_id = _uuid_ref(request.study_ref, name="study_ref")
+        if request.search_receipt is None or request.source_fetch_policy_set_hash is None:
+            return LiveSourceFetchPlanV1(
+                organization_id=request.organization_id,
+                study_ref=request.study_ref,
+                round_ordinal=request.round_ordinal,
+                search_receipt_ref=(
+                    request.search_receipt.search_receipt_ref
+                    if request.search_receipt is not None
+                    else None
+                ),
+                fetch_intents=(),
+                reason_codes=("NO_ADMITTED_SOURCE_FETCH_PROVIDER",),
             )
+        run = SearchRun.objects.get(
+            id=_uuid_ref(request.search_intent_ref, name="search_intent_ref"),
+            organization_id=organization_id,
+        )
+        study = LiveShadowStudy.objects.get(id=study_id, organization_id=organization_id)
+        if (
+            run.study_id != study.id
+            or run.round_number != request.round_ordinal
+            or study.network_policy_hash != request.network_policy_hash
+        ):
+            raise MarketResearchConflict("LIVE_SHADOW_SOURCE_FETCH_LINEAGE_MISMATCH")
+        fetch_bindings = list(
+            SearchProviderBinding.objects.filter(
+                organization_id=organization_id,
+                supports_fetch=True,
+            ).order_by("created_at", "id")
+        )
+        binding_by_source_id = {binding.source_id: binding for binding in fetch_bindings}
+        candidates = list(
+            SearchCandidateObservation.objects.filter(search_run=run).order_by("created_at", "id")
+        )
+        intents: list[LiveSourceFetchIntentRefV1] = []
+        for candidate in candidates:
+            if len(intents) >= 5:
+                break
+            intent = DjangoPostgresLiveShadowLedgerPortV1._fetch_intent_for_candidate(
+                organization_id,
+                run,
+                study,
+                candidate,
+                binding_by_source_id,
+                request.source_fetch_policy_set_hash,
+            )
+            if intent is not None:
+                intents.append(intent)
         return LiveSourceFetchPlanV1(
             organization_id=request.organization_id,
             study_ref=request.study_ref,
             round_ordinal=request.round_ordinal,
-            search_receipt_ref=None,
-            fetch_intents=(),
-            reason_codes=("SOURCE_FETCH_HARD_BLOCKED_SEARCH_ONLY",),
+            search_receipt_ref=request.search_receipt.search_receipt_ref,
+            fetch_intents=tuple(intents),
+            reason_codes=(
+                ("SOURCE_FETCHES_PLANNED",) if intents else ("NO_ADMITTED_SOURCE_FETCH_PROVIDER",)
+            ),
         )
+
+    @staticmethod
+    def _fetch_intent_for_candidate(
+        organization_id: UUID,
+        run: SearchRun,
+        study: LiveShadowStudy,
+        candidate: SearchCandidateObservation,
+        binding_by_source_id: dict[str, SearchProviderBinding],
+        source_fetch_policy_set_hash: str,
+    ) -> LiveSourceFetchIntentRefV1 | None:
+        for item in candidate.source_ref_documents:
+            if not isinstance(item, dict):
+                continue
+            try:
+                ref = LiveSearchSourceRefV1.model_validate_json(
+                    json.dumps(
+                        item,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                )
+            except (TypeError, ValueError):
+                continue
+            binding = binding_by_source_id.get(ref.source_id)
+            if binding is None:
+                continue
+            if (
+                ref.authorization_basis.value != binding.authorization_basis
+                or ref.access_method.value != binding.access_method
+                or ref.terms_content_hash
+                != binding.source_policy_document.get("terms_content_hash")
+            ):
+                continue
+            source_document_hash = canonical_sha256(
+                {
+                    "document_id": ref.document_id,
+                    "source_id": ref.source_id,
+                    "source_policy_hash": binding.source_policy_hash,
+                    "source_ref": ref.source_ref,
+                    "source_uri": ref.source_uri,
+                }
+            )
+            digest = hashlib.sha256(ref.source_ref.encode()).hexdigest()[:16]
+            return LiveSourceFetchIntentRefV1(
+                source_fetch_intent_ref=(f"source-fetch-intent:{run.id}:{candidate.id}:{digest}"),
+                source_ref=ref.source_ref,
+                discovery_source_ref=run.source_id,
+                origin_source_ref=binding.source_id,
+                source_document_hash=source_document_hash,
+                source_locator_capability_ref=(
+                    f"source-locator-capability:{run.id}:{candidate.id}:{digest}"
+                ),
+                source_locator_capability_hash=canonical_sha256(item),
+                fetch_provider_binding_ref=str(binding.id),
+                source_policy_hash=binding.source_policy_hash,
+                source_fetch_policy_set_hash=source_fetch_policy_set_hash,
+                network_policy_hash=study.network_policy_hash,
+            )
+        return None
 
     async def reserve_source_fetch_attempt(
         self, request: LiveShadowReserveSourceFetchAttemptRequestV1
     ) -> SourceFetchAttemptRefV1:
-        return self._source_fetch_blocked(request)
+        return await sync_to_async(self._reserve_source_fetch_attempt, thread_sensitive=True)(
+            request
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def _reserve_source_fetch_attempt(
+        request: LiveShadowReserveSourceFetchAttemptRequestV1,
+    ) -> SourceFetchAttemptRefV1:
+        organization_id = _uuid_ref(request.organization_id, name="organization_id")
+        run_id, candidate_id = _source_fetch_intent_run_and_candidate(
+            request.fetch_intent.source_fetch_intent_ref
+        )
+        attempt = _reserve_production_source_fetch_attempt(
+            organization_id=organization_id,
+            search_run_id=run_id,
+            candidate_observation_id=candidate_id,
+            fetch_provider_binding_id=_uuid_ref(
+                request.fetch_intent.fetch_provider_binding_ref,
+                name="fetch_provider_binding_ref",
+            ),
+            source_fetch_intent_ref=request.fetch_intent.source_fetch_intent_ref,
+            attempt_ordinal=request.attempt_ordinal,
+            source_ref=request.fetch_intent.source_ref,
+            source_locator_capability_ref=request.fetch_intent.source_locator_capability_ref,
+            source_locator_capability_hash=request.fetch_intent.source_locator_capability_hash,
+        )
+        run = SearchRun.objects.select_related("study").get(id=attempt.search_run_id)
+        binding = attempt.fetch_provider_binding
+        if (
+            run.study_id != _uuid_ref(request.study_ref, name="study_ref")
+            or run.round_number != request.round_ordinal
+            or attempt.source_document_hash != request.fetch_intent.source_document_hash
+            or attempt.source_locator_capability_hash
+            != request.fetch_intent.source_locator_capability_hash
+            or binding.source_policy_hash != request.fetch_intent.source_policy_hash
+            or run.study.network_policy_hash != request.fetch_intent.network_policy_hash
+            or binding.source_id != request.fetch_intent.origin_source_ref
+            or run.source_id != request.fetch_intent.discovery_source_ref
+        ):
+            raise MarketResearchConflict("LIVE_SHADOW_SOURCE_FETCH_INTENT_MISMATCH")
+        return _source_fetch_attempt_ref(
+            attempt,
+            source_fetch_policy_set_hash=request.fetch_intent.source_fetch_policy_set_hash,
+            network_policy_hash=request.fetch_intent.network_policy_hash,
+        )
 
     async def begin_source_fetch_attempt(
         self, request: LiveShadowBeginSourceFetchAttemptRequestV1
     ) -> SourceFetchAttemptRefV1:
-        return self._source_fetch_blocked(request)
+        return await sync_to_async(self._begin_source_fetch_attempt, thread_sensitive=True)(request)
+
+    @staticmethod
+    @transaction.atomic
+    def _begin_source_fetch_attempt(
+        request: LiveShadowBeginSourceFetchAttemptRequestV1,
+    ) -> SourceFetchAttemptRefV1:
+        attempt = begin_source_fetch_attempt_network(
+            organization_id=_uuid_ref(request.organization_id, name="organization_id"),
+            source_fetch_attempt_id=_uuid_ref(
+                request.source_fetch_attempt.source_fetch_attempt_ref,
+                name="source_fetch_attempt_ref",
+            ),
+            network_started_at=datetime.now(UTC),
+        )
+        rebuilt = _source_fetch_attempt_ref(
+            attempt,
+            source_fetch_policy_set_hash=request.source_fetch_attempt.source_fetch_policy_set_hash,
+            network_policy_hash=request.source_fetch_attempt.network_policy_hash,
+        )
+        if rebuilt != request.source_fetch_attempt:
+            raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_LINEAGE_DRIFT")
+        return rebuilt
 
     async def commit_source_fetch_result(
         self, request: LiveShadowCommitSourceFetchRequestV1
     ) -> LiveSourceFetchReceiptRefV1:
-        return self._source_fetch_blocked(request)
+        if self.transfer_store is None or self.fetch_receipt_verifier is None:
+            raise ApplicationError(
+                "Live Shadow ledger worker lacks a transfer store and receipt verifier",
+                type="LiveShadowSourceFetchCommitUnavailable",
+                non_retryable=True,
+            )
+        return await sync_to_async(self._commit_source_fetch_result, thread_sensitive=True)(
+            request,
+            transfer_store=self.transfer_store,
+            fetch_receipt_verifier=self.fetch_receipt_verifier,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def _commit_source_fetch_result(
+        request: LiveShadowCommitSourceFetchRequestV1,
+        *,
+        transfer_store: ImmutableEncryptedTransferStoreV1,
+        fetch_receipt_verifier: LiveSourceFetchProviderV1,
+    ) -> LiveSourceFetchReceiptRefV1:
+        evidence = commit_source_fetch_receipt(
+            organization_id=_uuid_ref(request.organization_id, name="organization_id"),
+            source_fetch_attempt_id=_uuid_ref(
+                request.source_fetch_attempt.source_fetch_attempt_ref,
+                name="source_fetch_attempt_ref",
+            ),
+            staged_result={
+                "staged_result_ref": request.staged_result.staged_result_ref,
+                "staged_result_hash": request.staged_result.staged_result_hash,
+                "provider_receipt_payload_hash": (
+                    request.staged_result.provider_receipt_payload_hash
+                ),
+                "byte_size": request.staged_result.byte_size,
+            },
+            transfer_store=transfer_store,
+            receipt_verifier=fetch_receipt_verifier,
+        )
+        return LiveSourceFetchReceiptRefV1(
+            source_fetch_receipt_ref=f"source-fetch-receipt:{evidence.source_fetch_attempt_id}",
+            successful_attempt_ref=str(evidence.source_fetch_attempt_id),
+            source_evidence_ref=str(evidence.id),
+            source_document_hash=evidence.source_document_hash,
+            network_attempt_count=request.source_fetch_attempt.attempt_ordinal,
+        )
 
     async def fail_source_fetch_attempt(
         self, request: LiveShadowFailSourceFetchAttemptRequestV1
     ) -> LiveNetworkAttemptSettlementV1:
-        return self._source_fetch_blocked(request)
+        return await sync_to_async(self._fail_source_fetch_attempt, thread_sensitive=True)(request)
 
     @staticmethod
-    def _source_fetch_blocked(request):
-        del request
-        raise ApplicationError(
-            "SourceFetch is hard-blocked in Slice 7A",
-            type="LiveShadowSourceFetchHardBlocked",
-            non_retryable=True,
+    @transaction.atomic
+    def _fail_source_fetch_attempt(
+        request: LiveShadowFailSourceFetchAttemptRequestV1,
+    ) -> LiveNetworkAttemptSettlementV1:
+        organization_id = _uuid_ref(request.organization_id, name="organization_id")
+        attempt_id = _uuid_ref(
+            request.source_fetch_attempt.source_fetch_attempt_ref,
+            name="source_fetch_attempt_ref",
+        )
+        operation_key = (
+            SourceFetchAttempt.objects.only("operation_key")
+            .get(
+                id=attempt_id,
+                organization_id=organization_id,
+            )
+            .operation_key
+        )
+        if operation_key is None:
+            raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_NOT_PRODUCTION_SHAPE")
+        attempt = fail_production_source_fetch_attempt(
+            organization_id=organization_id,
+            operation_key=operation_key,
+            status=request.status.value,
+            error_code=request.reason_codes[0],
+        )
+        rebuilt = _source_fetch_attempt_ref(
+            attempt,
+            source_fetch_policy_set_hash=request.source_fetch_attempt.source_fetch_policy_set_hash,
+            network_policy_hash=request.source_fetch_attempt.network_policy_hash,
+        )
+        if rebuilt != request.source_fetch_attempt:
+            raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_LINEAGE_DRIFT")
+        return LiveNetworkAttemptSettlementV1(
+            organization_id=request.organization_id,
+            attempt_ref=str(attempt.id),
+            status=request.status,
+            reason_codes=request.reason_codes,
         )
 
     async def finalize_round(
@@ -360,14 +680,6 @@ class DjangoPostgresLiveShadowLedgerPortV1:
     @staticmethod
     @transaction.atomic
     def _finalize_round(request: LiveShadowFinalizeRequestV1) -> LiveShadowRoundResultV1:
-        if (
-            request.search_receipt is not None
-            or request.source_fetch_receipts
-            or request.source_fetch_attempt_settlements
-            or request.source_fetch_network_attempt_count
-            or request.source_fetch_policy_set_hash is not None
-        ):
-            raise MarketResearchConflict("SEARCH_ONLY_FINALIZE_BOUNDARY_VIOLATION")
         study_id = _uuid_ref(request.study_ref, name="study_ref")
         organization_id = _uuid_ref(request.organization_id, name="organization_id")
         run = SearchRun.objects.get(
@@ -386,6 +698,28 @@ class DjangoPostgresLiveShadowLedgerPortV1:
             for item in request.search_attempt_settlements
         }:
             raise MarketResearchConflict("SEARCH_FINALIZE_SETTLEMENT_MISMATCH")
+        expected_fetch_refs = set(
+            SourceFetchAttempt.objects.filter(
+                search_run=run,
+                operation_key__isnull=False,
+            ).values_list("id", flat=True)
+        )
+        if expected_fetch_refs != {
+            _uuid_ref(item.attempt_ref, name="attempt_ref")
+            for item in request.source_fetch_attempt_settlements
+        }:
+            raise MarketResearchConflict("SOURCE_FETCH_FINALIZE_SETTLEMENT_MISMATCH")
+        committed_fetch_ids = set(
+            SourceFetchAttempt.objects.filter(
+                search_run=run,
+                status=SearchAttemptStatus.SUCCEEDED,
+            ).values_list("id", flat=True)
+        )
+        if {
+            _uuid_ref(receipt.successful_attempt_ref, name="successful_attempt_ref")
+            for receipt in request.source_fetch_receipts
+        } != committed_fetch_ids:
+            raise MarketResearchConflict("SOURCE_FETCH_FINALIZE_RECEIPT_MISMATCH")
         _run, decision = finalize_production_search_round(
             organization_id=organization_id,
             search_run_id=run.id,
@@ -396,14 +730,26 @@ class DjangoPostgresLiveShadowLedgerPortV1:
     @staticmethod
     def _round_result(decision: LiveShadowStrategyDecision) -> LiveShadowRoundResultV1:
         run = decision.search_run
-        document = {
-            "decision_hash": decision.decision_hash,
-            "external_read_request_count": run.attempts.filter(
+        source_evidence_count = SourceEvidenceSnapshot.objects.filter(
+            candidate_observation__search_run=run,
+            fetch_receipt_verified=True,
+        ).count()
+        external_read_request_count = (
+            run.attempts.filter(
                 operation_key__isnull=False,
                 network_started_at__isnull=False,
-            ).count(),
+            ).count()
+            + SourceFetchAttempt.objects.filter(
+                search_run=run,
+                network_started_at__isnull=False,
+            ).count()
+        )
+        document = {
+            "decision_hash": decision.decision_hash,
+            "external_read_request_count": external_read_request_count,
             "round_number": run.round_number,
             "search_run_id": str(run.id),
+            "source_evidence_count": source_evidence_count,
         }
         return LiveShadowRoundResultV1(
             organization_id=str(run.organization_id),
@@ -417,8 +763,8 @@ class DjangoPostgresLiveShadowLedgerPortV1:
             search_intent_ref=_search_intent_ref(run),
             candidate_count=run.candidate_count,
             net_new_candidate_count=run.candidate_count,
-            source_evidence_count=0,
-            external_read_request_count=document["external_read_request_count"],
+            source_evidence_count=source_evidence_count,
+            external_read_request_count=external_read_request_count,
         )
 
 
@@ -426,7 +772,7 @@ class NoSocketConformanceLiveShadowNetworkPortV1:
     """Fixed failure Provider: validates grant shape and performs zero I/O."""
 
     no_socket = True
-    max_source_fetches = 0
+    max_source_fetches = 5
 
     async def execute_search(
         self,
@@ -467,15 +813,19 @@ class NoSocketConformanceLiveShadowNetworkPortV1:
         scheduled_at: datetime,
     ) -> SourceFetchNetworkAttemptOutcomeV1:
         del (
-            request,
             temporal_activity_id,
-            temporal_attempt,
             temporal_workflow_id,
             temporal_workflow_run_id,
             scheduled_at,
         )
-        raise ApplicationError(
-            "SourceFetch is hard-blocked in Slice 7A",
-            type="LiveShadowSourceFetchHardBlocked",
-            non_retryable=True,
+        if temporal_attempt != 1:
+            raise ApplicationError(
+                "No-socket conformance Provider requires one admitted attempt",
+                type="LiveShadowLineageMismatch",
+                non_retryable=True,
+            )
+        return SourceFetchNetworkAttemptOutcomeV1(
+            status=LiveNetworkAttemptStatus.FAILED_TERMINAL,
+            source_fetch_attempt_ref=request.source_fetch_attempt.source_fetch_attempt_ref,
+            reason_codes=("NO_SOCKET_CONFORMANCE_PROVIDER",),
         )

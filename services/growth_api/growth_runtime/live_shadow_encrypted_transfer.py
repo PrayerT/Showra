@@ -3295,6 +3295,39 @@ class ImmutableEncryptedTransferStoreV1:
             raise EncryptedTransferError("TRANSFER_OBJECT_HASH_MISMATCH")
         return blob
 
+    def read_verified_blob(
+        self,
+        *,
+        object_ref: str,
+        byte_size: int,
+        object_hash: str,
+    ) -> bytes:
+        """Read one staged-or-committed blob back with size and hash proof.
+
+        General primitive for object refs that are not the full
+        ``EncryptedSearchTransferRefV1/V2`` (the source-fetch transfer objects
+        stage raw snapshot documents and only carry the three-tuple here); it
+        reuses the same immutable, hash-verified read path as
+        ``read_verified``.
+        """
+
+        filename = self._object_filename(object_ref)
+        state = self.state(object_ref)
+        if state is TransferObjectState.TOMBSTONED:
+            raise EncryptedTransferError("TRANSFER_OBJECT_ALREADY_CONSUMED")
+        if state is TransferObjectState.ABSENT:
+            raise EncryptedTransferError("TRANSFER_OBJECT_NOT_FOUND")
+        directory_fd = self._open_directory(
+            "staged" if state is TransferObjectState.STAGED else "committed"
+        )
+        try:
+            blob = self._read_at(directory_fd, filename, max_bytes=_MAX_OBJECT_BYTES)
+        finally:
+            os.close(directory_fd)
+        if blob is None or len(blob) != byte_size or _sha256_bytes(blob) != object_hash:
+            raise EncryptedTransferError("TRANSFER_OBJECT_HASH_MISMATCH")
+        return blob
+
     def commit_once(
         self,
         transfer_ref: EncryptedSearchTransferRefV1 | EncryptedSearchTransferRefV2,

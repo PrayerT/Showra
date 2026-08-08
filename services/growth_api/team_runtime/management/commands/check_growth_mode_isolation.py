@@ -100,6 +100,7 @@ LIVE_ONLY_TABLES = (
     "market_research_qualificationevidencelink",
     "market_research_searchprovideradmission",
     "market_research_searchexecutiongrant",
+    "market_research_sourcefetchattempt",
     "market_research_liveproviderquotawindow",
 )
 
@@ -178,6 +179,7 @@ LIVE_ONLY_APPEND_ONLY_TABLES = tuple(
         "market_research_liveshadowstudy",
         "market_research_searchrun",
         "market_research_searchattempt",
+        "market_research_sourcefetchattempt",
         "market_research_searchcandidateobservation",
         "market_research_searchprovideradmission",
         "market_research_searchexecutiongrant",
@@ -203,6 +205,19 @@ LIVE_ONLY_UPDATE_COLUMNS = {
         "charged_cost_micros",
         "error_code",
         "ledger_completed_at",
+        "updated_at",
+    },
+    "market_research_sourcefetchattempt": {
+        "status",
+        "network_started_at",
+        "completed_at",
+        "ledger_completed_at",
+        "charged_cost_micros",
+        "error_code",
+        "staged_result_ref",
+        "staged_result_hash",
+        "provider_receipt_payload_hash",
+        "customer_side_effects",
         "updated_at",
     },
     LIVE_ONLY_GLOBAL_QUOTA_TABLE: {
@@ -234,6 +249,10 @@ LIVE_ONLY_SCOPE_TRIGGERS = {
     "market_research_searchattempt": (
         "growth_market_research_attempt_scope",
         "growth_enforce_market_research_attempt_scope",
+    ),
+    "market_research_sourcefetchattempt": (
+        "growth_market_research_fetch_scope",
+        "growth_enforce_market_research_fetch_scope",
     ),
     "market_research_sourceevidencesnapshot": (
         "growth_market_research_evidence_scope",
@@ -273,6 +292,7 @@ LIVE_ONLY_CANONICAL_HASH_TABLES = {
     "market_research_searchproviderbinding",
     "market_research_searchrun",
     "market_research_searchattempt",
+    "market_research_sourcefetchattempt",
     "market_research_searchpagereceipt",
     "market_research_searchcandidateobservation",
     "market_research_sourceevidencesnapshot",
@@ -281,6 +301,12 @@ LIVE_ONLY_CANONICAL_HASH_TABLES = {
 LIVE_ONLY_EXTRA_TRIGGERS = {
     "market_research_liveshadowstudy": {
         "growth_market_research_study_accounting": (
+            "growth_validate_market_research_study_accounting",
+            "AFTER INSERT OR UPDATE",
+        ),
+    },
+    "market_research_sourcefetchattempt": {
+        "growth_market_research_fetch_study_accounting": (
             "growth_validate_market_research_study_accounting",
             "AFTER INSERT OR UPDATE",
         ),
@@ -832,6 +858,9 @@ def live_only_expected_policies() -> dict[tuple[str, str], dict[str, object]]:
         "market_research_sourceevidencesnapshot": parent_allowed(
             "CANDIDATE", "candidate_observation_id"
         ),
+        "market_research_sourcefetchattempt": parent_allowed(
+            "CANDIDATE", "candidate_observation_id"
+        ),
         "market_research_legalentityidentity": parent_allowed(
             "SOURCE_EVIDENCE", "verification_evidence_id"
         ),
@@ -873,6 +902,9 @@ def live_only_expected_policies() -> dict[tuple[str, str], dict[str, object]]:
         ),
         "market_research_searchattempt": parent_allowed(
             "SEARCH_ATTEMPT", "id", LIVE_SHADOW_FAILURE_SETTLE_PHASES_SQL
+        ),
+        "market_research_sourcefetchattempt": parent_allowed(
+            "CANDIDATE", "candidate_observation_id", LIVE_SHADOW_FAILURE_SETTLE_PHASES_SQL
         ),
         LIVE_ONLY_GLOBAL_QUOTA_TABLE: global_allowed(
             "QUOTA_WINDOW", "id", LIVE_SHADOW_FAILURE_SETTLE_PHASES_SQL

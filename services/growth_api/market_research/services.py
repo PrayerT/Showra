@@ -44,6 +44,12 @@ from providers.live_search_contracts import (
     LiveSourceDocumentV1,
     LiveSourcePolicyV1,
 )
+from providers.live_source_fetch_contracts import (
+    LiveSourceFetchProviderV1,
+    SourceFetchProviderConfigV1,
+    SourceFetchRequestV1,
+    SourceFetchSnapshotV1,
+)
 from providers.pii_safety import (
     contains_personal_data,
     contains_personal_data_in_identifier,
@@ -63,6 +69,7 @@ from .models import (
     BuyerSignalObservation,
     BuyerSignalType,
     EvidenceAuthorizationBasis,
+    EvidenceLevel,
     LegalEntityAlias,
     LegalEntityAliasType,
     LegalEntityIdentity,
@@ -93,6 +100,7 @@ from .models import (
     ShadowQualificationDecision,
     SourceAccessMethod,
     SourceEvidenceSnapshot,
+    SourceFetchAttempt,
     canonical_sha256,
     derive_qualification,
     live_shadow_assessment_gates_pass,
@@ -129,6 +137,12 @@ _CANONICAL_ACCOUNT_DISCOVERY_OPERATION_KEY_PATTERN = re.compile(
     r"^live-account-discovery:"
     r"(?P<run_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
     r":page:(?P<page_ordinal>[1-9][0-9]*)"
+    r":attempt:(?P<attempt_ordinal>[1-9][0-9]*)$"
+)
+_CANONICAL_SOURCE_FETCH_OPERATION_KEY_PATTERN = re.compile(
+    r"^live-source-fetch:"
+    r"(?P<run_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+    r":intent:(?P<intent_digest>[0-9a-f]{24})"
     r":attempt:(?P<attempt_ordinal>[1-9][0-9]*)$"
 )
 _CANONICAL_PRODUCTION_SEARCH_RUN_KEY_PATTERN = re.compile(
@@ -2969,6 +2983,727 @@ def record_candidate_observation(
     )
 
 
+def _frozen_source_ref_document(
+    candidate: SearchCandidateObservation,
+    *,
+    source_ref: str,
+) -> tuple[dict[str, Any], LiveSearchSourceRefV1]:
+    """Return the frozen V1 source-ref document and parsed DTO from a candidate."""
+
+    frozen_documents = {
+        item.get("source_ref"): item
+        for item in candidate.source_ref_documents
+        if isinstance(item, dict) and isinstance(item.get("source_ref"), str)
+    }
+    frozen_document = frozen_documents.get(source_ref)
+    if frozen_document is None:
+        raise MarketResearchScopeError("SOURCE_FETCH_REF_NOT_FROZEN_ON_CANDIDATE")
+    try:
+        parsed = LiveSearchSourceRefV1.model_validate_json(
+            json.dumps(
+                frozen_document,
+                ensure_ascii=False,
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+    except (TypeError, ValueError) as error:
+        raise MarketResearchConflict("FROZEN_SOURCE_REF_INVALID") from error
+    return frozen_document, parsed
+
+
+@transaction.atomic
+def _reserve_production_source_fetch_attempt(
+    *,
+    organization_id: UUID | str,
+    search_run_id: UUID | str,
+    candidate_observation_id: UUID | str,
+    fetch_provider_binding_id: UUID | str,
+    source_fetch_intent_ref: str,
+    attempt_ordinal: int,
+    source_ref: str,
+    source_locator_capability_ref: str,
+    source_locator_capability_hash: str,
+) -> SourceFetchAttempt:
+    """Reserve one exact-operation source-fetch attempt against an admitted binding.
+
+    Mirror of ``_reserve_production_search_attempt`` under the live-source-fetch
+    contract: the same admission/preflight/association lock order is applied,
+    but the attempt freezes the fetch binding lineage (which may differ from the
+    discovery run source) and does not consume search request quota.
+    """
+
+    organization_id = _set_live_shadow_organization_context(organization_id)
+    now = _database_now()
+    preliminary_candidate = _get_scoped(
+        SearchCandidateObservation,
+        organization_id=organization_id,
+        object_id=candidate_observation_id,
+    )
+    preliminary_binding = _get_scoped(
+        SearchProviderBinding,
+        organization_id=organization_id,
+        object_id=fetch_provider_binding_id,
+    )
+    if not preliminary_binding.supports_fetch:
+        raise MarketResearchConflict("SOURCE_PROVIDER_FETCH_NOT_SUPPORTED")
+    preliminary_run = _get_scoped(
+        SearchRun,
+        organization_id=organization_id,
+        object_id=search_run_id,
+    )
+    if preliminary_candidate.search_run_id != preliminary_run.id:
+        raise MarketResearchScopeError("SOURCE_FETCH_CANDIDATE_OUTSIDE_SEARCH_RUN")
+    operation_key = canonical_source_fetch_operation_key(
+        search_run_id=preliminary_run.id,
+        source_fetch_intent_ref=source_fetch_intent_ref,
+        attempt_ordinal=attempt_ordinal,
+    )
+    existing = SourceFetchAttempt.objects.filter(
+        organization_id=organization_id,
+        operation_key=operation_key,
+    ).first()
+    if existing is not None:
+        if (
+            existing.search_run_id != preliminary_run.id
+            or existing.candidate_observation_id != preliminary_candidate.id
+            or existing.fetch_provider_binding_id != preliminary_binding.id
+            or existing.source_fetch_intent_ref != source_fetch_intent_ref
+            or existing.attempt_ordinal != attempt_ordinal
+            or existing.source_ref != source_ref
+            or existing.source_locator_capability_ref != source_locator_capability_ref
+            or existing.source_locator_capability_hash != source_locator_capability_hash
+        ):
+            raise MarketResearchConflict("SOURCE_FETCH_OPERATION_KEY_CONFLICT")
+        return existing
+    admission = _active_production_admission(
+        organization_id=organization_id,
+        provider_binding_id=preliminary_binding.id,
+        checked_at=now,
+    )
+    _lock_production_search_associations(
+        organization_id=organization_id,
+        search_run_id=preliminary_run.id,
+        provider_admission_id=admission.id,
+    )
+    run = SearchRun.objects.select_for_update(of=("self",)).get(id=preliminary_run.id)
+    study = _bound_study_queryset().select_for_update(of=("self",)).get(id=run.study_id)
+    candidate = SearchCandidateObservation.objects.get(id=preliminary_candidate.id)
+    binding = SearchProviderBinding.objects.get(id=preliminary_binding.id)
+    now = _database_now()
+    active_admission = _active_production_admission(
+        organization_id=organization_id,
+        provider_binding_id=binding.id,
+        checked_at=now,
+    )
+    if active_admission.id != admission.id:
+        raise MarketResearchConflict("SOURCE_FETCH_PRODUCTION_ADMISSION_DRIFTED")
+    admission = SearchProviderAdmission.objects.get(id=active_admission.id)
+    _assert_live_shadow_preflight(study, checked_at=now)
+    if (
+        run.status != SearchRunStatus.RUNNING
+        or run.provider_binding_id != study.search_provider_binding_id
+        or not binding.supports_fetch
+        or admission.provider_binding_id != binding.id
+        or admission.binding_fingerprint != search_provider_binding_fingerprint(binding)
+        or not admission.issued_at <= now < admission.expires_at
+    ):
+        raise MarketResearchConflict("SOURCE_FETCH_PRODUCTION_ADMISSION_DRIFTED")
+    frozen_document, frozen_ref = _frozen_source_ref_document(
+        candidate,
+        source_ref=source_ref,
+    )
+    if (
+        frozen_ref.source_id != binding.source_id
+        or frozen_ref.authorization_basis.value != binding.authorization_basis
+        or frozen_ref.access_method.value != binding.access_method
+        or frozen_ref.terms_content_hash != binding.source_policy_document.get("terms_content_hash")
+    ):
+        raise MarketResearchScopeError("SOURCE_FETCH_REF_BINDING_MISMATCH")
+    source_document_hash = canonical_sha256(
+        {
+            "document_id": frozen_ref.document_id,
+            "source_id": frozen_ref.source_id,
+            "source_policy_hash": binding.source_policy_hash,
+            "source_ref": frozen_ref.source_ref,
+            "source_uri": frozen_ref.source_uri,
+        }
+    )
+    if SourceFetchAttempt.objects.filter(
+        organization_id=organization_id,
+        search_run=run,
+        source_fetch_intent_ref=source_fetch_intent_ref,
+        status=SearchAttemptStatus.SUCCEEDED,
+    ).exists():
+        raise MarketResearchConflict("SOURCE_FETCH_INTENT_ALREADY_SUCCEEDED")
+    if SourceFetchAttempt.objects.filter(
+        organization_id=organization_id,
+        search_run=run,
+        source_fetch_intent_ref=source_fetch_intent_ref,
+        attempt_ordinal=attempt_ordinal,
+    ).exists():
+        raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_ALREADY_ACTIVE")
+    reserved_cost = admission.max_cost_micros_per_request
+    if (
+        study.reserved_cost_micros + study.charged_cost_micros + reserved_cost
+        > study.budget_limit_micros
+    ):
+        raise MarketResearchConflict("LIVE_SHADOW_STUDY_BUDGET_EXHAUSTED")
+    reservation_expires_at = min(
+        now + timedelta(seconds=admission.reservation_ttl_seconds),
+        admission.expires_at,
+        study.expires_at,
+    )
+    if reservation_expires_at - now < _LIVE_SHADOW_MIN_DISPATCH_ISSUANCE_HEADROOM:
+        raise MarketResearchConflict("SOURCE_FETCH_RESERVATION_WINDOW_UNAVAILABLE")
+    study.reserved_cost_micros += reserved_cost
+    study.full_clean()
+    study.save(update_fields=["reserved_cost_micros", "updated_at"])
+
+    attempt = SourceFetchAttempt(
+        organization_id=organization_id,
+        execution_mode=ExecutionMode.LIVE,
+        simulation=False,
+        correlation_id=run.correlation_id,
+        search_run=run,
+        candidate_observation=candidate,
+        fetch_provider_binding=binding,
+        provider_admission=admission,
+        source_fetch_intent_ref=source_fetch_intent_ref,
+        source_ref=source_ref,
+        source_document_hash=source_document_hash,
+        source_locator_capability_ref=source_locator_capability_ref,
+        source_locator_capability_hash=source_locator_capability_hash,
+        operation_key=operation_key,
+        attempt_ordinal=attempt_ordinal,
+        reserved_cost_micros=reserved_cost,
+        reserved_at=now,
+        reservation_expires_at=reservation_expires_at,
+        status=SearchAttemptStatus.RESERVED,
+        customer_side_effects=False,
+    )
+    reservation_document = {
+        "attempt_ordinal": attempt.attempt_ordinal,
+        "fetch_provider_binding_id": str(attempt.fetch_provider_binding_id),
+        "provider_admission_id": str(attempt.provider_admission_id),
+        "request_nonce": None,
+        "reservation_key": attempt.operation_key,
+        "reserved_at": attempt.reserved_at.isoformat(),
+        "reserved_cost_micros": attempt.reserved_cost_micros,
+        "search_run_id": str(attempt.search_run_id),
+        "source_document_hash": attempt.source_document_hash,
+        "source_fetch_intent_ref": attempt.source_fetch_intent_ref,
+        "source_locator_capability_hash": attempt.source_locator_capability_hash,
+        "source_locator_capability_ref": attempt.source_locator_capability_ref,
+        "source_ref": attempt.source_ref,
+    }
+    request_nonce = provider_canonical_sha256(
+        {
+            "operation_key": operation_key,
+            "reservation_projection_hash": canonical_sha256(reservation_document),
+            "source_fetch_attempt_ref": str(attempt.id),
+        }
+    )
+    reservation_document["request_nonce"] = request_nonce
+    attempt.request_nonce = request_nonce
+    attempt.reservation_document = reservation_document
+    attempt.reservation_hash = canonical_sha256(reservation_document)
+    execution_request = SourceFetchRequestV1(
+        request_id=f"source-fetch-request:{attempt.id}",
+        fetch_attempt_ref=str(attempt.id),
+        provider_binding_ref=str(binding.id),
+        discovery_source_id=run.source_id,
+        origin_source_id=binding.source_id,
+        source_ref=source_ref,
+        source_ref_document_hash=canonical_sha256(frozen_document),
+        source_uri=frozen_ref.source_uri,
+    )
+    attempt.execution_request_document = execution_request.model_dump(mode="json")
+    attempt.execution_request_hash = canonical_sha256(attempt.execution_request_document)
+    _clean_save(attempt)
+    return attempt
+
+
+@transaction.atomic
+def begin_source_fetch_attempt_network(
+    *,
+    organization_id: UUID | str,
+    source_fetch_attempt_id: UUID | str,
+    network_started_at: datetime,
+) -> SourceFetchAttempt:
+    scoped = _get_scoped(
+        SourceFetchAttempt,
+        organization_id=organization_id,
+        object_id=source_fetch_attempt_id,
+    )
+    attempt = (
+        SourceFetchAttempt.objects.select_for_update(of=("self",))
+        .select_related("search_run")
+        .get(id=scoped.id)
+    )
+    run = (
+        SearchRun.objects.select_for_update(of=("self",))
+        .select_related("provider_binding")
+        .get(id=attempt.search_run_id)
+    )
+    attempt.search_run = run
+    if network_started_at.tzinfo is None:
+        raise MarketResearchConflict("SOURCE_FETCH_NETWORK_START_MUST_BE_AWARE")
+    network_started_at = network_started_at.astimezone(UTC)
+    study = _bound_study_queryset().select_for_update(of=("self",)).get(id=run.study_id)
+    _assert_live_shadow_preflight(study, checked_at=network_started_at)
+    if run.status != SearchRunStatus.RUNNING:
+        raise MarketResearchConflict("SEARCH_RUN_NOT_RUNNING")
+    if attempt.status == SearchAttemptStatus.RUNNING:
+        if attempt.network_started_at == network_started_at:
+            return attempt
+        raise MarketResearchConflict("SOURCE_FETCH_NETWORK_START_REPLAY_CONFLICT")
+    if attempt.status != SearchAttemptStatus.RESERVED:
+        raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_NOT_RESERVED")
+    if (
+        attempt.reservation_expires_at is not None
+        and network_started_at >= attempt.reservation_expires_at
+    ):
+        raise MarketResearchConflict("SOURCE_FETCH_RESERVATION_EXPIRED")
+    attempt.status = SearchAttemptStatus.RUNNING
+    attempt.network_started_at = network_started_at
+    attempt.full_clean()
+    attempt.save(update_fields=["status", "network_started_at", "updated_at"])
+    return attempt
+
+
+@transaction.atomic
+def load_frozen_source_fetch_execution_request(
+    *,
+    organization_id: UUID | str,
+    source_fetch_attempt_id: UUID | str,
+) -> SourceFetchRequestV1:
+    """Return the only source-fetch payload visible to the network role."""
+
+    organization_id = _set_live_shadow_organization_context(organization_id)
+    try:
+        attempt = SourceFetchAttempt.objects.only(
+            "id",
+            "organization_id",
+            "execution_mode",
+            "simulation",
+            "status",
+            "network_started_at",
+            "execution_request_document",
+            "execution_request_hash",
+            "request_nonce",
+        ).get(
+            id=source_fetch_attempt_id,
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+        )
+    except SourceFetchAttempt.DoesNotExist as error:
+        raise MarketResearchScopeError(
+            "SourceFetchAttempt is outside LIVE organization scope"
+        ) from error
+    if attempt.status != SearchAttemptStatus.RUNNING or attempt.network_started_at is None:
+        raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_NOT_RUNNING")
+    try:
+        request = SourceFetchRequestV1.model_validate_json(
+            json.dumps(
+                attempt.execution_request_document,
+                ensure_ascii=False,
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+    except (PydanticValidationError, TypeError, ValueError) as error:
+        raise MarketResearchConflict("LIVE_SOURCE_FETCH_EXECUTION_REQUEST_INVALID") from error
+    if canonical_sha256(
+        attempt.execution_request_document
+    ) != attempt.execution_request_hash or request.fetch_attempt_ref != str(attempt.id):
+        raise MarketResearchConflict("LIVE_SOURCE_FETCH_EXECUTION_REQUEST_LINEAGE_MISMATCH")
+    return request
+
+
+def _settle_source_fetch_capacity(
+    *,
+    attempt: SourceFetchAttempt,
+    charged_cost_micros: int,
+    network_consumed: bool,
+) -> None:
+    study = LiveShadowStudy.objects.select_for_update().get(id=attempt.search_run.study_id)
+    if study.reserved_cost_micros < attempt.reserved_cost_micros:
+        raise MarketResearchConflict("SOURCE_FETCH_QUOTA_LEDGER_INCONSISTENT")
+    study.reserved_cost_micros -= attempt.reserved_cost_micros
+    if network_consumed:
+        study.charged_cost_micros += charged_cost_micros
+    study.full_clean()
+    study.save(update_fields=["reserved_cost_micros", "charged_cost_micros", "updated_at"])
+
+
+def _locked_source_fetch_attempt(
+    *,
+    organization_id: UUID,
+    operation_key: str,
+) -> tuple[
+    SourceFetchAttempt,
+    SearchProviderAdmission,
+    SearchRun,
+    LiveShadowStudy,
+    SearchProviderBinding,
+]:
+    try:
+        preliminary = SourceFetchAttempt.objects.get(
+            organization_id=organization_id,
+            operation_key=operation_key,
+        )
+    except SourceFetchAttempt.DoesNotExist as error:
+        raise MarketResearchScopeError(
+            "SourceFetchAttempt is outside LIVE organization scope"
+        ) from error
+    if preliminary.provider_admission_id is None:
+        raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_NOT_PRODUCTION_SHAPE")
+    _lock_production_search_associations(
+        organization_id=organization_id,
+        search_run_id=preliminary.search_run_id,
+        provider_admission_id=preliminary.provider_admission_id,
+    )
+    admission = SearchProviderAdmission.objects.get(id=preliminary.provider_admission_id)
+    run = SearchRun.objects.select_for_update(of=("self",)).get(id=preliminary.search_run_id)
+    study = _bound_study_queryset().select_for_update(of=("self",)).get(id=run.study_id)
+    binding = SearchProviderBinding.objects.get(id=preliminary.fetch_provider_binding_id)
+    attempt = SourceFetchAttempt.objects.select_for_update(of=("self",)).get(id=preliminary.id)
+    attempt.search_run = run
+    attempt.provider_admission = admission
+    attempt.fetch_provider_binding = binding
+    return attempt, admission, run, study, binding
+
+
+@transaction.atomic
+def fail_production_source_fetch_attempt(
+    *,
+    organization_id: UUID | str,
+    operation_key: str,
+    status: str,
+    error_code: str,
+) -> SourceFetchAttempt:
+    if status not in {
+        SearchAttemptStatus.FAILED_RETRYABLE,
+        SearchAttemptStatus.FAILED_TERMINAL,
+        SearchAttemptStatus.AMBIGUOUS,
+    }:
+        raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_FAILURE_STATUS_INVALID")
+    error_code = _validated_reason_code(
+        error_code,
+        error_code="SOURCE_FETCH_ATTEMPT_FAILURE_CODE_INVALID",
+    )
+    organization_id = _set_live_shadow_organization_context(organization_id)
+    attempt, _admission, _run, study, _binding = _locked_source_fetch_attempt(
+        organization_id=organization_id,
+        operation_key=operation_key,
+    )
+    if attempt.status == status and attempt.error_code == error_code:
+        return attempt
+    if attempt.status != SearchAttemptStatus.RUNNING:
+        raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_NOT_RUNNING")
+    if study.reserved_cost_micros < attempt.reserved_cost_micros:
+        raise MarketResearchConflict("SOURCE_FETCH_QUOTA_LEDGER_INCONSISTENT")
+    now = _database_now()
+    charge = attempt.reserved_cost_micros
+    _settle_source_fetch_capacity(
+        attempt=attempt,
+        charged_cost_micros=charge,
+        network_consumed=True,
+    )
+    attempt.status = status
+    attempt.error_code = error_code
+    attempt.completed_at = now
+    attempt.charged_cost_micros = charge
+    if attempt.operation_key:
+        attempt.ledger_completed_at = now
+    attempt.full_clean()
+    attempt.save(
+        update_fields=[
+            "status",
+            "error_code",
+            "completed_at",
+            "ledger_completed_at",
+            "charged_cost_micros",
+            "updated_at",
+        ]
+    )
+    return attempt
+
+
+@transaction.atomic
+def commit_source_fetch_receipt(
+    *,
+    organization_id: UUID | str,
+    source_fetch_attempt_id: UUID | str,
+    staged_result: Mapping[str, Any],
+    transfer_store: Any,
+    receipt_verifier: LiveSourceFetchProviderV1,
+    actual_cost_micros: int | None = None,
+) -> SourceEvidenceSnapshot:
+    """Persist one fetch-verified origin snapshot from a signed staged result.
+
+    The network role stages the plaintext ``SourceFetchSnapshotV1`` document
+    into the shared immutable transfer store; the ledger commit re-reads that
+    blob (size + hash verified), re-verifies the provider receipt, and sinks
+    the frozen snapshot as a fetch-verified ``SourceEvidenceSnapshot``.
+    """
+
+    scoped = _get_scoped(
+        SourceFetchAttempt,
+        organization_id=organization_id,
+        object_id=source_fetch_attempt_id,
+    )
+    attempt = SourceFetchAttempt.objects.select_for_update(of=("self",)).get(id=scoped.id)
+    run = (
+        SearchRun.objects.select_for_update(of=("self",))
+        .select_related("study__mandate", "study__runtime_binding", "provider_binding")
+        .get(id=attempt.search_run_id)
+    )
+    attempt.search_run = run
+    binding = SearchProviderBinding.objects.get(id=attempt.fetch_provider_binding_id)
+    attempt.fetch_provider_binding = binding
+    admission = SearchProviderAdmission.objects.get(id=attempt.provider_admission_id)
+    attempt.provider_admission = admission
+    if not isinstance(staged_result, Mapping):
+        raise MarketResearchConflict("SOURCE_FETCH_STAGED_RESULT_INVALID")
+    staged_result_ref = staged_result.get("staged_result_ref")
+    staged_result_hash = staged_result.get("staged_result_hash")
+    provider_receipt_payload_hash = staged_result.get("provider_receipt_payload_hash")
+    byte_size = staged_result.get("byte_size")
+    if (
+        not isinstance(staged_result_ref, str)
+        or not staged_result_ref
+        or not isinstance(staged_result_hash, str)
+        or not staged_result_hash
+        or not isinstance(provider_receipt_payload_hash, str)
+        or not provider_receipt_payload_hash
+        or not isinstance(byte_size, int)
+        or isinstance(byte_size, bool)
+        or byte_size < 1
+    ):
+        raise MarketResearchConflict("SOURCE_FETCH_STAGED_RESULT_INVALID")
+    if attempt.status != SearchAttemptStatus.RUNNING or run.status != SearchRunStatus.RUNNING:
+        raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_NOT_RUNNING")
+    if attempt.network_started_at is None:
+        raise MarketResearchConflict("SOURCE_FETCH_ATTEMPT_NOT_RUNNING")
+    transfer_store_read = getattr(transfer_store, "read_verified_blob", None)
+    if not callable(transfer_store_read):
+        raise MarketResearchConflict("SOURCE_FETCH_TRANSFER_STORE_UNAVAILABLE")
+    try:
+        blob = transfer_store_read(
+            object_ref=f"transfer-object:{hashlib.sha256(staged_result_ref.encode()).hexdigest()}",
+            byte_size=byte_size,
+            object_hash=staged_result_hash,
+        )
+    except Exception as error:
+        raise MarketResearchConflict("SOURCE_FETCH_STAGED_BLOB_READ_FAILED") from error
+    try:
+        snapshot = SourceFetchSnapshotV1.model_validate_json(blob)
+    except (PydanticValidationError, TypeError, ValueError) as error:
+        raise MarketResearchConflict("LIVE_SOURCE_FETCH_SNAPSHOT_INVALID") from error
+    if (
+        snapshot.provider_binding_ref != str(binding.id)
+        or snapshot.fetch_attempt_ref != str(attempt.id)
+        or snapshot.source_ref != attempt.source_ref
+        or snapshot.origin_source_id != binding.source_id
+        or snapshot.discovery_source_id != run.source_id
+        or snapshot.source_policy_hash != binding.source_policy_hash
+        or snapshot.redaction_policy_version != binding.redaction_policy_version
+        or snapshot.network_policy_hash != run.study.network_policy_hash
+        or snapshot.terms_content_hash != binding.source_policy_document.get("terms_content_hash")
+        or snapshot.provider_receipt_payload_hash != provider_receipt_payload_hash
+    ):
+        raise MarketResearchScopeError("SOURCE_FETCH_SNAPSHOT_BINDING_MISMATCH")
+    frozen_document, frozen_ref = _frozen_source_ref_document(
+        attempt.candidate_observation,
+        source_ref=attempt.source_ref,
+    )
+    if (
+        snapshot.source_ref_document_hash != canonical_sha256(frozen_document)
+        or snapshot.document_id != frozen_ref.document_id
+        or snapshot.source_uri != frozen_ref.source_uri
+    ):
+        raise MarketResearchScopeError("SOURCE_FETCH_SNAPSHOT_REF_MISMATCH")
+    if attempt.network_started_at is not None and snapshot.captured_at < attempt.network_started_at:
+        raise MarketResearchConflict("SOURCE_FETCH_RECEIPT_PREDATES_NETWORK")
+    charge = attempt.reserved_cost_micros if actual_cost_micros is None else actual_cost_micros
+    if (
+        not isinstance(charge, int)
+        or isinstance(charge, bool)
+        or charge < 0
+        or charge > attempt.reserved_cost_micros
+    ):
+        raise MarketResearchConflict("SOURCE_FETCH_ACTUAL_COST_INVALID")
+    # admission/study 时序戳由 DB 时钟签发(见 _database_now),边界检查必须
+    # 与签发方同源,否则 Docker 下 DB 时钟领先 app ~95ms 会恒触发
+    # SOURCE_FETCH_ADMISSION_EXPIRED。
+    boundary_checked_at = _database_now()
+    study = run.study
+    if (
+        boundary_checked_at < study.admitted_at
+        or boundary_checked_at >= study.expires_at
+        or study.mandate.status != "ACTIVE"
+        or study.runtime_binding.desired_state != "RUNNING"
+        or study.runtime_binding.observed_state != "RUNNING"
+        or study.runtime_binding.activation_epoch != study.runtime_activation_epoch
+        or study.runtime_binding.generation != study.runtime_generation
+    ):
+        raise MarketResearchConflict("LIVE_SHADOW_RUNTIME_FENCE_CHANGED")
+    if (
+        boundary_checked_at < admission.issued_at
+        or boundary_checked_at >= admission.expires_at
+        or (binding.expires_at is not None and boundary_checked_at >= binding.expires_at)
+        or (
+            binding.source_policy_expires_at is not None
+            and boundary_checked_at >= binding.source_policy_expires_at
+        )
+    ):
+        raise MarketResearchConflict("SOURCE_FETCH_ADMISSION_EXPIRED")
+    try:
+        verifier_config = SourceFetchProviderConfigV1.model_validate(
+            receipt_verifier.capabilities().model_dump(mode="python")
+        )
+    except (AttributeError, PydanticValidationError, TypeError, ValueError) as error:
+        raise MarketResearchConflict("LIVE_SOURCE_FETCH_RECEIPT_VERIFIER_INVALID") from error
+    if (
+        verifier_config.provider_id != binding.provider_id
+        or verifier_config.provider_version != binding.provider_version
+        or verifier_config.config_hash != snapshot.provider_config_hash
+        or verifier_config.receipt_key_id != snapshot.receipt_key_id
+        or verifier_config.receipt_key_version != snapshot.receipt_key_version
+    ):
+        raise MarketResearchScopeError("SOURCE_FETCH_SNAPSHOT_BINDING_MISMATCH")
+    try:
+        receipt_verified = receipt_verifier.verify_receipt(snapshot)
+    except Exception as error:
+        raise MarketResearchConflict("LIVE_SOURCE_FETCH_RECEIPT_VERIFICATION_FAILED") from error
+    if receipt_verified is not True:
+        raise MarketResearchConflict("LIVE_SOURCE_FETCH_RECEIPT_VERIFICATION_FAILED")
+    provider_receipt_verified_at = _database_now()
+    if provider_receipt_verified_at < snapshot.captured_at:
+        raise MarketResearchConflict("SOURCE_FETCH_RECEIPT_VERIFICATION_PREDATES_CAPTURE")
+    _settle_source_fetch_capacity(
+        attempt=attempt,
+        charged_cost_micros=charge,
+        network_consumed=True,
+    )
+    # The successful attempt and its verified snapshot form a mutual lineage
+    # gate (attempt.clean requires the snapshot id, snapshot.clean requires a
+    # SUCCEEDED attempt), so the attempt lands first without full_clean and the
+    # full validation runs once the snapshot row exists, inside one transaction.
+    attempt.status = SearchAttemptStatus.SUCCEEDED
+    attempt.charged_cost_micros = charge
+    attempt.completed_at = snapshot.captured_at
+    attempt.staged_result_ref = staged_result_ref
+    attempt.staged_result_hash = staged_result_hash
+    attempt.provider_receipt_payload_hash = provider_receipt_payload_hash
+    if attempt.operation_key:
+        attempt.ledger_completed_at = _database_now()
+    attempt.save(
+        update_fields=[
+            "status",
+            "charged_cost_micros",
+            "completed_at",
+            "ledger_completed_at",
+            "staged_result_ref",
+            "staged_result_hash",
+            "provider_receipt_payload_hash",
+            "updated_at",
+        ]
+    )
+    # 数据库 lineage trigger(0005)要求 source_document 完整复刻 fetched
+    # 文档属性;attempt.source_document_hash 保持 intent 的 5 字段 digest,
+    # evidence 自身的 source_document_hash 覆盖完整 10 字段内容。
+    source_document = {
+        "document_id": snapshot.document_id,
+        "source_id": binding.source_id,
+        "source_policy_hash": binding.source_policy_hash,
+        "source_ref": attempt.source_ref,
+        "source_uri": snapshot.source_uri,
+        "evidence_level": EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
+        "source_content_hash": snapshot.snapshot_hash,
+        "sanitized_content_hash": snapshot.sanitized_text_hash,
+        "persisted_personal_data": False,
+        "redaction_policy_version": binding.redaction_policy_version,
+    }
+    existing = SourceEvidenceSnapshot.objects.filter(
+        organization_id=organization_id,
+        candidate_observation=attempt.candidate_observation,
+        source_ref=attempt.source_ref,
+    ).first()
+    if existing is not None:
+        if (
+            attempt.status == SearchAttemptStatus.SUCCEEDED
+            and attempt.staged_result_ref == staged_result_ref
+            and existing.fetch_receipt_verified
+            and existing.source_document == source_document
+            and existing.source_content_hash == snapshot.snapshot_hash
+        ):
+            return existing
+        raise MarketResearchConflict("SOURCE_EVIDENCE_SNAPSHOT_CONFLICT")
+    snapshot_document = {
+        "access_method": binding.access_method,
+        "authorization_basis": binding.authorization_basis,
+        "captured_at": snapshot.captured_at.isoformat(),
+        "document_id": snapshot.document_id,
+        "expires_at": None,
+        "fetch_receipt_verified": True,
+        "media_type": snapshot.media_type,
+        "personal_data_present": False,
+        "published_at": None,
+        "removed_contact_count": snapshot.removed_personal_data_count,
+        "sanitized_content_hash": snapshot.sanitized_text_hash,
+        "source_content_hash": snapshot.snapshot_hash,
+        "source_id": binding.source_id,
+        "source_policy_hash": binding.source_policy_hash,
+        "source_policy_version": binding.source_policy_version,
+        "source_ref": attempt.source_ref,
+        "source_ref_document_hash": canonical_sha256(frozen_document),
+        "source_uri": snapshot.source_uri,
+        "evidence_level": EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
+        "source_document_hash": canonical_sha256(source_document),
+    }
+    evidence = _clean_save(
+        SourceEvidenceSnapshot(
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            correlation_id=attempt.correlation_id,
+            candidate_observation=attempt.candidate_observation,
+            source_fetch_attempt=attempt,
+            source_ref=attempt.source_ref,
+            source_ref_document_hash=canonical_sha256(frozen_document),
+            source_id=binding.source_id,
+            document_id=snapshot.document_id,
+            source_uri=snapshot.source_uri,
+            source_policy_version=binding.source_policy_version,
+            source_policy_hash=binding.source_policy_hash,
+            authorization_basis=EvidenceAuthorizationBasis(binding.authorization_basis),
+            access_method=SourceAccessMethod(binding.access_method),
+            captured_at=snapshot.captured_at,
+            media_type=snapshot.media_type,
+            evidence_level=EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
+            source_content_hash=snapshot.snapshot_hash,
+            sanitized_content=snapshot.sanitized_text,
+            sanitized_content_hash=snapshot.sanitized_text_hash,
+            snapshot_hash=canonical_sha256(snapshot_document),
+            snapshot_document=snapshot_document,
+            source_document=source_document,
+            source_document_hash=canonical_sha256(source_document),
+            personal_data_present=False,
+            fetch_receipt_verified=True,
+            removed_contact_count=snapshot.removed_personal_data_count,
+        )
+    )
+    attempt.full_clean()
+    attempt.save()
+    return evidence
+
+
 @transaction.atomic
 def record_source_evidence_snapshot(
     *,
@@ -3718,6 +4453,58 @@ def canonical_account_discovery_operation_key(
     if page_ordinal < 1 or attempt_ordinal < 1:
         raise MarketResearchConflict("ACCOUNT_DISCOVERY_OPERATION_ORDINAL_INVALID")
     return f"live-account-discovery:{run_id}:page:{page_ordinal}:attempt:{attempt_ordinal}"
+
+
+def canonical_source_fetch_operation_key(
+    *,
+    search_run_id: UUID | str,
+    source_fetch_intent_ref: str,
+    attempt_ordinal: int,
+) -> str:
+    """Stable source-fetch ledger key; distinct from search/discovery keys.
+
+    The key is derived from the run id and the frozen intent reference so a
+    source-fetch attempt can never be replayed against a search attempt (and
+    vice versa) even inside the same run.
+    """
+
+    try:
+        run_id = UUID(str(search_run_id))
+    except (TypeError, ValueError) as error:
+        raise MarketResearchConflict("SOURCE_FETCH_OPERATION_RUN_ID_INVALID") from error
+    if not isinstance(source_fetch_intent_ref, str) or not source_fetch_intent_ref:
+        raise MarketResearchConflict("SOURCE_FETCH_OPERATION_INTENT_REF_INVALID")
+    if attempt_ordinal < 1:
+        raise MarketResearchConflict("SOURCE_FETCH_OPERATION_ORDINAL_INVALID")
+    intent_digest = hashlib.sha256(source_fetch_intent_ref.encode()).hexdigest()[:24]
+    return f"live-source-fetch:{run_id}:intent:{intent_digest}:attempt:{attempt_ordinal}"
+
+
+def _validated_canonical_source_fetch_operation_key(value: str) -> str:
+    """Validate the server-owned source-fetch operation-key grammar.
+
+    The intent digest inside the key is a truncated one-way hash of the frozen
+    intent reference, so reconstruction hashes nothing; we re-assemble the
+    canonical form from the parsed components instead.
+    """
+
+    if not isinstance(value, str) or not 1 <= len(value) <= 180:
+        raise MarketResearchConflict("SOURCE_FETCH_OPERATION_KEY_INVALID")
+    match = _CANONICAL_SOURCE_FETCH_OPERATION_KEY_PATTERN.fullmatch(value)
+    if match is None:
+        raise MarketResearchConflict("SOURCE_FETCH_OPERATION_KEY_INVALID")
+    try:
+        run_id = UUID(match.group("run_id"))
+        attempt_ordinal = int(match.group("attempt_ordinal"))
+    except ValueError as error:
+        raise MarketResearchConflict("SOURCE_FETCH_OPERATION_KEY_INVALID") from error
+    canonical = (
+        f"live-source-fetch:{run_id}:intent:{match.group('intent_digest')}"
+        f":attempt:{attempt_ordinal}"
+    )
+    if canonical != value:
+        raise MarketResearchConflict("SOURCE_FETCH_OPERATION_KEY_INVALID")
+    return canonical
 
 
 def _validated_canonical_search_operation_key(value: str) -> str:

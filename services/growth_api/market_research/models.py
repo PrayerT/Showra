@@ -3319,11 +3319,433 @@ class SearchCandidateObservation(LiveShadowLedgerModel):
             raise ValidationError(errors)
 
 
+class SourceFetchAttempt(LiveShadowLedgerModel):
+    """One exact-operation source-fetch attempt against a frozen source ref.
+
+    Mirrors ``SearchAttempt`` under the live-source-fetch contract: a
+    reservation is issued against an admitted fetch-capable provider binding,
+    the attempt is begun before any network I/O, and a successful commit
+    persists a fetch-verified ``SourceEvidenceSnapshot`` plus the signed
+    staged-result references.  Non-production attempts (no operation key) are
+    conformance shapes only and must stay without ledger settlement.
+    """
+
+    search_run = models.ForeignKey(
+        SearchRun,
+        on_delete=models.PROTECT,
+        related_name="source_fetch_attempts",
+    )
+    candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="source_fetch_attempts",
+    )
+    fetch_provider_binding = models.ForeignKey(
+        SearchProviderBinding,
+        on_delete=models.PROTECT,
+        related_name="source_fetch_attempts",
+    )
+    provider_admission = models.ForeignKey(
+        SearchProviderAdmission,
+        on_delete=models.PROTECT,
+        related_name="source_fetch_attempts",
+        null=True,
+        blank=True,
+    )
+    source_fetch_intent_ref = models.CharField(
+        max_length=180,
+        validators=[ledger_identifier_validator],
+    )
+    source_ref = models.CharField(max_length=255)
+    source_document_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    source_locator_capability_ref = models.CharField(
+        max_length=180,
+        validators=[ledger_identifier_validator],
+    )
+    source_locator_capability_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    operation_key = models.CharField(
+        max_length=180,
+        validators=[ledger_identifier_validator],
+        null=True,
+        blank=True,
+    )
+    attempt_ordinal = models.PositiveSmallIntegerField()
+    reserved_cost_micros = models.PositiveBigIntegerField()
+    charged_cost_micros = models.PositiveBigIntegerField(default=0)
+    request_nonce = models.CharField(max_length=71, validators=[sha256_validator])
+    reservation_document = models.JSONField(default=dict)
+    reservation_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    execution_request_document = models.JSONField(default=dict)
+    execution_request_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    reserved_at = models.DateTimeField()
+    reservation_expires_at = models.DateTimeField(null=True, blank=True)
+    network_started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    ledger_completed_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=24,
+        choices=SearchAttemptStatus,
+        default=SearchAttemptStatus.RESERVED,
+    )
+    error_code = models.CharField(
+        max_length=128,
+        blank=True,
+        validators=[reason_code_validator],
+    )
+    staged_result_ref = models.CharField(
+        max_length=180,
+        blank=True,
+        validators=[ledger_identifier_validator],
+    )
+    staged_result_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    provider_receipt_payload_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=["organization", "operation_key"],
+                condition=Q(operation_key__isnull=False),
+                name="market_research_source_fetch_operation_key_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=[
+                    "organization",
+                    "search_run",
+                    "source_fetch_intent_ref",
+                    "attempt_ordinal",
+                ],
+                name="market_research_source_fetch_intent_ordinal_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "search_run", "source_fetch_intent_ref"],
+                condition=Q(status=SearchAttemptStatus.SUCCEEDED),
+                name="market_research_one_success_source_fetch_intent",
+            ),
+            models.CheckConstraint(
+                condition=Q(attempt_ordinal__gte=1),
+                name="market_research_source_fetch_ordinal_positive",
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=SearchAttemptStatus.values),
+                name="market_research_source_fetch_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(customer_side_effects=False),
+                name="market_research_source_fetch_read_only",
+            ),
+            models.CheckConstraint(
+                condition=Q(charged_cost_micros__lte=models.F("reserved_cost_micros")),
+                name="market_research_source_fetch_charge_bounded",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        operation_key__isnull=True,
+                        provider_admission__isnull=True,
+                        reservation_expires_at__isnull=True,
+                        ledger_completed_at__isnull=True,
+                    )
+                    | (
+                        Q(
+                            operation_key__isnull=False,
+                            provider_admission__isnull=False,
+                            reservation_expires_at__isnull=False,
+                        )
+                        & Q(reservation_expires_at__gt=models.F("reserved_at"))
+                        & (
+                            Q(
+                                status__in=[
+                                    SearchAttemptStatus.RESERVED,
+                                    SearchAttemptStatus.RUNNING,
+                                ],
+                                ledger_completed_at__isnull=True,
+                            )
+                            | Q(
+                                status__in=[
+                                    SearchAttemptStatus.SUCCEEDED,
+                                    SearchAttemptStatus.FAILED_RETRYABLE,
+                                    SearchAttemptStatus.FAILED_TERMINAL,
+                                    SearchAttemptStatus.AMBIGUOUS,
+                                    SearchAttemptStatus.CANCELLED,
+                                ],
+                                ledger_completed_at__isnull=False,
+                            )
+                        )
+                    )
+                ),
+                name="market_research_source_fetch_production_lineage_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        status=SearchAttemptStatus.RESERVED,
+                        network_started_at__isnull=True,
+                        completed_at__isnull=True,
+                        charged_cost_micros=0,
+                        error_code="",
+                    )
+                    | Q(
+                        status=SearchAttemptStatus.RUNNING,
+                        network_started_at__isnull=False,
+                        completed_at__isnull=True,
+                        charged_cost_micros=0,
+                        error_code="",
+                    )
+                    | Q(
+                        status=SearchAttemptStatus.SUCCEEDED,
+                        network_started_at__isnull=False,
+                        completed_at__isnull=False,
+                        error_code="",
+                        staged_result_ref__gt="",
+                    )
+                    | Q(
+                        status__in=[
+                            SearchAttemptStatus.FAILED_RETRYABLE,
+                            SearchAttemptStatus.FAILED_TERMINAL,
+                        ],
+                        completed_at__isnull=False,
+                    )
+                    | Q(
+                        status=SearchAttemptStatus.AMBIGUOUS,
+                        network_started_at__isnull=False,
+                        completed_at__isnull=False,
+                    )
+                    | Q(
+                        status=SearchAttemptStatus.CANCELLED,
+                        network_started_at__isnull=True,
+                        completed_at__isnull=False,
+                        charged_cost_micros=0,
+                    )
+                ),
+                name="market_research_source_fetch_lifecycle_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "search_run", "status"],
+                name="market_src_fetch_run_st_idx",
+            )
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors = _related_scope_errors(self, "search_run", self.search_run)
+        errors.update(
+            _related_scope_errors(self, "candidate_observation", self.candidate_observation)
+        )
+        errors.update(
+            _related_scope_errors(self, "fetch_provider_binding", self.fetch_provider_binding)
+        )
+        if self.provider_admission_id is not None:
+            errors.update(
+                _related_scope_errors(
+                    self,
+                    "provider_admission",
+                    self.provider_admission,
+                )
+            )
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name
+                    not in {
+                        "id",
+                        "created_at",
+                        "updated_at",
+                        "status",
+                        "error_code",
+                        "charged_cost_micros",
+                        "network_started_at",
+                        "completed_at",
+                        "ledger_completed_at",
+                        "staged_result_ref",
+                        "staged_result_hash",
+                        "provider_receipt_payload_hash",
+                    }
+                ),
+            )
+        )
+        run = self.search_run
+        candidate = self.candidate_observation
+        binding = self.fetch_provider_binding
+        if candidate.search_run_id != run.id:
+            errors["candidate_observation"] = "Fetch candidate must belong to the same search run."
+        if binding.organization_id != self.organization_id or not binding.supports_fetch:
+            errors["fetch_provider_binding"] = (
+                "Fetch provider binding must be admitted for source fetch."
+            )
+        if self.operation_key is not None:
+            if self.provider_admission_id is None:
+                errors["provider_admission"] = (
+                    "Production source-fetch attempts require an issued admission."
+                )
+            elif self.provider_admission.provider_binding_id != self.fetch_provider_binding_id:
+                errors["provider_admission"] = (
+                    "Source-fetch admission must belong to the fetch provider binding."
+                )
+        frozen_refs = {
+            item.get("source_ref"): item
+            for item in candidate.source_ref_documents
+            if isinstance(item, dict) and isinstance(item.get("source_ref"), str)
+        }
+        frozen_ref = frozen_refs.get(self.source_ref)
+        if frozen_ref is None:
+            errors["source_ref"] = "Fetch source ref must be frozen on the candidate."
+        else:
+            try:
+                from providers.live_search_contracts import LiveSearchSourceRefV1
+
+                parsed_ref = LiveSearchSourceRefV1.model_validate_json(
+                    json.dumps(frozen_ref, ensure_ascii=False, allow_nan=False, sort_keys=True)
+                )
+            except (TypeError, ValueError):
+                errors["source_ref"] = "Frozen source ref does not satisfy the V1 DTO."
+            else:
+                if (
+                    parsed_ref.source_id != binding.source_id
+                    or parsed_ref.authorization_basis.value != binding.authorization_basis
+                    or parsed_ref.access_method.value != binding.access_method
+                    or parsed_ref.terms_content_hash
+                    != binding.source_policy_document.get("terms_content_hash")
+                ):
+                    errors["source_ref"] = (
+                        "Fetch source ref must preserve the provider binding lineage."
+                    )
+                expected_document_hash = canonical_sha256(
+                    {
+                        "document_id": parsed_ref.document_id,
+                        "source_id": parsed_ref.source_id,
+                        "source_policy_hash": binding.source_policy_hash,
+                        "source_ref": parsed_ref.source_ref,
+                        "source_uri": parsed_ref.source_uri,
+                    }
+                )
+                if self.source_document_hash != expected_document_hash:
+                    errors["source_document_hash"] = (
+                        "Source document hash must freeze the exact source ref."
+                    )
+        reservation_document = {
+            "attempt_ordinal": self.attempt_ordinal,
+            "fetch_provider_binding_id": str(self.fetch_provider_binding_id),
+            "provider_admission_id": (
+                str(self.provider_admission_id) if self.provider_admission_id else None
+            ),
+            "request_nonce": self.request_nonce,
+            "reservation_key": self.operation_key or f"conformance:{self.id}",
+            "reserved_at": self.reserved_at.isoformat(),
+            "reserved_cost_micros": self.reserved_cost_micros,
+            "search_run_id": str(self.search_run_id),
+            "source_document_hash": self.source_document_hash,
+            "source_fetch_intent_ref": self.source_fetch_intent_ref,
+            "source_locator_capability_hash": self.source_locator_capability_hash,
+            "source_locator_capability_ref": self.source_locator_capability_ref,
+            "source_ref": self.source_ref,
+        }
+        if self.reservation_document != reservation_document:
+            errors["reservation_document"] = "Source-fetch reservation document mismatch."
+        if canonical_sha256(reservation_document) != self.reservation_hash:
+            errors["reservation_hash"] = "Source-fetch reservation hash mismatch."
+        if not isinstance(self.execution_request_document, dict):
+            errors["execution_request_document"] = "Execution request must be a JSON object."
+        elif canonical_sha256(self.execution_request_document) != self.execution_request_hash:
+            errors["execution_request_hash"] = "Source-fetch execution request hash mismatch."
+        else:
+            try:
+                from providers.live_source_fetch_contracts import SourceFetchRequestV1
+
+                execution_request = SourceFetchRequestV1.model_validate_json(
+                    json.dumps(
+                        self.execution_request_document,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                )
+            except (TypeError, ValueError):
+                errors["execution_request_document"] = (
+                    "Execution request does not satisfy the frozen V1 DTO."
+                )
+            else:
+                if (
+                    execution_request.fetch_attempt_ref != str(self.id)
+                    or execution_request.provider_binding_ref != str(binding.id)
+                    or execution_request.source_ref != self.source_ref
+                    or execution_request.origin_source_id != binding.source_id
+                    or execution_request.discovery_source_id != run.source_id
+                    or execution_request.purpose != "buyer-evidence-research"
+                ):
+                    errors["execution_request_document"] = (
+                        "Execution request does not preserve attempt/run/binding lineage."
+                    )
+        if self.charged_cost_micros > self.reserved_cost_micros:
+            errors["charged_cost_micros"] = "Source-fetch charge exceeds worst-case reservation."
+        if self.customer_side_effects:
+            errors["customer_side_effects"] = "Source-fetch attempts cannot cause customer writes."
+        if self.status == SearchAttemptStatus.RESERVED:
+            if any((self.network_started_at, self.completed_at)):
+                errors["status"] = "Reserved source-fetch attempts cannot have network timestamps."
+        elif self.status == SearchAttemptStatus.RUNNING:
+            if self.network_started_at is None or self.completed_at is not None:
+                errors["status"] = (
+                    "Running source-fetch attempts require only a network start timestamp."
+                )
+        elif self.completed_at is None:
+            errors["completed_at"] = "Terminal source-fetch attempts require a completion time."
+        if self.operation_key is not None:
+            terminal = self.status not in {
+                SearchAttemptStatus.RESERVED,
+                SearchAttemptStatus.RUNNING,
+            }
+            if terminal != (self.ledger_completed_at is not None):
+                errors["ledger_completed_at"] = (
+                    "Production terminal state requires a database completion timestamp."
+                )
+        if self.status == SearchAttemptStatus.SUCCEEDED:
+            if not self.staged_result_ref or not self.staged_result_hash:
+                errors["staged_result_ref"] = (
+                    "Successful source-fetch attempts must freeze their staged result."
+                )
+            try:
+                evidence_snapshot = self.source_evidence_snapshot
+            except SourceEvidenceSnapshot.DoesNotExist:
+                evidence_snapshot = None
+            if evidence_snapshot is None:
+                errors["source_evidence_snapshot"] = (
+                    "Successful source-fetch attempts require a verified evidence snapshot."
+                )
+        if errors:
+            raise ValidationError(errors)
+
+
 class SourceEvidenceSnapshot(LiveShadowLedgerModel):
     candidate_observation = models.ForeignKey(
         SearchCandidateObservation,
         on_delete=models.PROTECT,
         related_name="source_evidence_snapshots",
+    )
+    source_fetch_attempt = models.OneToOneField(
+        SourceFetchAttempt,
+        on_delete=models.PROTECT,
+        related_name="source_evidence_snapshot",
+        null=True,
+        blank=True,
     )
     source_ref = models.CharField(max_length=255)
     source_ref_document_hash = models.CharField(
@@ -3374,8 +3796,14 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
                 name="market_research_evidence_no_personal_data",
             ),
             models.CheckConstraint(
-                condition=Q(fetch_receipt_verified=False),
-                name="market_research_evidence_fetch_receipt_blocked",
+                condition=(
+                    (Q(fetch_receipt_verified=False) & Q(source_fetch_attempt__isnull=True))
+                    | Q(
+                        fetch_receipt_verified=True,
+                        source_fetch_attempt__isnull=False,
+                    )
+                ),
+                name="market_research_evidence_fetch_receipt_lineage_valid",
             ),
             models.CheckConstraint(
                 condition=Q(evidence_level__in=EvidenceLevel.values),
@@ -3409,23 +3837,63 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
             )
         )
         run = self.candidate_observation.search_run
-        if (
-            self.source_id != self.candidate_observation.source_id
-            or self.source_id != run.source_id
-            or self.source_policy_version != run.source_policy_version
-            or self.source_policy_hash != run.source_policy_hash
-            or self.authorization_basis != run.authorization_basis
-            or self.access_method != run.access_method
-        ):
-            errors["source_policy_hash"] = (
-                "Evidence source, authorization and policy must match the search run."
-            )
+        fetch_attempt = self.source_fetch_attempt
+        if fetch_attempt is not None:
+            binding = fetch_attempt.fetch_provider_binding
+            if (
+                fetch_attempt.organization_id != self.organization_id
+                or fetch_attempt.candidate_observation_id != self.candidate_observation_id
+                or fetch_attempt.status != SearchAttemptStatus.SUCCEEDED
+                or fetch_attempt.completed_at is None
+                or fetch_attempt.source_ref != self.source_ref
+                or self.source_id != binding.source_id
+                or self.source_policy_version != binding.source_policy_version
+                or self.source_policy_hash != binding.source_policy_hash
+                or self.authorization_basis != binding.authorization_basis
+                or self.access_method != binding.access_method
+            ):
+                errors["source_fetch_attempt"] = (
+                    "Fetch-verified evidence must preserve its attempt and binding lineage."
+                )
+        else:
+            if (
+                self.source_id != self.candidate_observation.source_id
+                or self.source_id != run.source_id
+                or self.source_policy_version != run.source_policy_version
+                or self.source_policy_hash != run.source_policy_hash
+                or self.authorization_basis != run.authorization_basis
+                or self.access_method != run.access_method
+            ):
+                errors["source_policy_hash"] = (
+                    "Evidence source, authorization and policy must match the search run."
+                )
         if text_sha256(self.sanitized_content) != self.sanitized_content_hash:
             errors["sanitized_content_hash"] = "Sanitized content hash does not match content."
         if self.personal_data_present:
             errors["personal_data_present"] = "Restricted personal data cannot enter Shadow."
         if self.fetch_receipt_verified:
-            errors["fetch_receipt_verified"] = "SOURCE_EVIDENCE_NO_FETCH_RECEIPT"
+            if fetch_attempt is None:
+                errors["fetch_receipt_verified"] = (
+                    "SOURCE_EVIDENCE_NO_FETCH_RECEIPT: verified evidence requires an attempt"
+                )
+            else:
+                expected_document_hash = canonical_sha256(
+                    {
+                        "document_id": self.document_id,
+                        "source_id": self.source_id,
+                        "source_policy_hash": self.source_policy_hash,
+                        "source_ref": self.source_ref,
+                        "source_uri": self.source_uri,
+                    }
+                )
+                if fetch_attempt.source_document_hash != expected_document_hash:
+                    errors["fetch_receipt_verified"] = (
+                        "SOURCE_EVIDENCE_FETCH_RECEIPT_LINEAGE_MISMATCH"
+                    )
+        elif fetch_attempt is not None:
+            errors["fetch_receipt_verified"] = (
+                "SOURCE_EVIDENCE_FETCH_RECEIPT_REQUIRED: fetched evidence must be verified"
+            )
         if (
             self.expires_at is not None
             and self.published_at is not None
