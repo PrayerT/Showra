@@ -57,6 +57,45 @@ GRANT showra_growth_dry_run,
   showra_growth_live_shadow_broker
 TO showra;
 
+-- The Django test database follows the same exact-connect boundary as the
+-- growth database itself: 0012 preflight rejects any unapproved CONNECT-capable
+-- login role (e.g. showra_temporal reaching it through the cluster-wide PUBLIC
+-- CONNECT default).  The test database does not exist during initdb, so this
+-- is an idempotent repair block for replay scripts.  psql executes each
+-- \gexec line only when the test database exists.
+SELECT format(
+         'REVOKE CONNECT, CREATE, TEMPORARY ON DATABASE %I FROM PUBLIC',
+         'test_' || :'growth_database_name'
+       )
+WHERE EXISTS (
+  SELECT 1 FROM pg_database WHERE datname = 'test_' || :'growth_database_name'
+)\gexec
+
+SELECT format(
+         'GRANT CONNECT, TEMPORARY ON DATABASE %I TO showra',
+         'test_' || :'growth_database_name'
+       )
+WHERE EXISTS (
+  SELECT 1 FROM pg_database WHERE datname = 'test_' || :'growth_database_name'
+)\gexec
+
+SELECT format(
+         'GRANT CONNECT ON DATABASE %I TO showra_growth_dry_run, '
+         || 'showra_growth_sandbox, showra_growth_live, '
+         || 'showra_growth_live_shadow_network, showra_growth_live_shadow_ledger, '
+         || 'showra_growth_live_shadow_broker',
+         'test_' || :'growth_database_name'
+       )
+WHERE EXISTS (
+  SELECT 1 FROM pg_database WHERE datname = 'test_' || :'growth_database_name'
+)\gexec
+
+-- Note: a Django TEST TEMPLATE database does NOT inherit a custom datacl
+-- (CREATE DATABASE ... TEMPLATE always applies the template1 default ACL, so
+-- every new test database re-opens PUBLIC CONNECT).  The postgres-only local
+-- gate is therefore: run growth-mode-role-init.sh after pytest creates the
+-- test database, then run pytest with --reuse-db so the isolated ACL persists.
+
 -- This file is both a fresh-cluster init asset and the replayable repair
 -- contract used by scripts/growth/growth-mode-role-init.sh.  Keep a postcondition
 -- here so an existing volume cannot silently miss a role added after initdb.
