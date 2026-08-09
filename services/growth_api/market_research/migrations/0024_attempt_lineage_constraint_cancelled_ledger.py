@@ -4,7 +4,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("market_research", "0023_study_accounting_trigger_security_definer"),
         ("organizations", "0002_add_operator_role"),
