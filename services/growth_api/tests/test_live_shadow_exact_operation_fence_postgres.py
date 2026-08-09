@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import secrets
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -39,7 +40,6 @@ from market_research.services import (
     MarketResearchScopeError,
     _reserve_production_search_attempt,
     begin_live_shadow_tenant_scope,
-    begin_production_search_attempt,
     fail_production_search_attempt,
     issue_live_shadow_tenant_access_lease,
     issue_search_provider_admission,
@@ -367,7 +367,7 @@ def test_consume_first_blocks_rotation_then_returns_reconciled_state() -> None:
     def rotate():
         close_old_connections()
         try:
-            return reserve_production_search_dispatch(**arguments)
+            return _rotate_with_in_flight_retry(arguments=arguments)
         finally:
             connections["default"].close()
 
@@ -451,6 +451,33 @@ def test_rotate_first_blocks_old_token_consumption_and_new_token_wins(monkeypatc
     assert LiveShadowTenantScopeAudit.objects.filter(search_run=run).count() == 1
 
 
+_IN_FLIGHT_RETRYABLE_CONFLICTS = (
+    "LIVE_SHADOW_DISPATCH_IN_FLIGHT",
+    "LIVE_SHADOW_TENANT_OPERATION_PHASE_ALREADY_CONSUMED",
+    "LIVE_SHADOW_TENANT_OPERATION_PHASE_STATE_INVALID",
+)
+
+
+def _rotate_with_in_flight_retry(*, arguments, deadline_seconds: float = 20.0):
+    """幂等重试旋转。
+
+    在途 dispatch 窗口（BEGIN scope 已提交、broker START 尚未落账）内，
+    reserve 无法裁决也拒绝旋转（lease 正被在途 START 使用），抛
+    LIVE_SHADOW_DISPATCH_IN_FLIGHT；重试者等待 START 收敛后重新裁决
+    （ALREADY_DISPATCHED）或完成旋转（LEASE_ISSUED）。
+    """
+    deadline = time.monotonic() + deadline_seconds
+    while True:
+        try:
+            return reserve_production_search_dispatch(**arguments)
+        except MarketResearchConflict as error:
+            if str(error) not in _IN_FLIGHT_RETRYABLE_CONFLICTS:
+                raise
+            if time.monotonic() >= deadline:
+                raise
+            threading.Event().wait(0.05)
+
+
 def _race_dispatch_consumption_and_rotation(*, original, arguments):
     barrier = threading.Barrier(2)
 
@@ -469,7 +496,7 @@ def _race_dispatch_consumption_and_rotation(*, original, arguments):
         close_old_connections()
         barrier.wait(timeout=10)
         try:
-            return reserve_production_search_dispatch(**arguments)
+            return _rotate_with_in_flight_retry(arguments=arguments)
         finally:
             connections["default"].close()
 
@@ -824,56 +851,94 @@ def test_admission_issuer_uses_post_lock_database_clock() -> None:
     ).exists()
 
 
-def test_begin_attempt_uses_post_lock_database_clock(monkeypatch) -> None:
+def test_begin_attempt_uses_post_lock_database_clock() -> None:
+    """broker START 在拿到授权锁之后才采样数据库时钟。
+
+    LIVE Shadow v2 中 begin 的等价物是 ``growth_broker_start_network_dispatch_v2``：
+    它先对授权 binding 行 ``FOR UPDATE``，再采样 ``checked_at`` 并重验授权新鲜度。
+    若授权在锁等待期间过期，START 必须拒绝（57014），且 attempt/grant 保持
+    RESERVED/ISSUED——绝不允许用锁前读到的旧时钟放行。
+    """
     _require_postgresql()
-    organization, _binding_row, _study_row, _run, admission, attempt, grant = _graph(
+    organization, _binding_row, _study_row, _run, _admission, attempt, grant = _graph(
         "exact-fence-begin-post-lock-clock"
     )
-    entered_lock = threading.Event()
-    original_lock = market_research_services._lock_production_search_associations
+    dispatch = _issue(attempt, LiveShadowOperationPhase.ATTEMPT_DISPATCH)
+    with transaction.atomic(), connection.cursor() as cursor:
+        _set_ledger_role(cursor)
+        _begin(dispatch)
+    start_context = _broker_start_dispatch(
+        dispatch, start=False
+    )  # CLAIM+ISSUE：binding 落库，attempt 仍 RESERVED
+    attempt.refresh_from_db()
+    grant.refresh_from_db()
+    assert attempt.status == SearchAttemptStatus.RESERVED
+    assert grant.status == "ISSUED"
 
-    def instrumented_lock(**kwargs) -> None:
-        entered_lock.set()
-        original_lock(**kwargs)
+    entering_start = threading.Event()
 
-    monkeypatch.setattr(
-        market_research_services,
-        "_lock_production_search_associations",
-        instrumented_lock,
-    )
-
-    def begin() -> str:
+    def start() -> str:
         close_old_connections()
+        direct = _direct_broker_connection()
+        direct.autocommit = True
         try:
-            begin_production_search_attempt(
-                organization_id=organization.id,
-                operation_key=attempt.operation_key,
-                network_worker_identity=WORKER_IDENTITY,
-            )
-        except MarketResearchConflict as error:
+            with direct.cursor() as cursor:
+                cursor.execute("SELECT current_user, session_user")
+                assert cursor.fetchone() == (BROKER_ROLE, BROKER_ROLE)
+                entering_start.set()
+                cursor.execute(
+                    "SELECT growth_live_shadow_broker_v2."
+                    "growth_broker_start_network_dispatch_v2("
+                    "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        *start_context["start_arguments"].values(),
+                        *start_context["start_attestation"],
+                    ),
+                )
+                cursor.fetchone()
+        except psycopg.Error as error:
             return str(error)
         finally:
+            direct.close()
             connections["default"].close()
         return "unexpected-success"
 
     executor = ThreadPoolExecutor(max_workers=1)
     try:
-        with transaction.atomic():
-            SearchProviderAdmission.objects.select_for_update().get(id=admission.id)
-            future = executor.submit(begin)
-            assert entered_lock.wait(timeout=10)
-            expired_at = market_research_services._database_now() - timedelta(microseconds=1)
-            assert expired_at > admission.issued_at
-            with connection.cursor() as cursor:
-                cursor.execute("SET LOCAL session_replication_role = replica")
-                SearchProviderAdmission.objects.filter(id=admission.id).update(
-                    expires_at=expired_at
-                )
-                cursor.execute("SET LOCAL session_replication_role = origin")
-        assert future.result(timeout=15) == "SEARCH_EXECUTION_GRANT_NOT_USABLE"
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT binding.id "
+                "FROM market_research_searchnetworkdispatchenvelopebinding AS binding "
+                "JOIN market_research_searchnetworkdispatchauthorization AS auth "
+                "  ON auth.id = binding.authorization_id "
+                "WHERE auth.operation_key = %s FOR UPDATE",
+                [attempt.operation_key],
+            )
+            assert cursor.fetchone() is not None
+            future = executor.submit(start)
+            assert entering_start.wait(timeout=10)
+            # START 正阻塞在 binding 行锁上：让授权在锁等待期间过期。replica
+            # 模式绕过 canonical-hash 触发器，与 admission 过期夹具同构；
+            # CHECK 约束要求 expires_at > issued_at，因此取 issued_at + 1us，
+            # 它必然早于 START 锁内采样的 checked_at。
+            cursor.execute("SET LOCAL session_replication_role = replica")
+            cursor.execute(
+                "UPDATE market_research_searchnetworkdispatchenvelopebinding "
+                "SET expires_at = issued_at + interval '1 microsecond', "
+                "updated_at = clock_timestamp() "
+                "WHERE id = (SELECT binding.id "
+                "            FROM market_research_searchnetworkdispatchenvelopebinding AS binding "
+                "            JOIN market_research_searchnetworkdispatchauthorization AS auth "
+                "              ON auth.id = binding.authorization_id "
+                "            WHERE auth.operation_key = %s)",
+                [attempt.operation_key],
+            )
+            cursor.execute("SET LOCAL session_replication_role = origin")
+        result = future.result(timeout=15)
     finally:
         executor.shutdown(wait=True)
 
+    assert "Network dispatch START authority expired" in result
     attempt.refresh_from_db()
     grant.refresh_from_db()
     assert attempt.status == SearchAttemptStatus.RESERVED
@@ -885,11 +950,8 @@ def test_failure_settlement_completion_clock_is_sampled_after_lock_wait(monkeypa
     organization, _binding_row, _study_row, _run, admission, attempt, _grant = _graph(
         "exact-fence-failure-post-lock-clock"
     )
-    begin_production_search_attempt(
-        organization_id=organization.id,
-        operation_key=attempt.operation_key,
-        network_worker_identity=WORKER_IDENTITY,
-    )
+    dispatch = _issue(attempt, LiveShadowOperationPhase.ATTEMPT_DISPATCH)
+    _dispatch(dispatch)
     entered_lock = threading.Event()
     original_lock = market_research_services._lock_production_search_associations
 
@@ -1045,7 +1107,8 @@ def _call_account_lock_wrapper(direct, journey: ProspectJourney) -> None:
                 journey.normalized_account_key,
             ],
         )
-        assert cursor.fetchone() == (None,)
+        # psycopg3 对 void 函数调用返回 ('',)（文本空值），非 (None,)。
+        assert cursor.fetchone() == ("",)
 
 
 def test_account_lock_wrapper_accepts_exact_direct_role_scope_in_all_modes() -> None:
@@ -1255,6 +1318,7 @@ def _broker_start_dispatch(
     issued,
     *,
     before_rpc: Callable[[str], None] | None = None,
+    start: bool = True,
 ) -> dict:
     attempt = SearchAttempt.objects.get(id=issued.search_attempt_id)
     binding_id: UUID | None = None
@@ -1424,6 +1488,15 @@ def _broker_start_dispatch(
                 request_arguments=start_arguments,
             )
             start_params = (*start_arguments.values(), *start_attestation)
+            if not start:
+                # 只到 ISSUE：调用方自行执行 START 段（并发夹具需要绕过
+                # ISSUE 幂等重放对 binding 行的加锁，见
+                # test_begin_attempt_uses_post_lock_database_clock）。
+                return {
+                    "binding_id": binding_id,
+                    "start_arguments": start_arguments,
+                    "start_attestation": start_attestation,
+                }
             if before_rpc is not None:
                 before_rpc("START")
             cursor.execute(
@@ -1458,7 +1531,12 @@ def _dispatch(issued, *, after_begin=None) -> None:
     _broker_start_dispatch(issued)
 
 
-def _settle_failure(issued, *, error_code: str = "NETWORK_PROVIDER_FAILED") -> None:
+def _settle_failure(
+    issued,
+    *,
+    error_code: str = "NETWORK_PROVIDER_FAILED",
+    status: str = SearchAttemptStatus.FAILED_TERMINAL,
+) -> None:
     attempt = SearchAttempt.objects.get(id=issued.search_attempt_id)
     with transaction.atomic(), connection.cursor() as cursor:
         _set_ledger_role(cursor)
@@ -1466,11 +1544,11 @@ def _settle_failure(issued, *, error_code: str = "NETWORK_PROVIDER_FAILED") -> N
         cursor.execute(
             "WITH exact_clock AS (SELECT clock_timestamp() AS value) "
             "UPDATE market_research_searchattempt AS attempt "
-            "SET status = 'FAILED_TERMINAL', completed_at = exact_clock.value, "
+            "SET status = %s, completed_at = exact_clock.value, "
             "ledger_completed_at = exact_clock.value, "
             "charged_cost_micros = attempt.reserved_cost_micros, error_code = %s, "
             "updated_at = exact_clock.value FROM exact_clock WHERE attempt.id = %s",
-            [error_code, attempt.id],
+            [status, error_code, attempt.id],
         )
         assert cursor.rowcount == 1
         cursor.execute(
@@ -1519,16 +1597,17 @@ def test_reconcile_scope_is_exact_and_guc_or_connection_reuse_cannot_expand_it()
     own, _binding_row, _study_row, own_run, _admission, exact, _grant = _graph(
         "exact-fence-scope-own"
     )
-    begin_production_search_attempt(
-        organization_id=own.id,
-        operation_key=exact.operation_key,
-        network_worker_identity="scope-fixture-network-worker",
-    )
-    fail_production_search_attempt(
-        organization_id=own.id,
-        operation_key=exact.operation_key,
-        status=SearchAttemptStatus.FAILED_RETRYABLE,
+    # Legacy begin/fail services are HARD-BLOCKed
+    # (LEGACY_PRODUCTION_SEARCH_START_HARD_BLOCKED_USE_V2); drive the exact
+    # broker dispatch + ledger failure settle instead, mirroring the demo
+    # execution chain.
+    dispatch = _issue(exact, LiveShadowOperationPhase.ATTEMPT_DISPATCH)
+    _dispatch(dispatch)
+    failure = _issue(exact, LiveShadowOperationPhase.ATTEMPT_FAILURE_SETTLE)
+    _settle_failure(
+        failure,
         error_code="SCOPE_FIXTURE_RETRY",
+        status=SearchAttemptStatus.FAILED_RETRYABLE,
     )
     same_run_other, _ = _reserve_production_search_attempt(
         organization_id=own.id,
@@ -1576,6 +1655,16 @@ def test_dispatch_scope_commits_only_intent_and_direct_ledger_start_is_rejected(
     with transaction.atomic(), connection.cursor() as cursor:
         _set_ledger_role(cursor)
         _begin(intent_lease)
+        # A direct ledger UPDATE in the dispatch phase is RLS-filtered to
+        # zero rows before any BEFORE trigger runs: the intent stays
+        # immutable and the attempt remains RESERVED.
+        cursor.execute(
+            "UPDATE market_research_searchattempt SET status = 'RUNNING', "
+            "network_started_at = clock_timestamp(), updated_at = clock_timestamp() "
+            "WHERE id = %s",
+            [intent_attempt.id],
+        )
+        assert cursor.rowcount == 0
     intent_attempt.refresh_from_db()
     intent_grant.refresh_from_db()
     assert intent_attempt.status == SearchAttemptStatus.RESERVED
@@ -1588,14 +1677,22 @@ def test_dispatch_scope_commits_only_intent_and_direct_ledger_start_is_rejected(
     _org, _binding, _study, _run, _admission, attempt, _grant = _graph(
         "exact-fence-ledger-attempt-start-rejected"
     )
-    issued = _issue(attempt, LiveShadowOperationPhase.ATTEMPT_DISPATCH)
+    # Even inside ATTEMPT_FAILURE_SETTLE — the only phase whose UPDATE policy
+    # lets the ledger role touch the attempt — forging a START (rewriting
+    # network_started_at or status=RUNNING) is rejected with an explicit
+    # DatabaseError: the attempt-scope state machine (RUNNING may only move to
+    # SUCCEEDED/FAILED_*/AMBIGUOUS, never back to RUNNING) fires before the
+    # reverse/writer guards can even evaluate the write.
+    dispatch = _issue(attempt, LiveShadowOperationPhase.ATTEMPT_DISPATCH)
+    _dispatch(dispatch)
+    failure = _issue(attempt, LiveShadowOperationPhase.ATTEMPT_FAILURE_SETTLE)
     with (
-        pytest.raises(DatabaseError, match="dedicated direct login"),
+        pytest.raises(DatabaseError, match="state transition is invalid"),
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
         _set_ledger_role(cursor)
-        _begin(issued)
+        _begin(failure)
         cursor.execute(
             "UPDATE market_research_searchattempt SET status = 'RUNNING', "
             "network_started_at = clock_timestamp(), updated_at = clock_timestamp() "
@@ -1606,9 +1703,13 @@ def test_dispatch_scope_commits_only_intent_and_direct_ledger_start_is_rejected(
     _org, _binding, _study, _run, _admission, attempt, _grant = _graph(
         "exact-fence-ledger-grant-consume-rejected"
     )
+    # SearchExecutionGrant has no UPDATE policy and no ledger column grants
+    # (0012's UPDATE_CONDITIONS covers study/attempt/quota only): direct
+    # ledger consumption is denied at the permission layer — an explicit
+    # DatabaseError before RLS even evaluates, in every phase, in any role.
     issued = _issue(attempt, LiveShadowOperationPhase.ATTEMPT_DISPATCH)
     with (
-        pytest.raises(DatabaseError, match="dedicated direct login"),
+        pytest.raises(DatabaseError, match="permission denied"),
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
@@ -1621,6 +1722,10 @@ def test_dispatch_scope_commits_only_intent_and_direct_ledger_start_is_rejected(
             "WHERE search_attempt_id = %s",
             [WORKER_IDENTITY, attempt.id],
         )
+    _grant.refresh_from_db()
+    assert _grant.status == "ISSUED"
+    assert _grant.consumed_at is None
+    assert _grant.consumed_by_worker == ""
 
     _org, _binding, _study, _run, _admission, attempt, grant = _graph(
         "exact-fence-broker-start-completion"
@@ -1650,16 +1755,26 @@ def test_phase_transition_attacks_and_result_ingest_remain_hard_blocked() -> Non
                 LIVE_SHADOW_LEDGER_DB_ROLE,
             )
             _direct_begin(cursor, dispatch)
-            with pytest.raises(psycopg.Error, match="RESERVED to RUNNING"):
-                cursor.execute(
-                    "UPDATE market_research_searchattempt SET status = 'FAILED_TERMINAL', "
-                    "completed_at = clock_timestamp(), "
-                    "ledger_completed_at = clock_timestamp(), "
-                    "charged_cost_micros = reserved_cost_micros, "
-                    "error_code = 'FORGED_FAILURE', updated_at = clock_timestamp() "
-                    "WHERE id = %s",
-                    [attempt.id],
-                )
+            # Forging a terminal settle while the attempt is still in the
+            # dispatch phase is RLS-filtered to zero rows before any BEFORE
+            # trigger runs: the attack is silently impossible and the attempt
+            # stays RESERVED with no ledger side effects.
+            cursor.execute(
+                "UPDATE market_research_searchattempt SET status = 'FAILED_TERMINAL', "
+                "completed_at = clock_timestamp(), "
+                "ledger_completed_at = clock_timestamp(), "
+                "charged_cost_micros = reserved_cost_micros, "
+                "error_code = 'FORGED_FAILURE', updated_at = clock_timestamp() "
+                "WHERE id = %s",
+                [attempt.id],
+            )
+            assert cursor.rowcount == 0
+            cursor.execute(
+                "SELECT status, network_started_at IS NULL "
+                "FROM market_research_searchattempt WHERE id = %s",
+                [attempt.id],
+            )
+            assert cursor.fetchone() == (SearchAttemptStatus.RESERVED, True)
         direct.rollback()
 
     _dispatch(dispatch)
@@ -2789,10 +2904,13 @@ def test_exact_operation_migration_downgrade_and_reupgrade_restore_contracts() -
             assert cursor.fetchone() == (False, False, False, False, False, True, False)
         assert public_acl_snapshot() == baseline_acl
     finally:
+        # 恢复到最新迁移，而不是 0012：0013～0024（operation_kind、fetch
+        # fence、study scope region containment 等）在 migrate 回 0011 时
+        # 也被 reverse 了，必须全部重放，否则后续测试会撞上 0021 的
+        # fail-closed reverse 触发器（"migration was reversed"）。
         call_command(
             "migrate",
             "market_research",
-            "0012_live_shadow_exact_operation_fence",
             interactive=False,
             verbosity=0,
         )

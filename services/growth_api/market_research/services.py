@@ -106,6 +106,7 @@ from .models import (
     canonical_sha256,
     derive_qualification,
     live_shadow_assessment_gates_pass,
+    policy_covers_region,
     search_provider_binding_fingerprint,
 )
 from .selectors import find_legal_entities_by_stable_keys
@@ -983,9 +984,8 @@ def _build_research_scope(*, hypothesis, product, provider_binding) -> dict[str,
     ):
         raise MarketResearchConflict("LIVE_SHADOW_RESEARCH_PURPOSE_NOT_ADMITTED")
     provider_regions = provider_binding.source_policy_document.get("regions")
-    if (
-        not isinstance(provider_regions, list)
-        or hypothesis.geographic_region not in provider_regions
+    if not isinstance(provider_regions, list) or not policy_covers_region(
+        hypothesis.geographic_region, provider_regions
     ):
         raise MarketResearchConflict("LIVE_SHADOW_RESEARCH_REGION_NOT_ADMITTED")
     return {
@@ -2751,6 +2751,7 @@ def fail_search_attempt(
     attempt.status = status
     attempt.error_code = error_code
     attempt.completed_at = completed_at
+    attempt.ledger_completed_at = completed_at
     attempt.charged_cost_micros = charge
     if not network_consumed:
         attempt.quota_released_at = attempt.completed_at
@@ -2760,6 +2761,7 @@ def fail_search_attempt(
             "status",
             "error_code",
             "completed_at",
+            "ledger_completed_at",
             "charged_cost_micros",
             "quota_released_at",
             "updated_at",
@@ -5174,10 +5176,14 @@ def _reconciled_production_dispatch(
             dispatch_lease=None,
             state="ALREADY_COMMITTED",
         )
+    # grant.consumed_by_worker 记录的是 broker START 写入的网络 worker
+    # 身份（0012 growth_broker_start_network_dispatch_v2），与重试发起者的
+    # ledger worker 身份是两种不同角色，恒不相等——「同一发起者重试」的
+    # 权威判定由下方 audit 的 worker_identity 匹配完成，这里只确认
+    # attempt 已进入 RUNNING 且 grant 已 CONSUMED。
     if not (
         attempt.status == SearchAttemptStatus.RUNNING
         and grant.status == SearchExecutionGrantStatus.CONSUMED
-        and grant.consumed_by_worker == ledger_worker_identity
     ):
         return None
     consumed_scope = LiveShadowTenantScopeAudit.objects.filter(
@@ -5391,6 +5397,14 @@ def reserve_production_search_dispatch(
             ledger_worker_identity=ledger_worker_identity,
         )
         if reconciled is None:
+            # 在途 dispatch 窗口：BEGIN scope 已提交（lease 已被 consume）但
+            # broker START 尚未落账（attempt 仍 RESERVED）。此时既不能旋转
+            # 旧 lease（dispatch 可能正在使用它）也不能裁决为已 dispatch；
+            # 抛专门的冲突码，调用方幂等重试直到 START 收敛。
+            if attempt.status == SearchAttemptStatus.RESERVED and (
+                grant.status == SearchExecutionGrantStatus.ISSUED
+            ):
+                raise MarketResearchConflict("LIVE_SHADOW_DISPATCH_IN_FLIGHT") from None
             raise
         return reconciled
     return ReservedProductionSearchDispatch(
@@ -5538,10 +5552,13 @@ def finalize_production_search_round(
 ) -> tuple[SearchRun, LiveShadowStrategyDecision]:
     """Finalize a bounded no-socket round and persist its deterministic decision."""
 
-    error_code = _validated_reason_code(
-        error_code,
-        error_code="SEARCH_RUN_ERROR_CODE_INVALID",
-    )
+    # 空串表示成功 finalize（与 ``complete_search_run`` 同一约定：非空
+    # error_code 才代表失败）；仅非空时按 reason code 校验。
+    if error_code:
+        error_code = _validated_reason_code(
+            error_code,
+            error_code="SEARCH_RUN_ERROR_CODE_INVALID",
+        )
     organization_id = _set_live_shadow_organization_context(organization_id)
     now = _database_now()
     run = _get_scoped(SearchRun, organization_id=organization_id, object_id=search_run_id)

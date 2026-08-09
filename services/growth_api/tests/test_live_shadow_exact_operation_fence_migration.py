@@ -804,7 +804,13 @@ def test_postgres_dispatch_fixture_commits_intent_then_uses_exact_three_broker_r
     assert "_broker_start_dispatch(issued)" in dispatch_helper
     assert "UPDATE market_research_searchattempt" not in dispatch_helper
     assert "UPDATE market_research_searchexecutiongrant" not in dispatch_helper
-    assert rejection_test.count("dedicated direct login") == 2
+    # Direct ledger start attacks are covered by three distinct guards, in
+    # dependency order: RLS phase filtering (zero rows, no trigger runs),
+    # the attempt-scope state machine (forged START inside FAILURE_SETTLE),
+    # and the permission layer (grant table has no ledger UPDATE grants).
+    assert "assert cursor.rowcount == 0" in rejection_test
+    assert 'match="state transition is invalid"' in rejection_test
+    assert 'match="permission denied"' in rejection_test
     assert "SET status = 'RUNNING'" in rejection_test
     assert "SET status = 'CONSUMED'" in rejection_test
 
@@ -1116,7 +1122,11 @@ def test_postgres_dispatch_success_helper_uses_intent_then_exact_three_broker_st
         "def test_dispatch_scope_commits_only_intent_and_direct_ledger_start_is_rejected", 1
     )[1].split("def test_phase_transition_attacks", 1)[0]
     assert (
-        direct_rejection.count('pytest.raises(DatabaseError, match="dedicated direct login")') == 2
+        direct_rejection.count('pytest.raises(DatabaseError, match="dedicated direct login")') == 0
+    )
+    assert (
+        direct_rejection.count('match="state transition is invalid"') == 1
+        and direct_rejection.count('match="permission denied"') == 1
     )
 
 
