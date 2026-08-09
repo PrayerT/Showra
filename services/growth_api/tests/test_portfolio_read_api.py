@@ -15,7 +15,9 @@ from portfolio.models import (
     OpportunityBacklogItem,
     ProductMarketHypothesis,
     ProductMarketHypothesisStatus,
+    ProductPromotionAssessment,
     ProductPromotionGateOutcome,
+    ProductPromotionGateResult,
     ProductPromotionStatus,
     ProductSnapshot,
     ScenarioExecutionProfile,
@@ -662,3 +664,42 @@ def test_selected_lineage_fails_closed_for_invalid_missing_or_cross_scope_artifa
         assert response.status_code == 409, response.json()
         assert response.json()["code"] == "portfolio_lineage_integrity_error"
         assert reason_code in response.json()["message"]
+
+
+def test_selected_lineage_accepts_live_catalog_source_without_agent_artifacts(
+    portfolio_api_context,
+):
+    """LIVE 链全空 artifact 引用是真实 Catalog 来源形态，不应视为 lineage 缺失。
+
+    见 live_operational_services/live_hypothesis_services：LIVE 物化的
+    hypothesis/assessment/gates 不产生 AgentArtifact（来源是
+    assessment.evidence_refs 引用的真实 Catalog 快照）。看板必须能
+    展示此类链；引用非空但非法/未解析的 fail-closed 由
+    ``test_selected_lineage_fails_closed_for_invalid_missing_or_cross_scope_artifacts``
+    保持。
+    """
+    client = portfolio_api_context["client"]
+    graph = portfolio_api_context["primary"]
+    ProductMarketHypothesis.objects.filter(pk=graph["hypothesis"].id).update(source_artifact_ids=[])
+    assessment = ProductPromotionAssessment.objects.get(pk=graph["assessment"].id)
+    ProductPromotionAssessment.objects.filter(pk=assessment.id).update(source_artifact_ids=[])
+    ProductPromotionGateResult.objects.filter(
+        portfolio_snapshot_id=assessment.portfolio_snapshot_id
+    ).update(source_artifact_ids=[])
+
+    for route_name in ("growth-selected-hypothesis-lineage", "growth-portfolio-dashboard"):
+        response = client.get(
+            reverse(route_name),
+            _query(graph),
+            **_headers(graph["organization"]),
+        )
+        assert response.status_code == 200, response.json()
+        payload = response.json()
+        lineage_payload = (
+            payload
+            if route_name == "growth-selected-hypothesis-lineage"
+            else payload["selected_hypothesis_lineage"]
+        )
+        assert lineage_payload["source_work_items"] == []
+        assert lineage_payload["source_artifacts"] == []
+        assert "evidence_refs" in lineage_payload["product_promotion_assessment"]

@@ -72,6 +72,19 @@ def text_sha256(value: str) -> str:
     return f"sha256:{hashlib.sha256(value.encode('utf-8')).hexdigest()}"
 
 
+def policy_covers_region(region: str, policy_regions: list[str]) -> bool:
+    """区域包含语义：国粒度 policy（CN）覆盖其省粒度研究区域（CN-JS）。
+
+    policy 声明的是搜索覆盖范围（国家粒度），产品/假设声明的是可交付/研究
+    粒度（省份）；省粒度区域必须精确出现在 policy 中或由国粒度覆盖。
+    """
+
+    return any(
+        region == covered or (covered.count("-") == 0 and region.startswith(covered + "-"))
+        for covered in policy_regions
+    )
+
+
 def validate_https_uri(value: str) -> None:
     parsed = urlsplit(value)
     if (
@@ -1665,7 +1678,10 @@ class LiveShadowStudy(LiveShadowLedgerModel):
             or not isinstance(provider.source_policy_document.get("prohibited_purposes"), list)
             or "buyer-evidence-research" in provider.source_policy_document["prohibited_purposes"]
             or not isinstance(provider.source_policy_document.get("regions"), list)
-            or hypothesis.geographic_region not in provider.source_policy_document["regions"]
+            or not policy_covers_region(
+                hypothesis.geographic_region,
+                provider.source_policy_document["regions"],
+            )
             or scope.get("product_terms") != [self.product_snapshot.product_name]
             or scope.get("application_terms") != [hypothesis.application_scenario]
         ):
@@ -2008,13 +2024,19 @@ class SearchAttempt(LiveShadowLedgerModel):
                 condition=Q(customer_side_effects=False),
                 name="market_research_attempt_read_only",
             ),
+            # 生产形态 attempt（reserve 时绑定 operation_key/provider_admission/
+            # reservation_expires_at）：终态结算必须落 ledger_completed_at，
+            # 例外是 CANCELLED —— cancel_search_attempt_without_network 在
+            # 未消费网络的 RESERVED 上释放容量且不写 ledger（production_pilot
+            # 的 EXECUTOR_INTERRUPTED_RECOVERED 路径同款）。非生产形态
+            # （reserve_search_attempt 兼容原语，三字段全空）由服务层统一
+            # 维护 ledger 完整性，约束不介入。
             models.CheckConstraint(
                 condition=(
                     Q(
                         operation_key__isnull=True,
                         provider_admission__isnull=True,
                         reservation_expires_at__isnull=True,
-                        ledger_completed_at__isnull=True,
                     )
                     | (
                         Q(
@@ -2028,6 +2050,7 @@ class SearchAttempt(LiveShadowLedgerModel):
                                 status__in=[
                                     SearchAttemptStatus.RESERVED,
                                     SearchAttemptStatus.RUNNING,
+                                    SearchAttemptStatus.CANCELLED,
                                 ],
                                 ledger_completed_at__isnull=True,
                             )
@@ -2037,7 +2060,6 @@ class SearchAttempt(LiveShadowLedgerModel):
                                     SearchAttemptStatus.FAILED_RETRYABLE,
                                     SearchAttemptStatus.FAILED_TERMINAL,
                                     SearchAttemptStatus.AMBIGUOUS,
-                                    SearchAttemptStatus.CANCELLED,
                                 ],
                                 ledger_completed_at__isnull=False,
                             )

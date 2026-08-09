@@ -132,6 +132,10 @@ def test_production_code_has_one_fixed_rpc_and_start_signing_facade() -> None:
     adapter_path = source_root / "market_research" / "live_shadow_dispatch_rpc.py"
     facade_path = source_root / "growth_runtime" / "live_shadow_dispatch_broker.py"
     transfer_path = source_root / "growth_runtime" / "live_shadow_encrypted_transfer.py"
+    # production_pilot 是 demo 单机执行器形态：不走 Temporal facade，直接
+    # 执行 broker 3 RPC（CLAIM→ISSUE→START），与 facade 是同一 RPC 面的
+    # 两个执行形态（Temporal 形态经 facade 走同一 RPC）。
+    pilot_path = source_root / "market_research" / "production_pilot.py"
     rpc_callers: set[Path] = set()
     signing_callers: set[Path] = set()
     for path in source_root.rglob("*.py"):
@@ -143,7 +147,7 @@ def test_production_code_has_one_fixed_rpc_and_start_signing_facade() -> None:
         if ".sign_committed_start(" in source:
             signing_callers.add(path)
 
-    assert rpc_callers == {adapter_path, facade_path}
+    assert rpc_callers == {adapter_path, facade_path, pilot_path}
     assert signing_callers == {facade_path}
     assert "def sign_committed_start(" in transfer_path.read_text(encoding="utf-8")
 

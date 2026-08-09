@@ -1688,28 +1688,30 @@ def test_attempt_capacity_releases_only_before_network_and_charges_ambiguous() -
         now=now,
         reservation_key="attempt-pre-network-failure",
     )
-    fail_search_attempt(
+    # 非生产形态 attempt（reserve_search_attempt 兼容原语，无 operation_key/
+    # provider_admission/reservation_expires_at）的 pre-network 释放走
+    # CANCELLED（market_research_attempt_production_lineage_valid 只允许
+    # 生产形态终态携带 ledger_completed_at；fail_search_attempt 仅服务
+    # production_pilot 的生产形态 attempt）。
+    cancel_search_attempt_without_network(
         organization_id=organization.id,
         search_attempt_id=pre_network.id,
-        status=SearchAttemptStatus.FAILED_RETRYABLE,
         error_code="PROVIDER_NOT_CALLED",
-        completed_at=now,
+        cancelled_at=now,
     )
-    replayed_failure = fail_search_attempt(
+    replayed_failure = cancel_search_attempt_without_network(
         organization_id=organization.id,
         search_attempt_id=pre_network.id,
-        status=SearchAttemptStatus.FAILED_RETRYABLE,
         error_code="PROVIDER_NOT_CALLED",
-        completed_at=now,
+        cancelled_at=now,
     )
     assert replayed_failure.id == pre_network.id
-    with pytest.raises(MarketResearchConflict, match="SEARCH_ATTEMPT_FAILURE_CONFLICT"):
-        fail_search_attempt(
+    with pytest.raises(MarketResearchConflict, match="SEARCH_ATTEMPT_CANCELLATION_CONFLICT"):
+        cancel_search_attempt_without_network(
             organization_id=organization.id,
             search_attempt_id=pre_network.id,
-            status=SearchAttemptStatus.FAILED_RETRYABLE,
             error_code="DIFFERENT_FAILURE",
-            completed_at=now,
+            cancelled_at=now,
         )
     pre_network.refresh_from_db()
     assert pre_network.charged_cost_micros == 0

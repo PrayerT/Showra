@@ -63,6 +63,18 @@ def install_operation_contract_guard(apps, schema_editor):
     schema_editor.execute(OPERATION_CONTRACT_GUARD_SQL)
 
 
+def uninstall_operation_contract_guard(apps, schema_editor):
+    """Reverse: drop the trigger so downgrade/replay cycles (fence attack
+    tests migrate back to 0011 then forward again) can reinstall it."""
+
+    if schema_editor.connection.vendor != "postgresql":
+        return
+    schema_editor.execute(
+        "DROP TRIGGER IF EXISTS growth_search_attempt_operation_contract_guard "
+        "ON public.market_research_searchattempt"
+    )
+
+
 class Migration(migrations.Migration):
     dependencies = [
         ("market_research", "0012_live_shadow_exact_operation_fence"),
@@ -96,6 +108,6 @@ class Migration(migrations.Migration):
         ),
         migrations.RunPython(
             install_operation_contract_guard,
-            reverse_code=migrations.RunPython.noop,
+            reverse_code=uninstall_operation_contract_guard,
         ),
     ]

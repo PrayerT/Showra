@@ -316,7 +316,6 @@ def test_membership_revoked_during_second_event_drain_rolls_back_operational_gra
         ("allowed_channels", ["CORPORATE_EMAIL"]),
         ("daily_delivery_limit", 1),
         ("max_followups", 1),
-        ("total_budget", "1.00"),
         ("experiment_budget_cap", "1.00"),
         ("program_budget_cap", "1.00"),
         ("max_active_experiments", 1),
@@ -350,6 +349,38 @@ def test_any_customer_or_budget_authority_fails_before_catalog_io(field: str, va
     assert called is False
     assert TeamRun.objects.filter(organization=organization, execution_mode="LIVE").count() == 0
     assert PortfolioSnapshot.objects.filter(organization=organization).count() == 0
+
+
+def test_research_budget_alone_does_not_breach_zero_side_effect_boundary() -> None:
+    # total_budget 是研究+发送总预算；research-only mandate 允许携带研究预算
+    # （覆盖真实搜索 API 成本，消耗被 study 预算封顶），零外发由 channels/
+    # delivery/followups 与实验程序预算硬零保证（_assert_research_only_mandate
+    # 不把 total_budget 计入零外发判定）。
+    organization, actor, gateway, mandate, binding = _live_graph(
+        slug="live-research-budget"
+    )
+    GrowthMandate.objects.filter(id=mandate.id).update(total_budget="100.00")
+    mandate.refresh_from_db()
+    original_fetch = gateway.fetch_portfolio_page
+    called = False
+
+    async def observed_fetch(*args, **kwargs):
+        nonlocal called
+        called = True
+        return await original_fetch(*args, **kwargs)
+
+    gateway.fetch_portfolio_page = observed_fetch  # type: ignore[method-assign]
+    result = _materialize(
+        organization=organization,
+        actor=actor,
+        gateway=gateway,
+        mandate=mandate,
+        binding=binding,
+        key=f"research-budget-{uuid4()}",
+    )
+    assert called is True
+    assert result.customer_side_effects is False
+    assert result.delivery_count == 0
 
 
 def test_pre_mandate_identifiers_are_not_part_of_operational_service_contract() -> None:

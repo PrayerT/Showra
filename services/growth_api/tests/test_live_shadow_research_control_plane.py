@@ -292,7 +292,8 @@ def test_reusing_key_for_another_mandate_fails_closed(actor):
         ("allowed_channels", ["CORPORATE_EMAIL"]),
         ("daily_delivery_limit", 1),
         ("max_followups", 1),
-        ("total_budget", Decimal("0.01")),
+        # total_budget 是研究+发送总预算：research-only mandate 允许研究预算
+        # （覆盖真实搜索 API 成本），零外发由发送维度硬零保证。
         ("experiment_budget_cap", Decimal("0.01")),
         ("program_budget_cap", Decimal("0.01")),
         ("max_active_experiments", 1),
@@ -326,6 +327,41 @@ def test_every_research_only_scope_or_budget_violation_fails_closed(actor, field
     assert mandate.status == MandateStatus.DRAFT
     assert TeamRuntimeBinding.objects.count() == 0
     assert IdempotencyRecord.objects.count() == 0
+
+
+def test_research_budget_mandate_authorizes_with_zero_sending_capability(actor):
+    """研究预算（total_budget > 0，覆盖真实搜索 API 成本）不授予任何发送能力。"""
+    organization = _organization(
+        actor=actor,
+        slug=f"research-budget-{uuid4().hex[:12]}",
+    )
+    mandate = _mandate(
+        organization=organization,
+        actor=actor,
+        total_budget="100.00",
+    )
+
+    result = _authorize(organization=organization, mandate=mandate, actor=actor)
+
+    result.mandate.refresh_from_db()
+    assert result.created is True
+    assert result.mandate.status == MandateStatus.ACTIVE
+    assert result.mandate.total_budget == Decimal("100.00")
+    # 发送能力保持硬零：无渠道、无日限额、无跟进、无实验/程序预算
+    assert result.mandate.allowed_channels == []
+    assert result.mandate.daily_delivery_limit == 0
+    assert result.mandate.max_followups == 0
+    assert result.mandate.experiment_budget_cap == 0
+    assert result.mandate.program_budget_cap == 0
+    assert result.mandate.allow_auto_create_experiment is False
+    assert result.mandate.allow_auto_promote is False
+    assert (
+        TeamRuntimeBinding.objects.filter(
+            team=mandate.company_growth_team,
+            execution_mode=ExecutionMode.LIVE,
+        ).count()
+        == 1
+    )
 
 
 @pytest.mark.parametrize(

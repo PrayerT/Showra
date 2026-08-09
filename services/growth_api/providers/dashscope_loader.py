@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from .dashscope_web_search import (
@@ -82,11 +84,17 @@ def _dashscope_languages() -> tuple[str, ...]:
 def load_dashscope_web_search_provider(
     *,
     transport: Any = None,
+    now: Callable[[], datetime] | None = None,
 ) -> DashScopeWebSearchProvider:
     """按 env 装载真实 DashScope 搜索 Provider；缺凭据时显式失败。
 
     ``transport`` 仅供测试注入（``httpx.MockTransport``）；生产调用保持默认
     httpx.Client。Provider 由调用方负责 ``close()``（支持 context manager）。
+
+    ``now`` 覆盖 provider 的捕获时钟：账本执行器把 provider 的解析时刻
+    锚定到 DB 单调时钟（commit receipt 要求 ``captured_at >=
+    network_started_at``，而 provider 所在机器与 DB 机器/容器的墙钟存在
+    偏差），默认 ``datetime.now(UTC)`` 仅用于无 DB 时钟的独立环境。
     """
     provider_name = live_search_provider_name()
     if not provider_name:
@@ -110,6 +118,7 @@ def load_dashscope_web_search_provider(
         regions=_dashscope_regions(),
         languages=_dashscope_languages(),
         transport=transport,
+        now=now,
     )
 
 

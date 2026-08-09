@@ -348,6 +348,32 @@ def install_fetch_fence(apps, schema_editor):
         cursor.execute(FETCH_RLS_SQL)
 
 
+def uninstall_fetch_fence(apps, schema_editor):
+    """Reverse: drop the SourceFetch triggers so downgrade/replay cycles
+    (fence attack tests migrate back to 0011 then forward again) can
+    reinstall them. Functions use CREATE OR REPLACE and are left in place."""
+
+    if schema_editor.connection.vendor != "postgresql":
+        return
+    with schema_editor.connection.cursor() as cursor:
+        cursor.execute(
+            "DROP TRIGGER IF EXISTS growth_market_research_live_context "
+            "ON public.market_research_sourcefetchattempt"
+        )
+        cursor.execute(
+            "DROP TRIGGER IF EXISTS growth_market_research_fetch_scope "
+            "ON public.market_research_sourcefetchattempt"
+        )
+        cursor.execute(
+            "DROP TRIGGER IF EXISTS growth_market_research_canonical_hash "
+            "ON public.market_research_sourcefetchattempt"
+        )
+        cursor.execute(
+            "DROP TRIGGER IF EXISTS growth_market_research_reject_delete "
+            "ON public.market_research_sourcefetchattempt"
+        )
+
+
 class Migration(migrations.Migration):
     dependencies = [
         ("market_research", "0019_fetch_attempt_study_accounting"),
@@ -356,6 +382,6 @@ class Migration(migrations.Migration):
     operations = [
         migrations.RunPython(
             install_fetch_fence,
-            reverse_code=migrations.RunPython.noop,
+            reverse_code=uninstall_fetch_fence,
         ),
     ]

@@ -54,7 +54,9 @@ LIVE_SHADOW_RESEARCH_SCOPE = {
 _ZERO_LIMIT_FIELDS = (
     "daily_delivery_limit",
     "max_followups",
-    "total_budget",
+    # total_budget 是研究+发送总预算；research-only mandate 允许研究预算
+    # （覆盖真实搜索 API 成本），零外发由发送维度硬零保证（与
+    # live_operational_services._assert_research_only_mandate 同一语义）。
     "experiment_budget_cap",
     "program_budget_cap",
     "max_active_experiments",

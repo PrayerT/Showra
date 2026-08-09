@@ -301,7 +301,10 @@ def _assert_research_only_mandate(mandate: GrowthMandate, *, checked_at: datetim
         or mandate.allowed_channels != []
         or mandate.daily_delivery_limit != 0
         or mandate.max_followups != 0
-        or mandate.total_budget != 0
+        # total_budget 是研究+发送总预算；research-only mandate 下允许携带研究
+        # 预算（覆盖真实搜索 API 成本），其消耗被 study 预算封顶（services.py
+        # LIVE_SHADOW_STUDY_BUDGET_INVALID/EXHAUSTED）与 claim hash 冻结。零外发
+        # 由发送维度（channels/delivery/followups/实验程序预算）硬零保证。
         or mandate.experiment_budget_cap != 0
         or mandate.program_budget_cap != 0
         or mandate.max_active_experiments != 0

@@ -340,7 +340,9 @@ def _require_research_only_mandate(
         or mandate.allowed_channels != []
         or mandate.daily_delivery_limit != 0
         or mandate.max_followups != 0
-        or mandate.total_budget != 0
+        # total_budget 是研究+发送总预算；research-only mandate 下允许研究预算
+        # （覆盖真实搜索 API 成本），零外发由发送维度硬零保证（与
+        # live_operational_services._assert_research_only_mandate 同一语义）。
         or mandate.experiment_budget_cap != 0
         or mandate.program_budget_cap != 0
         or mandate.max_active_experiments != 0

@@ -370,11 +370,35 @@ def get_selected_hypothesis_lineage(
             assessment=assessment,
         )
     )
-    artifact_ids = _lineage_artifact_ids(
+    raw_artifact_refs = (
         hypothesis.source_artifact_ids,
         assessment.source_artifact_ids,
         *(gate.source_artifact_ids for gate in gate_results),
     )
+    if not any(raw_artifact_refs):
+        # LIVE 链（live_operational_services/live_hypothesis_services）的来源
+        # 是真实 Catalog 快照（assessment.evidence_refs 引用 catalog snapshot），
+        # 不产生 AgentArtifact/TeamWorkItem。全空引用不是 lineage 缺失，而是
+        # 非 agent 产物来源形态：返回空 agent 产物集合，来源由 assessment
+        # 序列化中的 evidence_refs 表达。引用非空但非法/不可解析仍 fail closed。
+        return SelectedHypothesisLineage(
+            hypothesis=hypothesis,
+            backlog_item=(
+                list_opportunity_backlog(
+                    organization_id=organization_id,
+                    scope=scope,
+                )
+                .filter(hypothesis_id=hypothesis.id)
+                .first()
+            ),
+            assessment=assessment,
+            gate_results=gate_results,
+            portfolio_snapshot=hypothesis.portfolio_snapshot,
+            product_snapshot=hypothesis.product_snapshot,
+            source_artifacts=(),
+            source_work_items=(),
+        )
+    artifact_ids = _lineage_artifact_ids(*raw_artifact_refs)
     artifacts = tuple(
         _apply_mode_scope(
             AgentArtifact.objects.filter(

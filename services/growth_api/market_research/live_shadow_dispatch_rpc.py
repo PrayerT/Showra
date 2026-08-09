@@ -291,6 +291,13 @@ def _try_verify_attested_rpc_response(
     calculated_hmac = ""
     error_code: str | None = None
     try:
+        # broker RPC 返回 jsonb；psycopg3 未注册 jsonb loader 时 raw cursor
+        # 拿到的是 JSON 文本（str），解析为 Mapping 后再做键集/哈希校验。
+        if isinstance(value, str):
+            parsed = json.loads(value)
+            if not isinstance(parsed, Mapping):
+                raise NetworkDispatchBrokerRpcError("LIVE_SHADOW_BROKER_RPC_RESULT_INVALID")
+            value = parsed
         document = _rpc_document(value, expected_keys=_ATTESTED_RESPONSE_KEYS)
         string_fields = tuple(key for key in _ATTESTED_RESPONSE_KEYS if key != "key_epoch")
         if (
@@ -682,6 +689,8 @@ def _start_network_dispatch_v2(
     )
     if contained.failure_kind == "DATABASE_ERROR":
         if contained.sqlstate in _START_DEFINITELY_REJECTED_SQLSTATES:
+            # 消息只保留 reason code（sanitize 契约：不向外泄露 DB 内部
+            # sqlstate 细节）；sqlstate 仅用于判定 DEFINITELY-REJECTED。
             raise NetworkDispatchBrokerRpcError(
                 "LIVE_SHADOW_NETWORK_DISPATCH_START_REJECTED"
             ) from None
