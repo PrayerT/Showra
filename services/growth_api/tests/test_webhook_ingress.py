@@ -7,7 +7,6 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from django.conf import settings
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -52,6 +51,13 @@ pytestmark = pytest.mark.django_db
 SHOWRA_KEY_ID = "dry-run-showra-test-v1"
 CHANNEL_KEY_ID = "dry-run-channel-test-v1"
 
+# 测试专用签名 secret（>=32 字节）：只用于 override_settings 注入的模拟 key
+# map 与请求签名，不保护任何真实数据。真实 webhook secret 是部署绑定
+# （GROWTH_DRY_RUN_WEBHOOK_SIGNING_KEYS / GROWTH_LIVE_WEBHOOK_SIGNING_KEYS），
+# 只从 gitignore 的 .env 读取，settings 不提供仓库默认值。
+DRY_RUN_WEBHOOK_TEST_SECRET = "showra-growth-dry-run-webhook-test-secret-v1"
+LIVE_WEBHOOK_TEST_SECRET = "showra-growth-live-webhook-test-secret-v1"
+
 
 def _subject(slug: str):
     graph, provider, registry, journey, endpoint, message = _single_ready(slug)
@@ -88,7 +94,7 @@ def _signing_keys(subject) -> dict[str, dict[str, str]]:
         "organization_id": str(subject["journey"].organization_id),
         "execution_mode": "DRY_RUN",
         "scenario_id": str(subject["journey"].scenario_id),
-        "secret": settings.GROWTH_DRY_RUN_WEBHOOK_TEST_SECRET,
+        "secret": DRY_RUN_WEBHOOK_TEST_SECRET,
     }
     return {
         SHOWRA_KEY_ID: {
@@ -139,7 +145,7 @@ def _signed_request(
         payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode()
     signed_at = timestamp if timestamp is not None else int(timezone.now().timestamp())
-    signing_secret = secret or settings.GROWTH_DRY_RUN_WEBHOOK_TEST_SECRET
+    signing_secret = secret or DRY_RUN_WEBHOOK_TEST_SECRET
     signature = hmac.new(
         signing_secret.encode(),
         str(signed_at).encode() + b"." + key_id.encode() + b"." + raw_body,
@@ -509,7 +515,7 @@ def _live_showra_keys(subject, *, provider_id: str | None = None, scenario_id=No
         "provider_kind": ProviderKind.SHOWRA_PAGE.value,
         "provider_id": provider_id or LIVE_PAGE_PROVIDER_ID,
         "provider_binding_version": subject["page_version"].provider_binding_version,
-        "secret": settings.GROWTH_LIVE_WEBHOOK_TEST_SECRET,
+        "secret": LIVE_WEBHOOK_TEST_SECRET,
     }
     if scenario_id is not None:
         raw["scenario_id"] = str(scenario_id)
@@ -538,7 +544,7 @@ def test_live_signing_context_is_admitted_and_persists_live_events() -> None:
     raw_body, headers = _signed_request(
         payload,
         key_id=LIVE_SHOWRA_KEY_ID,
-        secret=settings.GROWTH_LIVE_WEBHOOK_TEST_SECRET,
+        secret=LIVE_WEBHOOK_TEST_SECRET,
     )
 
     with override_settings(GROWTH_LIVE_WEBHOOK_SIGNING_KEYS=_live_showra_keys(subject)):
@@ -577,7 +583,7 @@ def test_live_key_with_scenario_fails_closed() -> None:
     raw_body, headers = _signed_request(
         payload,
         key_id=LIVE_SHOWRA_KEY_ID,
-        secret=settings.GROWTH_LIVE_WEBHOOK_TEST_SECRET,
+        secret=LIVE_WEBHOOK_TEST_SECRET,
     )
     keys = _live_showra_keys(subject, scenario_id=subject["journey"].id)
 
@@ -599,7 +605,7 @@ def test_live_ingress_without_configured_keys_fails_closed() -> None:
     raw_body, headers = _signed_request(
         payload,
         key_id=LIVE_SHOWRA_KEY_ID,
-        secret=settings.GROWTH_LIVE_WEBHOOK_TEST_SECRET,
+        secret=LIVE_WEBHOOK_TEST_SECRET,
     )
 
     with override_settings(GROWTH_LIVE_WEBHOOK_SIGNING_KEYS={}):

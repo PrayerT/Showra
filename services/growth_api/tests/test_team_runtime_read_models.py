@@ -101,6 +101,7 @@ def _create_runtime_graph(slug: str) -> dict[str, object]:
     work_item = TeamWorkItem.objects.create(
         organization=organization,
         team_run=team_run,
+        correlation_id=team_run.correlation_id,
         execution_mode=ExecutionMode.DRY_RUN,
         assigned_role=AgentRole.GROWTH_LEAD,
         work_type="RUNTIME_PROBE",
@@ -117,6 +118,7 @@ def _create_runtime_graph(slug: str) -> dict[str, object]:
         organization=organization,
         team_run=team_run,
         work_item=work_item,
+        correlation_id=team_run.correlation_id,
         execution_mode=ExecutionMode.DRY_RUN,
         producer_role=AgentRole.GROWTH_LEAD,
         artifact_type="RuntimeProbeSourceArtifact",
@@ -130,10 +132,29 @@ def _create_runtime_graph(slug: str) -> dict[str, object]:
         status=AgentArtifactStatus.ACCEPTED,
         content_hash=f"source-{slug}",
     )
+    # 0007 触发器要求 artifact 的 producer_role 等于其 work_item 的
+    # assigned_role：review artifact 由独立的 RISK_REVIEWER work_item 产出。
+    review_work_item = TeamWorkItem.objects.create(
+        organization=organization,
+        team_run=team_run,
+        correlation_id=team_run.correlation_id,
+        execution_mode=ExecutionMode.DRY_RUN,
+        assigned_role=AgentRole.RISK_REVIEWER,
+        work_type="RUNTIME_PROBE_REVIEW",
+        subject_type="COMPANY_GROWTH_TEAM",
+        subject_id=team.id,
+        idempotency_key=f"review-work-item-{slug}",
+        deadline_at=now + timedelta(minutes=5),
+        agent_definition_version="risk-reviewer-v1",
+        prompt_version="runtime-probe-v1",
+        model_snapshot="test-model-v1",
+        toolset_version="empty-v1",
+    )
     artifact = AgentArtifact.objects.create(
         organization=organization,
         team_run=team_run,
-        work_item=work_item,
+        work_item=review_work_item,
+        correlation_id=team_run.correlation_id,
         execution_mode=ExecutionMode.DRY_RUN,
         producer_role=AgentRole.RISK_REVIEWER,
         artifact_type="RuntimeProbeArtifact",
@@ -196,6 +217,7 @@ def _create_runtime_graph(slug: str) -> dict[str, object]:
     application = ArtifactApplication.objects.create(
         organization=organization,
         artifact=artifact,
+        correlation_id=artifact.correlation_id,
         execution_mode=ExecutionMode.DRY_RUN,
         application_type="RUNTIME_PROBE_ACCEPTED",
         target_entity_type="TEAM_RUN",
@@ -210,6 +232,7 @@ def _create_runtime_graph(slug: str) -> dict[str, object]:
         "binding": binding,
         "team_run": team_run,
         "work_item": work_item,
+        "review_work_item": review_work_item,
         "source_artifact": source_artifact,
         "artifact": artifact,
         "event": event,
@@ -259,7 +282,10 @@ def test_list_and_detail_selectors_never_cross_organization():
 
     assert list(list_runtime_bindings(organization_id=organization_id)) == [allowed["binding"]]
     assert list(list_team_runs(organization_id=organization_id)) == [allowed["team_run"]]
-    assert set(list_work_items(organization_id=organization_id)) == {allowed["work_item"]}
+    assert set(list_work_items(organization_id=organization_id)) == {
+        allowed["work_item"],
+        allowed["review_work_item"],
+    }
     assert set(list_artifacts(organization_id=organization_id)) == {
         allowed["source_artifact"],
         allowed["artifact"],

@@ -11,7 +11,6 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-from django.conf import settings
 from django.db import connection
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -34,7 +33,7 @@ from tests.test_campaign_delivery_authorization_postgres import (
     _submit_attempt,
 )
 from tests.test_live_journey_preparation_services import LIVE_CHANNEL_PROVIDER_ID
-from tests.test_webhook_ingress import _post, _signed_request
+from tests.test_webhook_ingress import LIVE_WEBHOOK_TEST_SECRET, _post, _signed_request
 
 pytestmark = pytest.mark.django_db
 
@@ -55,7 +54,7 @@ def _live_channel_keys(subject) -> dict[str, dict[str, str]]:
             "provider_kind": ProviderKind.CHANNEL.value,
             "provider_id": LIVE_CHANNEL_PROVIDER_ID,
             "provider_binding_version": LIVE_PROVIDER_BINDING,
-            "secret": settings.GROWTH_LIVE_WEBHOOK_TEST_SECRET,
+            "secret": LIVE_WEBHOOK_TEST_SECRET,
         }
     }
 
@@ -83,7 +82,7 @@ def test_live_reply_event_creates_handoff_evidence_and_stop_draft() -> None:
     raw_body, headers = _signed_request(
         payload,
         key_id=LIVE_CHANNEL_KEY_ID,
-        secret=settings.GROWTH_LIVE_WEBHOOK_TEST_SECRET,
+        secret=LIVE_WEBHOOK_TEST_SECRET,
     )
 
     # Django TestCase never commits, so on_commit callbacks (the outcome task
@@ -119,8 +118,12 @@ def test_live_reply_event_creates_handoff_evidence_and_stop_draft() -> None:
 
     # The webhook registered exactly one outcome-dispatch callback.
     assert len(callbacks) == 1
+    # 本地 PostgreSQL 全量（config.settings）下 CELERY_TASK_ALWAYS_EAGER 默认
+    # False，任务不会 inline 执行；测试显式打开 EAGER，与 config.test_settings
+    # （CI）行为一致。
     for callback in callbacks:
-        callback()
+        with override_settings(CELERY_TASK_ALWAYS_EAGER=True):
+            callback()
 
     # Step 4: the trigger drafted a STOP recommendation and linked it onto the
     # open Handoff.

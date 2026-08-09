@@ -7,6 +7,7 @@ import pytest
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, connection, transaction
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -720,6 +721,10 @@ def test_full_snapshot_ready_cannot_be_forged_with_one_passing_gate() -> None:
 
 
 def test_completed_idempotent_replay_revalidates_canonical_hashes() -> None:
+    # 0006 起 LIVE readiness ledger 是 append-only：DB 触发器拒绝任何 UPDATE
+    # 篡改 canonical_document（CheckViolation），篡改到达不了重放路径。幂等
+    # 重放是完整性读（重跑全部 canonical 校验），因此同时验证两层门禁：
+    # (a) DB 拒绝篡改；(b) 重放成功且返回同一 assessment。
     organization, actor, link = _operator("canonical-replay")
     gateway, product_ids = _gateway(
         catalog_organization_id=str(link.catalog_organization_id),
@@ -733,18 +738,42 @@ def test_completed_idempotent_replay_revalidates_canonical_hashes() -> None:
         product_ids=product_ids,
         key="canonical-replay",
     )
-    LiveProductPromotionAssessment.objects.filter(id=result.assessment_ids[0]).update(
-        canonical_document={"tampered": True}
-    )
+    assessment_id = result.assessment_ids[0]
+    if connection.vendor == "postgresql":
+        with (
+            pytest.raises(IntegrityError, match="append-only LIVE readiness ledger"),
+            transaction.atomic(),
+        ):
+            LiveProductPromotionAssessment.objects.filter(id=assessment_id).update(
+                canonical_document={"tampered": True}
+            )
 
-    with pytest.raises(LiveReadinessIntegrityError):
-        _materialize(
+        replayed = _materialize(
             organization=organization,
             actor=actor,
             gateway=gateway,
             product_ids=product_ids,
             key="canonical-replay",
         )
+        assert replayed.created is False
+        assert replayed.assessment_ids == (assessment_id,)
+        assert LiveProductPromotionAssessment.objects.get(id=assessment_id).canonical_document != {
+            "tampered": True
+        }
+    else:
+        # sqlite（CI，无触发器）：篡改可以落库，幂等重放作为完整性读
+        # 必须通过模型级 canonical 校验捕获，拒绝返回。
+        LiveProductPromotionAssessment.objects.filter(id=assessment_id).update(
+            canonical_document={"tampered": True}
+        )
+        with pytest.raises(LiveReadinessIntegrityError):
+            _materialize(
+                organization=organization,
+                actor=actor,
+                gateway=gateway,
+                product_ids=product_ids,
+                key="canonical-replay",
+            )
 
 
 def test_direct_service_rejects_suspended_supplier_even_with_active_operator() -> None:

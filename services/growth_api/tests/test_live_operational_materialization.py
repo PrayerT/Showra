@@ -356,9 +356,7 @@ def test_research_budget_alone_does_not_breach_zero_side_effect_boundary() -> No
     # （覆盖真实搜索 API 成本，消耗被 study 预算封顶），零外发由 channels/
     # delivery/followups 与实验程序预算硬零保证（_assert_research_only_mandate
     # 不把 total_budget 计入零外发判定）。
-    organization, actor, gateway, mandate, binding = _live_graph(
-        slug="live-research-budget"
-    )
+    organization, actor, gateway, mandate, binding = _live_graph(slug="live-research-budget")
     GrowthMandate.objects.filter(id=mandate.id).update(total_budget="100.00")
     mandate.refresh_from_db()
     original_fetch = gateway.fetch_portfolio_page

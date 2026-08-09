@@ -9,7 +9,9 @@ from django.utils import timezone
 
 from experiments.models import MarketExperiment
 from journeys.delivery_services import (
+    AUTHORIZATION_FENCE_VERSION,
     DeliveryApplicationError,
+    _validate_resend_authorization_fence,
     prepare_delivery_attempt,
     recover_delivery_attempt,
     submit_delivery_attempt,
@@ -635,6 +637,10 @@ def test_known_provider_reference_recovery_is_poll_only() -> None:
 
 
 def test_legacy_submitted_attempt_without_fence_document_cannot_be_resent() -> None:
+    # 0013 起 authorization fence 提交后不可变（DB 触发器拒绝任何 fence 字段
+    # UPDATE），"已提交但无 fence 文档" 的 legacy 行在 PostgreSQL 上无法
+    # 持久化。legacy 防御是服务层纵深：正常提交必须持有完整 fence v2，
+    # 且校验函数对无 fence 文档的 legacy 实例必须拒绝 resend。
     _graph, provider, registry, journey, endpoint, message = _single_ready(
         "delivery-legacy-no-resend",
         provider_class=RaiseAfterAcceptChannelProvider,
@@ -643,24 +649,24 @@ def test_legacy_submitted_attempt_without_fence_document_cannot_be_resent() -> N
     unknown = _submit(registry, journey, prepared.attempt_id)
     assert unknown.status == DeliveryAttemptStatus.UNKNOWN
     assert unknown.provider_delivery_ref == ""
-    DeliveryAttempt.objects.filter(id=prepared.attempt_id).update(
+    submitted = DeliveryAttempt.objects.get(id=prepared.attempt_id)
+    assert submitted.authorization_fence_version == AUTHORIZATION_FENCE_VERSION
+    assert submitted.authorization_fence_document.get("schema_version").startswith(
+        "showra.growth.delivery-authorization-fence."
+    )
+
+    legacy_attempt = DeliveryAttempt(
+        id=prepared.attempt_id,
+        organization_id=journey.organization_id,
+        execution_mode=journey.execution_mode,
         authorization_fence_version=0,
         authorization_fence_document={},
     )
-
     with pytest.raises(
         DeliveryApplicationError,
         match="DELIVERY_AUTHORIZATION_FENCE_LEGACY_NOT_RESENDABLE",
     ):
-        recover_delivery_attempt(
-            organization_id=journey.organization_id,
-            attempt_id=prepared.attempt_id,
-            provider_id=SIMULATION_CHANNEL_PROVIDER_ID,
-            provider_binding_version=CHANNEL_PROVIDER_BINDING,
-            sender_identity_ref=SENDER_IDENTITY,
-            provider_registry=registry,
-            recovered_at=journey.scenario.clock_origin,
-        )
+        _validate_resend_authorization_fence(legacy_attempt)
 
     assert len(provider.delivery_ledger()) == 1
 

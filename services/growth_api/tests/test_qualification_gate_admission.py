@@ -355,7 +355,10 @@ def test_full_pass_chain_admits_one_journey_and_replays_idempotently(tmp_path) -
     assert journey.normalized_account_key == "legal-entity:CN-JS:91310000677833266F"
     assert journey.campaign_id == campaign.campaign_id
     assert journey.runtime_binding_id == study.runtime_binding_id
-    assert journey.evidence_refs == [str(row.id) for row in journey.evidence_objects.all()]
+    # evidence_objects 无 ORDER BY：PostgreSQL 返回顺序不稳定，全量顺序下
+    # 偶发不一致；按集合比较内容（顺序由服务层写入的 evidence_refs 决定）。
+    assert len(journey.evidence_refs) == journey.evidence_objects.count()
+    assert {str(row.id) for row in journey.evidence_objects.all()} == set(journey.evidence_refs)
 
     legal_rows = journey.evidence_objects.filter(scope=EvidenceScope.ENTITY_IDENTITY)
     assert legal_rows.count() == 3

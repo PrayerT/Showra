@@ -40,10 +40,21 @@ CAPABILITY_TABLES = {
     "market_research_liveshadowtenantaccessrevocation",
     "market_research_liveshadowtenantscopeaudit",
 }
+# 0012 创建的纯函数访问面：无 RLS、无 policy、无任何角色授权。读写只
+# 通过 SECURITY DEFINER broker RPC（growth_broker_*）与触发器进行。
+FUNCTION_ONLY_TABLES = {
+    "market_research_searchnetworkdispatchauthorization",
+    "market_research_searchnetworkdispatchenvelopebinding",
+}
+# Ledger 列级 UPDATE 的完整表集合（真值来自 information_schema.
+# role_column_grants：27 行授权 = quota 5 列 + study 3 列 + attempt 8 列 +
+# fetch 11 列）。0012 的 UPDATE_CONDITIONS 只覆盖 study/attempt/quota，
+# 0020 只覆盖 fetch；searchexecutiongrant 等其余 TENANT_TABLES 只有
+# SELECT——0012 install 的 REVOKE ALL PRIVILEGES 会同时撤销列级授权。
 LEDGER_UPDATE_TABLES = {
     "market_research_liveshadowstudy",
     "market_research_searchattempt",
-    "market_research_searchexecutiongrant",
+    "market_research_sourcefetchattempt",
     GLOBAL_QUOTA_TABLE,
 }
 JOURNEY_FORBIDDEN_TABLES = {
@@ -163,7 +174,10 @@ def test_postgres_split_roles_have_strict_attributes_and_exact_table_matrix() ->
                     [role, table, role, table, role, table, role, table],
                 )
                 actual = cursor.fetchone()
-                if table in CAPABILITY_TABLES:
+                if table in CAPABILITY_TABLES | FUNCTION_ONLY_TABLES:
+                    # 0012 创建的纯函数访问面（authorization/envelope）与
+                    # capability 表一样无 RLS、无 policy、无任何角色授权，
+                    # 读写只通过 SECURITY DEFINER broker RPC。
                     assert actual == (False, False, False, False)
                 elif role == LEDGER_ROLE:
                     assert actual == (
@@ -189,7 +203,8 @@ def test_postgres_split_roles_have_strict_attributes_and_exact_table_matrix() ->
                         [role, table, column],
                     )
                     assert cursor.fetchone() == (
-                        role == LEDGER_ROLE and table not in CAPABILITY_TABLES,
+                        role == LEDGER_ROLE
+                        and table not in CAPABILITY_TABLES | FUNCTION_ONLY_TABLES,
                     )
 
         for role in SPLIT_ROLES:

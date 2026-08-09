@@ -72,6 +72,13 @@ CAPABILITY_TABLES = {
     "market_research_liveshadowtenantaccessrevocation",
     "market_research_liveshadowtenantscopeaudit",
 }
+# 0012 创建的纯函数访问面：无 RLS、无 policy、无任何角色授权。读写只
+# 通过 SECURITY DEFINER broker RPC（growth_broker_*）与触发器进行；
+# 0012 install 的 RLS/GRANT 循环只覆盖 TENANT_TABLES，不含这两张表。
+FUNCTION_ONLY_TABLES = {
+    "market_research_searchnetworkdispatchauthorization",
+    "market_research_searchnetworkdispatchenvelopebinding",
+}
 
 
 def _require_postgresql() -> None:
@@ -131,10 +138,16 @@ def test_postgres_live_shadow_tables_have_exact_rls_and_privilege_matrix() -> No
     other_organization, other_binding, _study, _run, _admission, other_attempt, _grant = (
         _exact_graph("market-postgres-role-isolation-other")
     )
+    # Ledger 列级 UPDATE 授权的完整表集合（真值来自
+    # information_schema.role_column_grants：27 行授权 = quota 5 列 + study
+    # 3 列 + attempt 8 列 + fetch 11 列）。0012 的 UPDATE_CONDITIONS 只覆盖
+    # study/attempt/quota，0020 只覆盖 fetch；searchexecutiongrant 等其余
+    # TENANT_TABLES 只有 SELECT——0012 install 的 REVOKE ALL PRIVILEGES
+    # 会同时撤销列级授权，因此纯净安装状态下 ledger 只对这 4 张表有 UPDATE。
     exact_update_tables = {
         "market_research_liveshadowstudy",
         "market_research_searchattempt",
-        "market_research_searchexecutiongrant",
+        "market_research_sourcefetchattempt",
         PLATFORM_TABLE,
     }
 
@@ -144,14 +157,17 @@ def test_postgres_live_shadow_tables_have_exact_rls_and_privilege_matrix() -> No
                 "SELECT relrowsecurity FROM pg_class WHERE oid = %s::regclass",
                 [f"public.{table}"],
             )
-            assert cursor.fetchone() == (True,)
+            if table in FUNCTION_ONLY_TABLES:
+                assert cursor.fetchone() == (False,)
+            else:
+                assert cursor.fetchone() == (True,)
             cursor.execute(
                 "SELECT policyname, cmd, roles, qual, with_check "
                 "FROM pg_policies WHERE schemaname = 'public' AND tablename = %s",
                 [table],
             )
             policies = cursor.fetchall()
-            if table in CAPABILITY_TABLES:
+            if table in CAPABILITY_TABLES | FUNCTION_ONLY_TABLES:
                 assert policies == []
             else:
                 assert policies
@@ -170,7 +186,7 @@ def test_postgres_live_shadow_tables_have_exact_rls_and_privilege_matrix() -> No
                     [role, table, role, table, role, table, role, table],
                 )
                 actual = cursor.fetchone()
-                if role == LEDGER_ROLE and table not in CAPABILITY_TABLES:
+                if role == LEDGER_ROLE and table not in (CAPABILITY_TABLES | FUNCTION_ONLY_TABLES):
                     assert actual == (True, False, False, table in exact_update_tables)
                 else:
                     assert actual == (False, False, False, False)

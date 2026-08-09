@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.db import OperationalError, connection, transaction
 
 from experiments.clock_services import (
     SimulationClockError,
@@ -129,7 +130,12 @@ def test_mutable_delivery_completion_cannot_advance_without_new_receipt() -> Non
     assert providers.external_side_effect_count == 0
 
 
-def test_mutable_delivery_provider_receipt_hash_invalidates_clock_receipt() -> None:
+def test_delivery_provider_receipt_hash_is_immutable() -> None:
+    # 0010 起 provider_receipt_hash 提交后不可变（DB 触发器拒绝替换）：
+    # receipt 锚点不可能被篡改，graduation 的 clock receipt 校验永远基于
+    # 可信的持久化 hash。PostgreSQL 下验证不可变门禁本身；sqlite（CI，
+    # 无触发器）下保留服务层对伪造 receipt 的 GRADUATION_CLOCK_RECEIPT_MISSING
+    # 纵深防御覆盖。
     graph, providers, experiment, _mandate, evaluation_at = _completed_subject(
         "clock-delivery-receipt-hash-tamper"
     )
@@ -138,17 +144,24 @@ def test_mutable_delivery_provider_receipt_hash_invalidates_clock_receipt() -> N
         status=DeliveryAttemptStatus.DELIVERED,
     ).first()
     assert attempt is not None
-    DeliveryAttempt.objects.filter(id=attempt.id).update(
-        provider_receipt_hash=canonical_sha256({"forged": str(attempt.id)})
-    )
+    forged_hash = canonical_sha256({"forged": str(attempt.id)})
 
-    with pytest.raises(GraduationServiceError, match="GRADUATION_CLOCK_RECEIPT_MISSING"):
-        graduate_dry_run_experiment(
-            organization_id=graph["organization"].id,
-            experiment_id=experiment.id,
-            operation_key="graduation:clock-receipt-hash-tamper:v1",
-            evaluation_at=evaluation_at,
-        )
+    if connection.vendor == "postgresql":
+        with (
+            pytest.raises(OperationalError, match="provider receipt hash is immutable"),
+            transaction.atomic(),
+        ):
+            DeliveryAttempt.objects.filter(id=attempt.id).update(provider_receipt_hash=forged_hash)
+    else:
+        DeliveryAttempt.objects.filter(id=attempt.id).update(provider_receipt_hash=forged_hash)
+
+        with pytest.raises(GraduationServiceError, match="GRADUATION_CLOCK_RECEIPT_MISSING"):
+            graduate_dry_run_experiment(
+                organization_id=graph["organization"].id,
+                experiment_id=experiment.id,
+                operation_key="graduation:clock-receipt-hash-tamper:v1",
+                evaluation_at=evaluation_at,
+            )
 
     assert providers.external_side_effect_count == 0
 

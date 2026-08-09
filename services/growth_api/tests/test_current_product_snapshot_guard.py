@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from organizations.models import Organization
@@ -204,7 +204,9 @@ def test_live_currentness_rejects_non_model_subject() -> None:
         require_current_product_snapshot(frozen)
 
 
-def test_live_currentness_rejects_non_postgresql_even_for_persisted_snapshot() -> None:
+def test_live_currentness_rejects_non_postgresql_even_for_persisted_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from portfolio.models import ProductSnapshot
     from tests.test_portfolio_persistence_models import _create_graph
 
@@ -217,6 +219,11 @@ def test_live_currentness_rejects_non_postgresql_even_for_persisted_snapshot() -
     product = ProductSnapshot.objects.select_related("portfolio_snapshot").get(
         id=graph["product_snapshot"].id
     )
+
+    # 本地测试库是 PostgreSQL，vendor 检查不会自然触发；伪装成非 PostgreSQL
+    # 后端以验证 LIVE 行锁守卫的 fail-closed 分支
+    # （LIVE_CURRENT_SNAPSHOT_REQUIRES_POSTGRESQL）。
+    monkeypatch.setattr(connection, "vendor", "sqlite")
 
     with pytest.raises(
         CurrentProductSnapshotUnavailable,

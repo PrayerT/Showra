@@ -22,6 +22,10 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def test_host_acceptance_refuses_sqlite_before_bootstrap(monkeypatch) -> None:
+    # 测试意图是验证 vendor 检查先于 bootstrap 失败关闭；CI/本地确定性
+    # 测试都跑在 PostgreSQL 上，因此显式把 vendor 伪装成 sqlite，否则
+    # vendor 检查会通过并走进 bootstrap（monkeypatch 的 fail 被触发）。
+    monkeypatch.setattr(acceptance.connection, "vendor", "sqlite")
     monkeypatch.setattr(
         acceptance,
         "bootstrap_sintera_slice3_context",

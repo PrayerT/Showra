@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from django.db import IntegrityError, connection, transaction
 from django.db.models import F
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -818,6 +819,10 @@ def test_in_progress_claim_blocks_reentrant_provider_call_and_outer_commit_wins(
 
 
 def test_cross_organization_and_persisted_mode_drift_fail_before_provider() -> None:
+    # 0001 起 AutopilotCampaign execution context 不可变：PostgreSQL 上持久化
+    # mode drift 无法构造（DB 触发器拒绝 UPDATE execution_mode，失败关闭发生
+    # 在数据库层）；sqlite（CI，无触发器）下服务层 _assert_mode_scope 的
+    # SANDBOX_PAGE_SCOPE_INVALID 纵深防御仍可到达，保留原覆盖。
     graph = _sandbox_graph("scope")
     provider, calls, _page_id = _provider(graph)
     foreign = Organization.objects.create(
@@ -830,16 +835,28 @@ def test_cross_organization_and_persisted_mode_drift_fail_before_provider() -> N
             materialize_sandbox_page_ready(
                 **_arguments(graph, provider=provider, organization_id=foreign.id)
             )
-        AutopilotCampaign.objects.filter(id=graph["campaign"].id).update(
-            execution_mode=ExecutionMode.DRY_RUN
-        )
-        with pytest.raises(SandboxPageMaterializationError) as mode_drift:
-            materialize_sandbox_page_ready(**_arguments(graph, provider=provider))
+        if connection.vendor == "postgresql":
+            with (
+                pytest.raises(
+                    IntegrityError,
+                    match="AutopilotCampaign execution context is immutable",
+                ),
+                transaction.atomic(),
+            ):
+                AutopilotCampaign.objects.filter(id=graph["campaign"].id).update(
+                    execution_mode=ExecutionMode.DRY_RUN
+                )
+        else:
+            AutopilotCampaign.objects.filter(id=graph["campaign"].id).update(
+                execution_mode=ExecutionMode.DRY_RUN
+            )
+            with pytest.raises(SandboxPageMaterializationError) as mode_drift:
+                materialize_sandbox_page_ready(**_arguments(graph, provider=provider))
+            assert mode_drift.value.reason_code == "SANDBOX_PAGE_SCOPE_INVALID"
     finally:
         provider.close()
 
     assert cross_tenant.value.reason_code == "SANDBOX_PAGE_SCOPE_NOT_FOUND"
-    assert mode_drift.value.reason_code == "SANDBOX_PAGE_SCOPE_INVALID"
     assert calls == []
 
 

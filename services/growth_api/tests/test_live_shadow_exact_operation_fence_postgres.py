@@ -1786,9 +1786,16 @@ def test_phase_transition_attacks_and_result_ingest_remain_hard_blocked() -> Non
     ):
         _set_ledger_role(cursor)
         _begin(failure)
+        # 只伪造 status/completed_at，不碰 ledger_completed_at：该列是合法
+        # settle 用 exact_clock CTE 锚定的数据库时间（growth_enforce_search_
+        # attempt_production_v1 有 5 秒窗口），伪造 clock_timestamp() 在慢
+        # 环境下会被 production_v1 先拦（"database time once"）而非本测试
+        # 意图的阶段状态机（exact_phase "cannot create success"）。0024 的
+        # CheckConstraint 要求 SUCCEEDED 带 ledger_completed_at，作为伪造
+        # 被拒的第二道兜底。
         cursor.execute(
             "UPDATE market_research_searchattempt SET status = 'SUCCEEDED', "
-            "completed_at = clock_timestamp(), ledger_completed_at = clock_timestamp(), "
+            "completed_at = clock_timestamp(), "
             "charged_cost_micros = reserved_cost_micros, updated_at = clock_timestamp() "
             "WHERE id = %s",
             [attempt.id],
@@ -2942,14 +2949,38 @@ def test_exact_operation_downgrade_refuses_to_rewrite_capability_evidence() -> N
     )
     _issue(attempt, LiveShadowOperationPhase.ATTEMPT_RECONCILE)
 
-    with pytest.raises(
-        RuntimeError,
-        match="downgrade blocked: exact-operation lease/audit evidence exists",
-    ):
+    try:
+        with pytest.raises(
+            RuntimeError,
+            match="downgrade blocked: exact-operation lease/audit evidence exists",
+        ):
+            call_command(
+                "migrate",
+                "market_research",
+                "0011_live_shadow_tenant_capability_scope",
+                interactive=False,
+                verbosity=0,
+            )
+        # Django 反向迁移逐迁移提交：0013～0024 的 reverse 已在 0012 的
+        # evidence 检查抛错前提交（记录删除、对象拆除、0021 fail-closed
+        # 触发器残留），只有 0012 自身因异常回滚。这是迁移链 fail-closed
+        # 的有意语义（污染库必须人工 migrate 恢复）——断言该语义真实
+        # 生效，并记录污染已发生。
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT EXISTS (SELECT 1 FROM django_migrations "
+                "WHERE app = 'market_research' "
+                "AND name = '0021_study_scope_region_containment')"
+            )
+            assert cursor.fetchone() == (False,)
+            cursor.execute("SELECT to_regclass('public.market_research_sourcefetchattempt')")
+            assert cursor.fetchone() == (None,)
+    finally:
+        # 还原迁移链，否则后续测试会撞上 0021 的 fail-closed reverse
+        # 触发器（"migration was reversed"）与缺失的 0018+ 对象。
         call_command(
             "migrate",
             "market_research",
-            "0011_live_shadow_tenant_capability_scope",
             interactive=False,
             verbosity=0,
         )

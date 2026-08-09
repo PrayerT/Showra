@@ -45,9 +45,7 @@ from tests.test_live_hypothesis_services import _graph
 _BROKER_ALIAS_AVAILABLE = "live_shadow_broker" in settings.DATABASES
 
 pytestmark = pytest.mark.django_db(
-    databases=(
-        ["default", "live_shadow_broker"] if _BROKER_ALIAS_AVAILABLE else ["default"]
-    ),
+    databases=(["default", "live_shadow_broker"] if _BROKER_ALIAS_AVAILABLE else ["default"]),
     transaction=True,
 )
 
