@@ -232,6 +232,23 @@ key 经 `$ANTHROPIC_AUTH_TOKEN` env 注入，不落盘）。
   确定性决策或成为发送许可。
 - 真实端到端验证在定向测试中完成（测试本身只用 MockProvider，不产生真实调用）。
 
+### 4.4 2026-08-09 真实搜索装载接线（DashScope Web Search）
+
+新增 `providers/dashscope_loader.py`：把生产搜索执行链的装载缺口补上（此前
+`DashScopeWebSearchProvider` 只在测试中构造，`load_frozen_search_execution_request` 生产未接线）。
+
+- 未配置 `GROWTH_LIVE_SEARCH_PROVIDER` 时保持 HARD-BLOCK；设为 `dashscope-web-search-v1` 后从
+  env 装载 provider，缺 `DASHSCOPE_API_KEY` / `GROWTH_LIVE_SEARCH_SOURCE_HMAC_KEY` /
+  `GROWTH_LIVE_SEARCH_RECEIPT_HMAC_KEY`（≥32 字节且彼此及与 api_key 分离）/
+  `GROWTH_LIVE_SEARCH_TERMS_HASH` 任一显式 `RuntimeError`，绝不静默回退 mock/fixture
+  （与 `growth_runtime.llm` 缺 key 显式失败同一约束）。
+- `execute_real_search(request)`：构造 provider → `provider.search(request)` 返回签名结果页，供
+  Ledger 侧 `commit_search_page_receipt` 消费；config 只读 `os.environ`（Temporal 沙箱约定）。
+- `LIVE_SHADOW_PRODUCTION_NETWORK_HARD_BLOCKED_V1` 与 Network port 白名单未触碰（Slice 7B 形态
+  HARD-BLOCK 保持；demo 路径搜索执行走 PostgreSQL broker 形态）。
+- 13 个定向测试（fail-closed 矩阵 + MockTransport 端到端签名页验证）；Growth 后端 1831 全过，
+  测试本身不产生真实网络调用。`.env.example` 增加对应配置项。
+
 ## 5. 已冻结产品与架构决策
 
 1. “产品”指 Showra Growth 营销产品，不是某一个图册商品。
@@ -339,7 +356,11 @@ SourceFetch Adapter 本身约 `8～12h`；真正取得官方登记与域名归�
 P0～P6 的工程工作线（上表 4～68h 累计区间）已全部完成；剩余步骤不再依赖工程工时，而是真实
 Provider 准入、外部等待和甲方产品内授权。顺序不变、外部副作用保持 0：
 
-1. 配置获准真实 Search/SourceFetch Provider 与额度（模型侧已就绪：DeepSeek 建议层已接入），用
+1. 配置获准真实 Search/SourceFetch Provider 与额度（工程侧已就绪：DeepSeek 建议层已接入；真实搜索
+   装载接线已完成——`providers/dashscope_loader.py` 提供 env→DashScopeWebSearchProvider 装载与
+   `execute_real_search` 执行入口，缺 `GROWTH_LIVE_SEARCH_PROVIDER`/`DASHSCOPE_API_KEY`/两条 HMAC
+   key/terms hash 任一显式失败、绝不静默回退，未配置开关时保持 HARD-BLOCK）。剩余为外部事项：
+   填入获准的 `DASHSCOPE_API_KEY`、两条独立 ≥32 字节 HMAC key 与甲方确认的 terms 内容哈希后，用
    `PM-GEROTOR-001` 形成 5～10 家证据可复取的直接目标企业并进入真实页面/渠道准备（当前 DRY_RUN 链
    与 conformance 门禁已就绪）。
 2. 接入真实 Showra Page 与一个企业渠道 Provider，完成渠道验证、Claim/内容审计与频率/抑制配置。

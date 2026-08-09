@@ -424,6 +424,16 @@ EffectiveCapacity = min(
 确定性 FunctionModel；契约 description 引导真实模型复制输入 ref/hash/code；真实端到端 12/12 一次通过。
 测试使用 MockProvider，不产生真实调用。Pilot 交付物「获准真实模型配置」由此落地。
 
+### 2026-08-09：真实搜索装载接线（DashScope Web Search）
+
+新增 `providers/dashscope_loader.py`：env → `DashScopeWebSearchProvider` 装载 + `execute_real_search`
+执行入口，把生产搜索执行链（`load_frozen_search_execution_request` → provider.search →
+`commit_search_page_receipt`）的装载缺口补上。未配置 `GROWTH_LIVE_SEARCH_PROVIDER` 保持 HARD-BLOCK；
+启用后缺 `DASHSCOPE_API_KEY`/两条独立 ≥32 字节 HMAC key/terms 内容哈希任一显式失败，绝不静默回退。
+`LIVE_SHADOW_PRODUCTION_NETWORK_HARD_BLOCKED_V1` 与 Network port 白名单未触碰（Slice 7B HARD-BLOCK
+保持）。13 个定向 fail-closed 测试 + Growth 后端 1831 全过（MockTransport，无真实调用）。Pilot 交付物
+「获准真实 Search Provider 配置」的工程侧由此落地，剩余为填入获准凭据与甲方授权。
+
 ### 2026-08-09：P0～P6 实施与运行态验收全部完成
 
 | 阶段 | 完成提交 | 验收证据 |
