@@ -27,6 +27,79 @@ class MockProvider:
                 "missing_critical_fields": ["name", "model_number"],
                 "inferred_marketing_fields": [],
             }
+        elif request.logical_task == LogicalTask.BATCH_OBJECT_LOCALIZATION:
+            parsed = {
+                "objects": [
+                    {
+                        "object_id": "object-1",
+                        "label": "液压泵候选",
+                        "box_2d": [80, 180, 280, 460],
+                    },
+                    {
+                        "object_id": "object-2",
+                        "label": "液压泵候选",
+                        "box_2d": [300, 190, 500, 470],
+                    },
+                    {
+                        "object_id": "object-3",
+                        "label": "液压泵候选",
+                        "box_2d": [520, 200, 700, 460],
+                    },
+                    {
+                        "object_id": "object-4",
+                        "label": "阀体候选",
+                        "box_2d": [690, 40, 960, 430],
+                    },
+                    {
+                        "object_id": "object-5",
+                        "label": "电机候选",
+                        "box_2d": [700, 560, 960, 960],
+                    },
+                ],
+                "warnings": [],
+            }
+        elif request.logical_task == LogicalTask.BATCH_EXACT_GROUPING:
+            parsed = {
+                "objects": [
+                    {
+                        "object_id": object_id,
+                        "exact_group_key": "same-pump" if index < 3 else object_id,
+                        "exact_match_confidence": 0.995 if index < 3 else 1,
+                        "evidence_quality": "GOOD",
+                        "product_type": ("hydraulic pump" if index < 3 else "distinct product"),
+                        "outline_signature": (
+                            "round body twin port" if index < 3 else f"outline {object_id}"
+                        ),
+                        "size_signature": (
+                            "same relative size" if index < 3 else f"size {object_id}"
+                        ),
+                        "interface_signature": (
+                            "two matching ports" if index < 3 else f"interface {object_id}"
+                        ),
+                        "marking_signature": (
+                            "none-visible" if index < 3 else f"marking {object_id}"
+                        ),
+                        "variant_signature": (
+                            "black matching variant" if index < 3 else f"variant {object_id}"
+                        ),
+                        "exact_match_checks": {
+                            "same_product_type": True,
+                            "same_outline": True,
+                            "same_size": True,
+                            "same_interface": True,
+                            "same_marking": True,
+                            "same_variant": True,
+                            "no_visible_conflict": True,
+                            "sufficient_evidence": True,
+                        },
+                        "conflicts": [],
+                    }
+                    for index, object_id in enumerate(
+                        ["object-1", "object-2", "object-3", "object-4", "object-5"]
+                    )
+                ],
+                "warnings": [],
+            }
         elif request.logical_task == LogicalTask.ATTRIBUTE_RESOLUTION:
             candidate = request.payload.get("candidate", {})
             existing = request.payload.get("existing_attributes", [])

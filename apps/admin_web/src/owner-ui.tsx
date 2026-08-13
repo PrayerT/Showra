@@ -10,8 +10,8 @@ import {
   RefreshCw,
   Warehouse,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { useShowra, type RawInquiry } from "./api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { idempotencyKey, useShowra, type RawInquiry } from "./api";
 import { Badge, Button, EmptyState, PageHeader } from "./components";
 import { ownerProductIsReady } from "./owner-product-readiness";
 import { Link } from "./router";
@@ -84,6 +84,40 @@ type OwnerInventoryConnection = {
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "ERROR";
   snapshot_count: number;
   last_success_at: string | null;
+};
+
+type ManagedInventoryStatus = {
+  enabled: boolean;
+  status: "NOT_ENABLED" | "READY" | "NEEDS_ATTENTION";
+  connection_id: string | null;
+  snapshot_count: number;
+  mapped_sku_count: number;
+  unmapped_sku_count: number;
+  last_sync_at: string | null;
+  last_success_at: string | null;
+  error_summary: Record<string, unknown> | null;
+  sync?: {
+    status: string;
+    received_rows: number;
+    processed_rows: number;
+    auto_mapped_skus: number;
+    snapshot_count: number;
+  };
+};
+
+type OwnerInventorySnapshot = {
+  id: string;
+  source_updated_at: string;
+  external_sku_id: string;
+  sku: string;
+  warehouse_id: string;
+  warehouse_name: string;
+  location_id: string;
+  location_name: string;
+  on_hand_quantity: string;
+  reserved_quantity: string;
+  available_quantity: string;
+  inventory_status: string;
 };
 
 type OwnerViewModel = {
@@ -586,113 +620,393 @@ export function OwnerCatalogPage() {
 
 export function OwnerInventoryPage() {
   const ctx = useShowra();
+  const [inventory, setInventory] = useState<ManagedInventoryStatus | null>(null);
+  const [snapshots, setSnapshots] = useState<OwnerInventorySnapshot[]>([]);
   const [alerts, setAlerts] = useState<OwnerInventoryAlert[]>([]);
-  const [connections, setConnections] = useState<OwnerInventoryConnection[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [actionBusy, setActionBusy] = useState<"enable" | "sync" | "">("");
   const [error, setError] = useState("");
+  const [errorAction, setErrorAction] = useState<"refresh" | "sync">("refresh");
+  const [message, setMessage] = useState("");
+  const canManage = ctx.organization?.role === "OWNER";
+  const requestSequence = useRef(0);
+  const activeOrganizationId = useRef(ctx.organization?.id);
+
   const load = async () => {
+    const requestId = ++requestSequence.current;
+    const organizationId = ctx.organization?.id;
     setLoading(true);
     setError("");
-    const results = await Promise.allSettled([
-      ctx.api<OwnerInventoryAlert[]>("/inventory-alerts?status=OPEN"),
-      ctx.api<OwnerInventoryConnection[]>("/integrations"),
-    ]);
-    const loadedAlerts = settledValue(results[0]);
-    const loadedConnections = settledValue(results[1]);
-    setAlerts(loadedAlerts || []);
-    setConnections(loadedConnections);
-    if (results.some((result) => result.status === "rejected"))
-      setError("库存状态暂时无法完整确认");
-    setLoading(false);
+    setErrorAction("refresh");
+    setInventory(null);
+    setAlerts([]);
+    setSnapshots([]);
+    try {
+      const status = await ctx.api<ManagedInventoryStatus>("/managed-inventory/status");
+      if (requestId !== requestSequence.current || organizationId !== activeOrganizationId.current)
+        return;
+      setInventory(status);
+      if (!status.connection_id) {
+        return;
+      }
+      const connectionId = encodeURIComponent(status.connection_id);
+      const details = await Promise.allSettled([
+        ctx.api<OwnerInventoryAlert[]>(
+          `/inventory-alerts?status=OPEN&connection_id=${connectionId}`,
+        ),
+        ctx.api<OwnerInventorySnapshot[]>(`/integrations/${connectionId}/inventory-snapshots`),
+      ]);
+      if (requestId !== requestSequence.current || organizationId !== activeOrganizationId.current)
+        return;
+      setAlerts(details[0].status === "fulfilled" ? details[0].value : []);
+      setSnapshots(details[1].status === "fulfilled" ? details[1].value : []);
+      if (details.some((result) => result.status === "rejected"))
+        setError("部分库存明细暂时没有更新，请稍后刷新。上次成功数据仍会保留。");
+    } catch {
+      if (requestId !== requestSequence.current || organizationId !== activeOrganizationId.current)
+        return;
+      setInventory(null);
+      setError("仓库状态暂时无法读取，请稍后重试。");
+    } finally {
+      if (requestId === requestSequence.current && organizationId === activeOrganizationId.current)
+        setLoading(false);
+    }
   };
+
   useEffect(() => {
+    const organizationId = ctx.organization?.id;
+    activeOrganizationId.current = organizationId;
+    requestSequence.current += 1;
+    setInventory(null);
+    setAlerts([]);
+    setSnapshots([]);
+    setMessage("");
+    setActionBusy("");
+    setErrorAction("refresh");
     void load();
+    return () => {
+      requestSequence.current += 1;
+      if (activeOrganizationId.current === organizationId) activeOrganizationId.current = undefined;
+    };
   }, [ctx.organization?.id]);
-  const trustedConnection = trustedInventoryConnection(connections);
-  const lastSuccess = latestInventorySuccess(connections);
-  const trustedAt = trustedConnection?.last_success_at || null;
-  const panelTitle =
-    !loading && trustedConnection ? `当前提醒（${alerts.length}）` : "库存数据状态";
+
+  const runManagedAction = async (action: "enable" | "sync") => {
+    if (!canManage) return;
+    const organizationId = ctx.organization?.id;
+    setActionBusy(action);
+    setError("");
+    setMessage("");
+    try {
+      const result = await ctx.api<ManagedInventoryStatus>(
+        action === "enable" ? "/managed-inventory/enable" : "/managed-inventory/sync",
+        {
+          method: "POST",
+          idempotencyKey: idempotencyKey(`managed-inventory-${action}`),
+          body: "{}",
+        },
+      );
+      if (organizationId !== activeOrganizationId.current) return;
+      setInventory(result);
+      await load();
+      if (result.status === "NEEDS_ATTENTION") {
+        setErrorAction("sync");
+        setError(
+          action === "enable"
+            ? "仓库管理已启用，但第一次库存更新还没有完成。请点击“重试更新”。"
+            : "这次库存没有更新成功，页面保留上次成功数据。请稍后重试更新。",
+        );
+      } else {
+        const processed = result.sync?.processed_rows || 0;
+        setMessage(
+          action === "enable"
+            ? `仓库管理已启用${processed ? `，已更新 ${processed} 条库存` : ""}。`
+            : `库存已更新${processed ? `，本次处理 ${processed} 条` : ""}。`,
+        );
+      }
+    } catch {
+      if (organizationId !== activeOrganizationId.current) return;
+      const actionError =
+        action === "enable"
+          ? "仓库管理暂时无法启用，请稍后重试。"
+          : "库存暂时无法更新，上次成功数据仍会保留。请稍后重试。";
+      await load();
+      if (organizationId === activeOrganizationId.current) {
+        setErrorAction(action === "sync" ? "sync" : "refresh");
+        setError(actionError);
+      }
+    } finally {
+      if (organizationId === activeOrganizationId.current) setActionBusy("");
+    }
+  };
+
+  const statusTone =
+    inventory?.status === "READY"
+      ? "success"
+      : inventory?.status === "NEEDS_ATTENTION"
+        ? "warning"
+        : "neutral";
+  const statusLabel =
+    inventory?.status === "READY"
+      ? "运行正常"
+      : inventory?.status === "NEEDS_ATTENTION"
+        ? "需要更新"
+        : "尚未启用";
+  const latestSourceTime = snapshots
+    .map((snapshot) => snapshot.source_updated_at)
+    .filter(Boolean)
+    .sort()
+    .at(-1);
+
   return (
     <div className="owner-simple-page">
       <PageHeader
-        eyebrow="库存"
-        title="库存提醒"
-        description="只显示当前需要关注的缺货、库存不足和数据未更新问题。"
+        eyebrow="仓库管理"
+        title="库存"
+        description="在这里启用仓库管理、更新库存，并查看各商品的在库与可用数量。"
         actions={
-          <Button variant="secondary" disabled={loading} onClick={() => void load()}>
+          <Button
+            variant="secondary"
+            disabled={loading || Boolean(actionBusy)}
+            onClick={() => void load()}
+          >
             <RefreshCw className={loading ? "spin" : ""} /> 刷新
           </Button>
         }
       />
-      {error && (
-        <p className="owner-simple-warning" role="alert">
-          <AlertTriangle /> {error}，请稍后重试。
+      {message && (
+        <p className="owner-inventory-feedback success" role="status" aria-live="polite">
+          <CheckCircle2 /> {message}
         </p>
       )}
-      <OwnerPanel title={panelTitle}>
-        {loading ? (
+      {error && (
+        <p className="owner-inventory-feedback warning" role="alert">
+          <AlertTriangle /> <span>{error}</span>
+          <Button
+            variant="secondary"
+            disabled={loading || Boolean(actionBusy)}
+            onClick={() =>
+              void (errorAction === "sync" && inventory?.status !== "NOT_ENABLED" && inventory
+                ? runManagedAction("sync")
+                : load())
+            }
+          >
+            {errorAction === "sync" ? "重试更新" : "重试"}
+          </Button>
+        </p>
+      )}
+
+      <section className={`panel owner-inventory-hero ${statusTone}`}>
+        {loading && !inventory ? (
           <p className="owner-simple-loading" role="status">
-            正在检查库存提醒…
+            正在读取仓库状态…
           </p>
-        ) : connections === null ? (
-          <EmptyState
-            title="暂时无法确认库存是否正常"
-            description="库存来源和提醒没有全部读取成功，请稍后刷新后再判断。"
-          />
-        ) : connections.length === 0 ? (
-          <EmptyState
-            title="尚未接入库存数据"
-            description="现在不能判断缺货或库存不足。请先安排管理员或仓库员工接入库存数据。"
-            action={
-              <Link className="button secondary" to="/integrations">
-                安排接入库存
-              </Link>
-            }
-          />
-        ) : !trustedConnection ? (
-          <EmptyState
-            title={lastSuccess ? "库存更新当前已中断" : "尚未完成第一次库存更新"}
-            description={
-              lastSuccess
-                ? `上次可信更新时间：${new Date(lastSuccess).toLocaleString("zh-CN")}。恢复更新前，不能把“0 条提醒”当作库存正常。`
-                : "库存来源已经登记，但还没有可信数据；第一次更新成功后才能判断缺货。"
-            }
-            action={
-              <Link className="button secondary" to="/integrations">
-                查看库存接入
-              </Link>
-            }
-          />
-        ) : alerts.length ? (
-          <div className="owner-inventory-alerts">
-            {alerts.map((alert) => (
-              <article key={alert.id}>
-                <AlertTriangle />
-                <span>
-                  <strong>{safeOwnerText(alert.rule_name || "库存需要关注")}</strong>
-                  <small>
-                    {alert.sku ? `商品编号 ${alert.sku} · ` : ""}
-                    发现于 {new Date(alert.opened_at).toLocaleString("zh-CN")}
-                  </small>
-                  <small>负责人：{alert.assigned_to_email || "等待管理员分配"}</small>
-                </span>
-                <Badge tone="warning">待处理</Badge>
-              </article>
-            ))}
+        ) : (
+          <>
+            <div className="owner-inventory-hero-icon" aria-hidden="true">
+              <Warehouse />
+            </div>
+            <div className="owner-inventory-hero-copy">
+              <span>仓库管理</span>
+              <h2>
+                {inventory?.status === "READY"
+                  ? "库存已接通"
+                  : inventory?.status === "NEEDS_ATTENTION"
+                    ? "库存需要更新"
+                    : "一键启用仓库管理"}
+              </h2>
+              <p>
+                {inventory?.status === "READY"
+                  ? "库存已经可以使用。你可以随时点击“更新库存”获取最新数量。"
+                  : inventory?.status === "NEEDS_ATTENTION"
+                    ? "上次成功库存仍会保留；更新成功后会自动恢复正常。"
+                    : "点击启用后，系统会自动接通仓库库存并完成第一次更新。"}
+              </p>
+            </div>
+            <Badge tone={statusTone}>{statusLabel}</Badge>
+            <div className="owner-inventory-hero-actions">
+              {!inventory || inventory.status === "NOT_ENABLED" ? (
+                canManage ? (
+                  <Button
+                    disabled={loading || Boolean(actionBusy)}
+                    onClick={() => void runManagedAction("enable")}
+                  >
+                    {actionBusy === "enable" ? <RefreshCw className="spin" /> : <Warehouse />}
+                    {actionBusy === "enable" ? "正在启用…" : "启用仓库管理"}
+                  </Button>
+                ) : (
+                  <small>只有企业老板可以启用仓库管理。</small>
+                )
+              ) : (
+                <Button
+                  disabled={!canManage || loading || Boolean(actionBusy)}
+                  onClick={() => void runManagedAction("sync")}
+                >
+                  <RefreshCw className={actionBusy === "sync" ? "spin" : ""} />
+                  {actionBusy === "sync"
+                    ? "正在更新…"
+                    : inventory.status === "NEEDS_ATTENTION"
+                      ? "重试更新"
+                      : "更新库存"}
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+      </section>
+
+      {inventory && inventory.status !== "NOT_ENABLED" && (
+        <>
+          <div className="owner-inventory-summary" aria-label="库存概况">
+            <article>
+              <span>库存记录</span>
+              <strong>{inventory.snapshot_count}</strong>
+              <small>当前保存的库存明细</small>
+            </article>
+            <article>
+              <span>已识别商品</span>
+              <strong>{inventory.mapped_sku_count}</strong>
+              <small>已关联到产品库</small>
+            </article>
+            <article>
+              <span>最近更新</span>
+              <strong>{ownerInventoryTime(inventory.last_success_at)}</strong>
+              <small>{inventory.last_success_at ? "最后一次成功更新" : "等待第一次更新"}</small>
+            </article>
           </div>
-        ) : !error ? (
-          <EmptyState
-            title="库存数据已更新，当前没有提醒"
-            description={`最后可信更新时间：${new Date(trustedAt as string).toLocaleString("zh-CN")}。缺货或库存不足时会集中显示在这里。`}
-          />
-        ) : null}
-      </OwnerPanel>
-      <p className="owner-simple-note">
-        商品导入和自动同步由管理员或仓库员工从头像菜单的“系统接入”维护。
-      </p>
+
+          {inventory.unmapped_sku_count > 0 && (
+            <p className="owner-inventory-feedback warning" role="status">
+              <AlertTriangle />有 {inventory.unmapped_sku_count}{" "}
+              个仓库商品暂未关联到产品库，因此不会显示在客户页面。
+            </p>
+          )}
+
+          <OwnerPanel
+            title="当前库存"
+            description={
+              latestSourceTime
+                ? `库存更新时间：${ownerInventoryTime(latestSourceTime)}`
+                : "第一次更新完成后，这里会显示每个商品的库存数量。"
+            }
+          >
+            {snapshots.length ? (
+              <div className="owner-inventory-table-wrap">
+                <table className="owner-inventory-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">商品编号</th>
+                      <th scope="col">仓库 / 库位</th>
+                      <th scope="col">在库</th>
+                      <th scope="col">预留</th>
+                      <th scope="col">可用</th>
+                      <th scope="col">状态</th>
+                      <th scope="col">更新时间</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {snapshots.map((snapshot) => (
+                      <tr key={snapshot.id}>
+                        <td data-label="商品编号">
+                          <strong>{snapshot.sku || snapshot.external_sku_id}</strong>
+                          {snapshot.sku && snapshot.sku !== snapshot.external_sku_id && (
+                            <small>仓库编号：{snapshot.external_sku_id}</small>
+                          )}
+                        </td>
+                        <td data-label="仓库 / 库位">
+                          <strong>{snapshot.warehouse_name || "默认仓库"}</strong>
+                          <small>{snapshot.location_name || "未指定库位"}</small>
+                        </td>
+                        <td data-label="在库" className="quantity">
+                          {ownerInventoryQuantity(snapshot.on_hand_quantity)}
+                        </td>
+                        <td data-label="预留" className="quantity">
+                          {ownerInventoryQuantity(snapshot.reserved_quantity)}
+                        </td>
+                        <td data-label="可用" className="quantity available">
+                          {ownerInventoryQuantity(snapshot.available_quantity)}
+                        </td>
+                        <td data-label="状态">
+                          <Badge tone={ownerInventoryStatusTone(snapshot.inventory_status)}>
+                            {ownerInventoryStatusLabel(snapshot.inventory_status)}
+                          </Badge>
+                        </td>
+                        <td data-label="更新时间">
+                          <time dateTime={snapshot.source_updated_at}>
+                            {ownerInventoryTime(snapshot.source_updated_at)}
+                          </time>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyState
+                title="还没有库存数据"
+                description="点击“更新库存”，系统会自动读取仓库中的商品和数量。"
+              />
+            )}
+          </OwnerPanel>
+
+          {alerts.length > 0 && (
+            <OwnerPanel title={`库存提醒（${alerts.length}）`}>
+              <div className="owner-inventory-alerts">
+                {alerts.map((alert) => (
+                  <article key={alert.id}>
+                    <AlertTriangle />
+                    <span>
+                      <strong>{safeOwnerText(alert.rule_name || "库存需要关注")}</strong>
+                      <small>
+                        {alert.sku ? `商品编号 ${alert.sku} · ` : ""}
+                        发现于 {ownerInventoryTime(alert.opened_at)}
+                      </small>
+                      <small>负责人：{alert.assigned_to_email || "等待分配"}</small>
+                    </span>
+                    <Badge tone="warning">待处理</Badge>
+                  </article>
+                ))}
+              </div>
+            </OwnerPanel>
+          )}
+        </>
+      )}
     </div>
   );
+}
+
+function ownerInventoryTime(value: string | null) {
+  if (!value) return "—";
+  return new Date(value).toLocaleString("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function ownerInventoryQuantity(value: string) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return value || "—";
+  return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 }).format(parsed);
+}
+
+function ownerInventoryStatusLabel(value: string) {
+  return (
+    {
+      IN_STOCK: "有货",
+      LOW_STOCK: "库存较少",
+      OUT_OF_STOCK: "缺货",
+      BACKORDER: "可预订",
+      UNKNOWN: "待确认",
+    }[value] || "待确认"
+  );
+}
+
+function ownerInventoryStatusTone(value: string): "success" | "warning" | "danger" | "neutral" {
+  if (value === "IN_STOCK") return "success";
+  if (["LOW_STOCK", "BACKORDER"].includes(value)) return "warning";
+  if (value === "OUT_OF_STOCK") return "danger";
+  return "neutral";
 }
 
 export function OwnerInsightsPage() {

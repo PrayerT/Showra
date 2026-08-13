@@ -98,6 +98,10 @@ class MediaPresignSerializer(serializers.Serializer):
     )
     subject_x = serializers.FloatField(min_value=0, max_value=1, required=False)
     subject_y = serializers.FloatField(min_value=0, max_value=1, required=False)
+    subject_left = serializers.FloatField(min_value=0, max_value=1, required=False)
+    subject_top = serializers.FloatField(min_value=0, max_value=1, required=False)
+    subject_right = serializers.FloatField(min_value=0, max_value=1, required=False)
+    subject_bottom = serializers.FloatField(min_value=0, max_value=1, required=False)
     filename = serializers.CharField(max_length=255)
     mime_type = serializers.ChoiceField(choices=sorted(ALLOWED_MIME_TYPES))
     checksum = serializers.RegexField(r"^[a-fA-F0-9]{64}$")
@@ -107,6 +111,17 @@ class MediaPresignSerializer(serializers.Serializer):
         has_y = "subject_y" in attrs
         if has_x != has_y:
             raise serializers.ValidationError("主体坐标必须同时包含 X 和 Y。")
+        box_fields = ["subject_left", "subject_top", "subject_right", "subject_bottom"]
+        supplied_box_fields = [field for field in box_fields if field in attrs]
+        if supplied_box_fields and len(supplied_box_fields) != len(box_fields):
+            raise serializers.ValidationError("主体边界框必须同时包含左、上、右、下坐标。")
+        if supplied_box_fields:
+            if attrs["subject_left"] >= attrs["subject_right"]:
+                raise serializers.ValidationError("主体边界框的右坐标必须大于左坐标。")
+            if attrs["subject_top"] >= attrs["subject_bottom"]:
+                raise serializers.ValidationError("主体边界框的下坐标必须大于上坐标。")
+        if has_x and supplied_box_fields:
+            raise serializers.ValidationError("主体十字线和边界框只能选择一种。")
         return attrs
 
     def validate_filename(self, value: str) -> str:
@@ -114,6 +129,20 @@ class MediaPresignSerializer(serializers.Serializer):
         if filename in {"", ".", ".."}:
             raise serializers.ValidationError("文件名无效。")
         return filename
+
+
+class BatchObjectLocalizationSerializer(serializers.Serializer):
+    image = serializers.FileField()
+    mime_type = serializers.ChoiceField(choices=["image/jpeg", "image/png", "image/webp"])
+    checksum = serializers.RegexField(r"^[a-fA-F0-9]{64}$")
+    auto_merge = serializers.BooleanField(default=True)
+
+
+class BatchExactGroupingSerializer(serializers.Serializer):
+    image = serializers.FileField()
+    mime_type = serializers.ChoiceField(choices=["image/jpeg", "image/png", "image/webp"])
+    checksum = serializers.RegexField(r"^[a-fA-F0-9]{64}$")
+    localization_job_id = serializers.UUIDField()
 
 
 class MediaCompleteSerializer(serializers.Serializer):

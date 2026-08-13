@@ -27,6 +27,47 @@ REQUIRED_INVENTORY_COLUMNS = {
 }
 
 
+def auto_map_exact_skus(*, connection, records):
+    """Map provider SKUs only when they exactly match an unmapped Showra SKU."""
+
+    payload_by_external_sku = {
+        str(item.get("external_sku_id", "")).strip(): item
+        for item in records
+        if isinstance(item, dict) and str(item.get("external_sku_id", "")).strip()
+    }
+    if not payload_by_external_sku:
+        return 0
+
+    existing = ExternalSkuMapping.objects.filter(
+        organization=connection.organization,
+        connection=connection,
+    )
+    mapped_external_skus = set(existing.values_list("external_sku_id", flat=True))
+    mapped_variant_ids = set(existing.values_list("variant_id", flat=True))
+    variants = ProductVariant.objects.filter(
+        organization=connection.organization,
+        sku__in=payload_by_external_sku,
+    ).order_by("sku")
+
+    created = 0
+    for variant in variants:
+        if variant.sku in mapped_external_skus or variant.id in mapped_variant_ids:
+            continue
+        payload = payload_by_external_sku[variant.sku]
+        ExternalSkuMapping.objects.create(
+            organization=connection.organization,
+            connection=connection,
+            variant=variant,
+            external_sku_id=variant.sku,
+            external_product_id=str(payload.get("inventree_part_id", "")),
+            sync_status=MappingSyncStatus.PENDING,
+        )
+        mapped_external_skus.add(variant.sku)
+        mapped_variant_ids.add(variant.id)
+        created += 1
+    return created
+
+
 def _decimal(value, field, row_number):
     try:
         parsed = Decimal(str(value).strip())

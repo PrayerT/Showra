@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://showra.example/schemas/batch-exact-grouping.schema.json",
+  "title": "Showra strict batch exact-product grouping",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["objects", "warnings"],
+  "properties": {
+    "objects": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "object_id",
+          "exact_group_key",
+          "exact_match_confidence",
+          "evidence_quality",
+          "product_type",
+          "outline_signature",
+          "size_signature",
+          "interface_signature",
+          "marking_signature",
+          "variant_signature",
+          "exact_match_checks",
+          "conflicts"
+        ],
+        "properties": {
+          "object_id": {"type": "string", "minLength": 1, "maxLength": 80},
+          "exact_group_key": {"type": "string", "minLength": 1, "maxLength": 80},
+          "exact_match_confidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "evidence_quality": {"enum": ["GOOD", "PARTIAL", "POOR"]},
+          "product_type": {"type": "string", "minLength": 1, "maxLength": 120},
+          "outline_signature": {"type": "string", "minLength": 1, "maxLength": 200},
+          "size_signature": {"type": "string", "minLength": 1, "maxLength": 200},
+          "interface_signature": {"type": "string", "minLength": 1, "maxLength": 200},
+          "marking_signature": {"type": "string", "minLength": 1, "maxLength": 200},
+          "variant_signature": {"type": "string", "minLength": 1, "maxLength": 200},
+          "exact_match_checks": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "same_product_type",
+              "same_outline",
+              "same_size",
+              "same_interface",
+              "same_marking",
+              "same_variant",
+              "no_visible_conflict",
+              "sufficient_evidence"
+            ],
+            "properties": {
+              "same_product_type": {"type": "boolean"},
+              "same_outline": {"type": "boolean"},
+              "same_size": {"type": "boolean"},
+              "same_interface": {"type": "boolean"},
+              "same_marking": {"type": "boolean"},
+              "same_variant": {"type": "boolean"},
+              "no_visible_conflict": {"type": "boolean"},
+              "sufficient_evidence": {"type": "boolean"}
+            }
+          },
+          "conflicts": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {"type": "string", "maxLength": 200}
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {"type": "string", "maxLength": 240}
+    }
+  }
+}

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:showra_mobile/main.dart';
+import 'package:showra_mobile/batch_capture.dart';
 import 'package:showra_mobile/login_defaults.dart';
 import 'package:showra_mobile/prototype_screens.dart';
 import 'package:showra_mobile/root_screens.dart';
 import 'package:showra_mobile/screens.dart';
+import 'package:showra_mobile/theme.dart';
 
 void main() {
   test('release login defaults are always empty', () {
@@ -82,8 +84,72 @@ void main() {
       await pumpAt(const Size(375, 667));
       expect(find.text('拍一张，立即入库'), findsOneWidget);
       expect(find.text('开始拍摄'), findsOneWidget);
+      expect(find.text('批量拍摄入库'), findsOneWidget);
       expect(find.text('精细采集'), findsOneWidget);
 
+      await pumpAt(const Size(667, 375), textScale: 1.5);
+    },
+  );
+
+  test('batch group bounds contain every same-product box', () {
+    final bounds = groupBounds([
+      BatchBox(
+        objectId: 'one',
+        hintLabel: '泵候选',
+        groupId: 'A',
+        left: .1,
+        top: .2,
+        right: .4,
+        bottom: .5,
+        confidence: .9,
+      ),
+      BatchBox(
+        objectId: 'two',
+        hintLabel: '泵候选',
+        groupId: 'A',
+        left: .5,
+        top: .1,
+        right: .9,
+        bottom: .8,
+        confidence: .9,
+      ),
+    ]);
+
+    expect(bounds.left, .1);
+    expect(bounds.top, .1);
+    expect(bounds.right, .9);
+    expect(bounds.bottom, .8);
+  });
+
+  testWidgets(
+    'live batch capture remains usable on small and landscape phones',
+    (tester) async {
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1;
+
+      Future<void> pumpAt(Size size, {double textScale = 1}) async {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: showraTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(textScale),
+                disableAnimations: true,
+              ),
+              child: child!,
+            ),
+            home: const BatchCaptureScreen(),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('实时批量识别'), findsOneWidget);
+        expect(find.text('拍摄后严格合并完全同款'), findsOneWidget);
+      }
+
+      await pumpAt(const Size(375, 667));
       await pumpAt(const Size(667, 375), textScale: 1.5);
     },
   );

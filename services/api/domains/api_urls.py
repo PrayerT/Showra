@@ -35,6 +35,8 @@ from domains.assets.views import (
     PublicAssetContentView,
 )
 from domains.capture.views import (
+    BatchExactGroupingView,
+    BatchObjectLocalizationView,
     CaptureAnswerView,
     CaptureCancelView,
     CaptureFinalizeView,
@@ -97,6 +99,9 @@ from domains.integrations.views import (
     InventoryCsvImportView,
     InventoryDisplayPolicyView,
     InventorySnapshotListView,
+    ManagedInventoryEnableView,
+    ManagedInventoryStatusView,
+    ManagedInventorySyncView,
     ProductCsvExportView,
     ProductCsvImportView,
     PublicInventoryWebhookView,
@@ -337,6 +342,16 @@ urlpatterns = [
         name="public-channel-callback",
     ),
     path("capture-sessions", CaptureSessionListCreateView.as_view(), name="capture-session-list"),
+    path(
+        "capture/batch-localize",
+        BatchObjectLocalizationView.as_view(),
+        name="capture-batch-localize",
+    ),
+    path(
+        "capture/batch-group-exact",
+        BatchExactGroupingView.as_view(),
+        name="capture-batch-group-exact",
+    ),
     path(
         "capture-sessions/<uuid:session_id>",
         CaptureSessionDetailView.as_view(),
@@ -646,6 +661,21 @@ urlpatterns = [
     path("jobs", GenerationJobListView.as_view(), name="job-list"),
     path("jobs/<uuid:pk>", GenerationJobDetailView.as_view(), name="job-detail"),
     path("jobs/<uuid:pk>/<slug:action>", GenerationJobActionView.as_view(), name="job-action"),
+    path(
+        "managed-inventory/status",
+        ManagedInventoryStatusView.as_view(),
+        name="managed-inventory-status",
+    ),
+    path(
+        "managed-inventory/enable",
+        ManagedInventoryEnableView.as_view(),
+        name="managed-inventory-enable",
+    ),
+    path(
+        "managed-inventory/sync",
+        ManagedInventorySyncView.as_view(),
+        name="managed-inventory-sync",
+    ),
     path(
         "integrations",
         ExternalSystemConnectionListCreateView.as_view(),

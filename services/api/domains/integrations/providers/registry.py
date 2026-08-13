@@ -1,7 +1,11 @@
 from .base import InventoryProviderError
 from .fixture_wms import FixtureWmsProvider
+from .inventree import InvenTreeProvider
 
-PROVIDERS = {FixtureWmsProvider.key: FixtureWmsProvider()}
+PROVIDERS = {
+    FixtureWmsProvider.key: FixtureWmsProvider(),
+    InvenTreeProvider.key: InvenTreeProvider(),
+}
 
 
 def get_inventory_provider(provider_key):

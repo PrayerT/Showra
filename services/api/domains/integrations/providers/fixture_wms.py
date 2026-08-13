@@ -85,6 +85,13 @@ class FixtureWmsProvider:
                 warehouse["locations"].append(location)
         return list(found.values())
 
+    def list_locations(self, *, config, credentials, warehouse_id):
+        warehouses = self.list_warehouses(config=config, credentials=credentials)
+        for warehouse in warehouses:
+            if str(warehouse.get("warehouse_id", "")) == str(warehouse_id):
+                return list(warehouse.get("locations", []))
+        return []
+
     def pull_inventory(self, *, config, credentials, cursor):
         self._authorize(config, credentials)
         try:

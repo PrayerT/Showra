@@ -711,9 +711,27 @@ class _PrototypeModeSelectionScreenState
       error = '';
     });
     try {
+      showraState.setBatchCapture(false);
       await showraState.createSession(profile);
       if (mounted) Navigator.pushNamed(context, AppRoutes.capture);
     } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _startBatch() async {
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      showraState.setBatchCapture(true);
+      await showraState.createSession('FAST');
+      if (mounted) Navigator.pushNamed(context, AppRoutes.capture);
+    } catch (e) {
+      showraState.setBatchCapture(false);
       if (mounted) setState(() => error = e.toString());
     } finally {
       if (mounted) setState(() => busy = false);
@@ -799,6 +817,50 @@ class _PrototypeModeSelectionScreenState
                     '1 张照片立即入库 · 确认后立即保存',
                     style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 11),
                   ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 22),
+          InkWell(
+            onTap: busy ? null : _startBatch,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 96),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF5),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFA7F3D0)),
+              ),
+              child: const Row(
+                children: [
+                  CircleAvatar(
+                    radius: 22,
+                    backgroundColor: emerald,
+                    child: Icon(Icons.view_in_ar_outlined, color: Colors.white),
+                  ),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '批量拍摄入库',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          '一张图识别多件产品 · 可语音、删除、合并同款',
+                          style: TextStyle(color: muted, fontSize: 10),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, color: emeraldDark),
                 ],
               ),
             ),

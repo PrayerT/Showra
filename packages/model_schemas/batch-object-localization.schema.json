@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://showra.example/schemas/batch-object-localization.schema.json",
+  "title": "Showra batch object localization",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["objects", "warnings"],
+  "properties": {
+    "objects": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["object_id", "label", "box_2d"],
+        "properties": {
+          "object_id": {"type": "string", "minLength": 1, "maxLength": 80},
+          "label": {"type": "string", "minLength": 1, "maxLength": 120},
+          "box_2d": {
+            "type": "array",
+            "prefixItems": [
+              {"type": "integer", "minimum": 0, "maximum": 1000},
+              {"type": "integer", "minimum": 0, "maximum": 1000},
+              {"type": "integer", "minimum": 0, "maximum": 1000},
+              {"type": "integer", "minimum": 0, "maximum": 1000}
+            ],
+            "items": false,
+            "minItems": 4,
+            "maxItems": 4
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {"type": "string", "maxLength": 240}
+    }
+  }
+}

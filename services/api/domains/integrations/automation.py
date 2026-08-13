@@ -245,7 +245,7 @@ def evaluate_inventory_alerts(connection, *, connection_failed=False):
 
 
 @transaction.atomic
-def complete_inventory_sync(*, run, payloads, next_cursor):
+def complete_inventory_sync(*, run, payloads, next_cursor, replace_existing=False):
     connection = ExternalSystemConnection.objects.select_for_update().get(id=run.connection_id)
     records, mapping_errors = normalize_provider_records(
         connection=connection,
@@ -256,6 +256,34 @@ def complete_inventory_sync(*, run, payloads, next_cursor):
         connection=connection,
         records=records,
     )
+    deleted_snapshots = 0
+    if replace_existing:
+        current_identities = {
+            (
+                record["external_sku_id"],
+                record["warehouse_id"],
+                record["location_id"],
+            )
+            for record in records
+        }
+        stale_snapshot_ids = [
+            snapshot_id
+            for snapshot_id, external_sku_id, warehouse_id, location_id in (
+                InventorySnapshot.objects.filter(
+                    organization=connection.organization,
+                    connection=connection,
+                ).values_list(
+                    "id",
+                    "external_sku_id",
+                    "warehouse_id",
+                    "location_id",
+                )
+            )
+            if (external_sku_id, warehouse_id, location_id) not in current_identities
+        ]
+        if stale_snapshot_ids:
+            deleted_snapshots = len(stale_snapshot_ids)
+            InventorySnapshot.objects.filter(id__in=stale_snapshot_ids).delete()
     now = timezone.now()
     proposed_cursor = str(next_cursor or "")
     if proposed_cursor:
@@ -295,7 +323,12 @@ def complete_inventory_sync(*, run, payloads, next_cursor):
     run.total_rows = len(payloads)
     run.processed_rows = len(records)
     run.result = json_safe(
-        {**result, "mapping_errors": mapping_errors, "cursor": connection.cursor}
+        {
+            **result,
+            "mapping_errors": mapping_errors,
+            "deleted_snapshots": deleted_snapshots,
+            "cursor": connection.cursor,
+        }
     )
     run.finished_at = now
     run.save(

@@ -85,6 +85,10 @@ def create_media_upload(
     capture_angle: str = "",
     subject_x: float | None = None,
     subject_y: float | None = None,
+    subject_left: float | None = None,
+    subject_top: float | None = None,
+    subject_right: float | None = None,
+    subject_bottom: float | None = None,
 ) -> tuple[CaptureMedia, dict]:
     if session.status == CaptureSessionStatus.DRAFT:
         transition_capture(
@@ -101,11 +105,20 @@ def create_media_upload(
 
     extension = Path(filename).suffix.lower()[:12]
     normalized_checksum = checksum.lower()
-    subject_hint = (
-        {"type": "crosshair", "x": subject_x, "y": subject_y}
-        if subject_x is not None and subject_y is not None
-        else None
-    )
+    if all(
+        value is not None for value in (subject_left, subject_top, subject_right, subject_bottom)
+    ):
+        subject_hint = {
+            "type": "box",
+            "left": subject_left,
+            "top": subject_top,
+            "right": subject_right,
+            "bottom": subject_bottom,
+        }
+    elif subject_x is not None and subject_y is not None:
+        subject_hint = {"type": "crosshair", "x": subject_x, "y": subject_y}
+    else:
+        subject_hint = None
     media = session.media.filter(checksum=normalized_checksum).first()
     if media is not None:
         if media.media_type != media_type or media.mime_type != mime_type:

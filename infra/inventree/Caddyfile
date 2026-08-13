@@ -1,0 +1,25 @@
+:80 {
+	encode gzip
+
+	request_body {
+		max_size 100MB
+	}
+
+	handle_path /static/* {
+		root * /srv/inventree/static
+		file_server
+	}
+
+	handle_path /media/* {
+		root * /srv/inventree/media
+		forward_auth {$INVENTREE_SERVER:http://server:8000} {
+			uri /auth/
+		}
+		file_server
+		header Content-Disposition attachment
+	}
+
+	handle {
+		reverse_proxy {$INVENTREE_SERVER:http://server:8000}
+	}
+}

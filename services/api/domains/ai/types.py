@@ -15,6 +15,8 @@ class LogicalTask(StrEnum):
     VISUAL_UNDERSTANDING = "visual_understanding"
     OCR = "ocr"
     STRUCTURED_EXTRACTION = "structured_extraction"
+    BATCH_OBJECT_LOCALIZATION = "batch_object_localization"
+    BATCH_EXACT_GROUPING = "batch_exact_grouping"
     ATTRIBUTE_RESOLUTION = "attribute_resolution"
     ATTRIBUTE_BACKFILL = "attribute_backfill"
     CATEGORY_CLASSIFICATION = "category_classification"

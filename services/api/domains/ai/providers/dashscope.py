@@ -80,6 +80,8 @@ class DashScopeProvider:
             return await self._invoke_image(route, request)
         structured_tasks = {
             LogicalTask.STRUCTURED_EXTRACTION,
+            LogicalTask.BATCH_OBJECT_LOCALIZATION,
+            LogicalTask.BATCH_EXACT_GROUPING,
             LogicalTask.ATTRIBUTE_RESOLUTION,
             LogicalTask.ATTRIBUTE_BACKFILL,
             LogicalTask.CATEGORY_CLASSIFICATION,
@@ -510,9 +512,31 @@ class DashScopeProvider:
             )
             subject_hint = item.get("subject_hint")
             if isinstance(subject_hint, dict):
-                x = subject_hint.get("x")
-                y = subject_hint.get("y")
-                if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+                if subject_hint.get("type") == "box":
+                    coordinates = [
+                        subject_hint.get("left"),
+                        subject_hint.get("top"),
+                        subject_hint.get("right"),
+                        subject_hint.get("bottom"),
+                    ]
+                    if all(isinstance(value, (int, float)) for value in coordinates):
+                        left, top, right, bottom = coordinates
+                        user_content.append(
+                            {
+                                "type": "text",
+                                "text": (
+                                    "Primary subject hint: describe only the product instances "
+                                    "inside the normalized bounding box "
+                                    f"({left:.3f}, {top:.3f}, {right:.3f}, {bottom:.3f}). "
+                                    "Treat every object outside that box as context."
+                                ),
+                            }
+                        )
+                else:
+                    x = subject_hint.get("x")
+                    y = subject_hint.get("y")
+                    if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+                        continue
                     user_content.append(
                         {
                             "type": "text",

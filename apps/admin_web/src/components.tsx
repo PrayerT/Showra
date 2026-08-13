@@ -260,10 +260,6 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
                     <Settings />
                     企业设置
                   </Link>
-                  <Link to="/integrations">
-                    <Plug />
-                    系统接入
-                  </Link>
                   <Link to="/jobs">
                     <ListTodo />
                     任务日志

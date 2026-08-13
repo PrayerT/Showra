@@ -19,6 +19,12 @@ model_routing:
     fast: {provider: dashscope, model: qwen3-vl-flash}
     quality: {provider: dashscope, model: qwen3-vl-plus}
     escalation: {provider: dashscope, model: qwen3.7-max}
+  batch_object_localization:
+    fast: {provider: dashscope, model: qwen3-vl-flash, max_tokens: 4096}
+    quality: {provider: dashscope, model: qwen3-vl-plus, max_tokens: 4096}
+  batch_exact_grouping:
+    fast: {provider: dashscope, model: qwen3-vl-flash, max_tokens: 4096}
+    quality: {provider: dashscope, model: qwen3-vl-plus, max_tokens: 8192}
   attribute_resolution:
     fast: {provider: dashscope, model: qwen3.7-flash}
     quality: {provider: dashscope, model: qwen3.7-plus}

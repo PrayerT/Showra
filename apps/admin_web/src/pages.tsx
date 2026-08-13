@@ -10127,8 +10127,19 @@ type InventorySnapshot = {
   warehouse_name: string;
   location_id: string;
   location_name: string;
+  on_hand_quantity: string;
   available_quantity: string;
+  reserved_quantity: string;
   inventory_status: string;
+};
+type AutomaticInventoryProvider = "inventree" | "fixture_wms";
+type AutomaticConnectionDraft = {
+  providerKey: AutomaticInventoryProvider;
+  name: string;
+  baseUrl: string;
+  sourceTimezone: string;
+  token: string;
+  webhookSecret: string;
 };
 type ProductVariantOption = { id: string; sku: string; productName: string };
 type FixtureScenario =
@@ -10232,8 +10243,11 @@ export function IntegrationsPage() {
   const [alertRules, setAlertRules] = useState<InventoryAlertRule[]>([]);
   const [alerts, setAlerts] = useState<InventoryAlert[]>([]);
   const [detailError, setDetailError] = useState("");
-  const [fixtureDraft, setFixtureDraft] = useState({
-    name: "本地演示仓自动库存",
+  const [connectionDraft, setConnectionDraft] = useState<AutomaticConnectionDraft>({
+    providerKey: "inventree",
+    name: "InvenTree 库存",
+    baseUrl: "http://localhost:8123",
+    sourceTimezone: "Asia/Shanghai",
     token: "",
     webhookSecret: "",
   });
@@ -10244,6 +10258,7 @@ export function IntegrationsPage() {
   const canManage = ["OWNER", "ADMIN"].includes(ctx.organization?.role || "");
   const variantCount = ctx.products.reduce((total, product) => total + product.variants.length, 0);
   const selectedConnection = connections.find((item) => item.id === selectedConnectionId);
+  const automaticUsesManualSync = connectionDraft.providerKey === "inventree";
   const variantOptions: ProductVariantOption[] = ctx.products.flatMap((product) =>
     product.variants.map((variant) => ({
       id: String(variant.id),
@@ -10337,12 +10352,25 @@ export function IntegrationsPage() {
     return () => window.clearInterval(timer);
   }, [selectedConnectionId, syncRuns.map((run) => `${run.id}:${run.status}`).join("|")]);
 
-  const createFixtureConnection = async () => {
-    if (!fixtureDraft.name.trim() || !fixtureDraft.token || !fixtureDraft.webhookSecret) {
-      setError("请填写连接名称、访问令牌和 Webhook 密钥。演示凭据也不会在保存后回显。");
+  const createAutomaticConnection = async () => {
+    const isInvenTree = connectionDraft.providerKey === "inventree";
+    if (!connectionDraft.name.trim() || !connectionDraft.token) {
+      setError("请填写连接名称和访问令牌。凭据保存后不会回显。");
       return;
     }
-    setBusy("fixture-create");
+    if (isInvenTree && !safeHttpUrl(connectionDraft.baseUrl)) {
+      setError("InvenTree 地址需要是完整的 http:// 或 https:// 地址。");
+      return;
+    }
+    if (isInvenTree && !connectionDraft.sourceTimezone.trim()) {
+      setError("请选择 InvenTree 库存时间所在时区。");
+      return;
+    }
+    if (!isInvenTree && !connectionDraft.webhookSecret) {
+      setError("本地演示 WMS 还需要填写 Webhook 密钥。");
+      return;
+    }
+    setBusy("connection-create");
     setError("");
     setMessage("");
     const firstVariant = ctx.products.flatMap((product) => product.variants)[0];
@@ -10351,27 +10379,38 @@ export function IntegrationsPage() {
     try {
       createdConnection = await ctx.api<ExternalConnection>("/integrations", {
         method: "POST",
-        idempotencyKey: idempotencyKey("fixture-wms"),
+        idempotencyKey: idempotencyKey(isInvenTree ? "inventree" : "fixture-wms"),
         body: JSON.stringify({
-          name: fixtureDraft.name.trim(),
-          provider_key: "fixture_wms",
+          name: connectionDraft.name.trim(),
+          provider_key: connectionDraft.providerKey,
           kind: "WMS",
           direction: "IMPORT_ONLY",
           status: "DRAFT",
-          capabilities: ["health", "warehouses.locations", "inventory.pull.incremental"],
-          config: {
-            require_token: true,
-          },
-          credentials: {
-            token: fixtureDraft.token,
-            webhook_secret: fixtureDraft.webhookSecret,
-          },
+          capabilities: isInvenTree
+            ? ["health", "warehouses.locations", "inventory.pull.full"]
+            : ["health", "warehouses.locations", "inventory.pull.incremental"],
+          config: isInvenTree
+            ? {
+                base_url: connectionDraft.baseUrl.trim().replace(/\/$/, ""),
+                source_timezone: connectionDraft.sourceTimezone,
+                sku_field: "ipn",
+                timeout_seconds: 10,
+                page_size: 100,
+                verify_ssl: true,
+              }
+            : { require_token: true },
+          credentials: isInvenTree
+            ? { token: connectionDraft.token }
+            : {
+                token: connectionDraft.token,
+                webhook_secret: connectionDraft.webhookSecret,
+              },
         }),
       });
-      setFixtureDraft((current) => ({ ...current, token: "", webhookSecret: "" }));
+      setConnectionDraft((current) => ({ ...current, token: "", webhookSecret: "" }));
       setSelectedConnectionId(createdConnection.id);
       let mappingFailed = false;
-      if (firstVariant) {
+      if (!isInvenTree && firstVariant) {
         try {
           await ctx.api(`/integrations/${createdConnection.id}/sku-mappings`, {
             method: "POST",
@@ -10388,23 +10427,31 @@ export function IntegrationsPage() {
         setError(
           "本地演示仓连接已创建且凭据已安全保存，但首个商品匹配失败。请保留当前连接并在“未匹配商品”中修复，不要重复创建。",
         );
-      else setMessage("连接已保存，凭据已写入独立密钥存储且不会回显。下一步请测试连接。");
+      else
+        setMessage(
+          `${isInvenTree ? "InvenTree" : "本地演示 WMS"} 连接已保存。下一步请测试连接并选择仓库。`,
+        );
     } catch (createError) {
       setError(
         createdConnection
-          ? "本地演示仓连接已经创建，但后续初始化失败。请保留并继续处理当前连接，不要重复创建。"
+          ? "连接已经创建，但后续初始化失败。请保留并继续处理当前连接，不要重复创建。"
           : createError instanceof Error
             ? createError.message
-            : "本地演示仓连接创建失败",
+            : "WMS 连接创建失败",
       );
     } finally {
       setBusy("");
     }
   };
 
-  const updateFixtureCredentials = async () => {
-    if (!selectedConnectionId || !fixtureDraft.token || !fixtureDraft.webhookSecret) {
-      setError("更新凭据时需要同时填写新的访问令牌和 Webhook 密钥。");
+  const updateAutomaticCredentials = async () => {
+    const isInvenTree = selectedConnection?.provider_key === "inventree";
+    if (!selectedConnectionId || !connectionDraft.token) {
+      setError("请填写新的访问令牌。");
+      return;
+    }
+    if (!isInvenTree && !connectionDraft.webhookSecret) {
+      setError("本地演示 WMS 更新凭据时需要同时填写 Webhook 密钥。");
       return;
     }
     setBusy("credentials");
@@ -10413,17 +10460,57 @@ export function IntegrationsPage() {
       await ctx.api(`/integrations/${selectedConnectionId}`, {
         method: "PATCH",
         body: JSON.stringify({
-          credentials: {
-            token: fixtureDraft.token,
-            webhook_secret: fixtureDraft.webhookSecret,
-          },
+          credentials: isInvenTree
+            ? { token: connectionDraft.token }
+            : {
+                token: connectionDraft.token,
+                webhook_secret: connectionDraft.webhookSecret,
+              },
         }),
       });
-      setFixtureDraft((current) => ({ ...current, token: "", webhookSecret: "" }));
+      setConnectionDraft((current) => ({ ...current, token: "", webhookSecret: "" }));
       await load();
       setMessage("新凭据已保存且输入框已清空；服务端不会返回任何凭据内容。");
     } catch (credentialError) {
       setError(credentialError instanceof Error ? credentialError.message : "凭据更新失败");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const updateInvenTreeSettings = async () => {
+    if (!selectedConnectionId || selectedConnection?.provider_key !== "inventree") return false;
+    if (!safeHttpUrl(connectionDraft.baseUrl)) {
+      setError("InvenTree 地址需要是完整的 http:// 或 https:// 地址。");
+      return false;
+    }
+    if (!connectionDraft.sourceTimezone.trim()) {
+      setError("请选择 InvenTree 库存时间所在时区。");
+      return false;
+    }
+    setBusy("settings");
+    setError("");
+    setMessage("");
+    try {
+      await ctx.api(`/integrations/${selectedConnectionId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          config: {
+            ...selectedConnection.config,
+            base_url: connectionDraft.baseUrl.trim().replace(/\/$/, ""),
+            source_timezone: connectionDraft.sourceTimezone,
+          },
+        }),
+      });
+      await load();
+      await loadConnectionDetails(selectedConnectionId);
+      setMessage("InvenTree 连接设置已保存；已选仓库保持不变，请重新测试连接。");
+      return true;
+    } catch (settingsError) {
+      setError(
+        settingsError instanceof Error ? settingsError.message : "InvenTree 连接设置保存失败",
+      );
+      return false;
     } finally {
       setBusy("");
     }
@@ -10448,13 +10535,21 @@ export function IntegrationsPage() {
 
   const activateConnection = async () => {
     if (!selectedConnectionId || !selectedConnection) return;
-    if (!selectedWarehouseIds.length && warehouses.length) {
-      setError("请至少选择一个要同步的仓库。");
+    if (
+      !selectedWarehouseIds.length &&
+      (selectedConnection.provider_key === "inventree" || warehouses.length > 0)
+    ) {
+      setError(
+        selectedConnection.provider_key === "inventree" && !warehouses.length
+          ? "未读取到可选仓库。请先在 InvenTree 建立仓库，然后重新测试连接。"
+          : "请至少选择一个要同步的仓库。",
+      );
       return;
     }
     setBusy("activate");
     setError("");
     try {
+      const isInvenTree = selectedConnection.provider_key === "inventree";
       await ctx.api(`/integrations/${selectedConnectionId}`, {
         method: "PATCH",
         body: JSON.stringify({
@@ -10465,12 +10560,17 @@ export function IntegrationsPage() {
         method: "POST",
         body: "{}",
       });
-      await ctx.api(`/integrations/${selectedConnectionId}/schedule`, {
-        method: "PATCH",
-        body: JSON.stringify({ enabled: true, interval_minutes: 15 }),
-      });
+      if (!isInvenTree)
+        await ctx.api(`/integrations/${selectedConnectionId}/schedule`, {
+          method: "PATCH",
+          body: JSON.stringify({ enabled: true, interval_minutes: 15 }),
+        });
       await load();
-      setMessage("连接已激活，并按每 15 分钟自动同步。可立即执行首次同步。");
+      setMessage(
+        isInvenTree
+          ? "InvenTree 连接已激活，可立即执行首次同步。"
+          : "连接已激活，并按每 15 分钟自动同步。可立即执行首次同步。",
+      );
     } catch (activateError) {
       setError(activateError instanceof Error ? activateError.message : "连接激活失败");
     } finally {
@@ -10479,18 +10579,30 @@ export function IntegrationsPage() {
   };
 
   const syncNow = async () => {
-    if (!selectedConnectionId) return;
+    if (!selectedConnectionId || !selectedConnection) return;
     setBusy("sync");
     setError("");
+    setMessage("");
     try {
-      await ctx.api(`/integrations/${selectedConnectionId}/sync`, {
+      const immediate = selectedConnection.provider_key === "inventree";
+      const run = await ctx.api<IntegrationSyncRun>(`/integrations/${selectedConnectionId}/sync`, {
         method: "POST",
         idempotencyKey: idempotencyKey("wms-sync"),
-        body: "{}",
+        body: JSON.stringify(immediate ? { mode: "IMMEDIATE", auto_map_exact_skus: true } : {}),
       });
+      await load();
       await loadConnectionDetails(selectedConnectionId);
-      setMessage("同步任务已开始；失败时系统会按计划重试，进度会自动刷新。");
+      if (immediate) {
+        if (run.status === "FAILED") throw new Error(syncErrorSummary(run.error_summary || {}));
+        const mappingsCreated = Number(run.result.auto_mappings_created || 0);
+        setMessage(
+          `InvenTree 库存已同步：处理 ${run.processed_rows}/${run.total_rows} 条${mappingsCreated ? `，自动建立 ${mappingsCreated} 个同名 SKU 映射` : "，没有新增同名 SKU 映射"}。`,
+        );
+      } else {
+        setMessage("同步任务已开始；失败时系统会按计划重试，进度会自动刷新。");
+      }
     } catch (syncError) {
+      await Promise.allSettled([load(), loadConnectionDetails(selectedConnectionId)]);
       setError(syncError instanceof Error ? syncError.message : "立即同步失败");
     } finally {
       setBusy("");
@@ -10498,7 +10610,7 @@ export function IntegrationsPage() {
   };
 
   const pauseConnection = async () => {
-    if (!selectedConnectionId) return;
+    if (!selectedConnectionId || !selectedConnection) return;
     setBusy("pause");
     setError("");
     try {
@@ -10511,10 +10623,14 @@ export function IntegrationsPage() {
         body: JSON.stringify({ enabled: false, interval_minutes: 15 }),
       });
       await load();
-      setMessage("自动同步已暂停；最后成功库存快照仍保留，但不会标成实时数据。");
+      setMessage(
+        selectedConnection.provider_key === "inventree"
+          ? "InvenTree 连接已暂停；最后成功库存快照仍保留，但不会标成实时数据。"
+          : "自动同步已暂停；最后成功库存快照仍保留，但不会标成实时数据。",
+      );
     } catch (pauseError) {
       await load();
-      setError(pauseError instanceof Error ? pauseError.message : "暂停自动同步失败");
+      setError(pauseError instanceof Error ? pauseError.message : "暂停连接失败");
     } finally {
       setBusy("");
     }
@@ -10910,7 +11026,7 @@ export function IntegrationsPage() {
       <PageHeader
         eyebrow="库存数据入口"
         title="导入与库存"
-        description="选择自动连接持续同步仓库系统，或使用 CSV 文件做可控的人工交换。每个数字都标明同步时间。"
+        description="连接仓库系统并拉取库存，或使用 CSV 文件做可控的人工交换。每个数字都标明同步时间。"
         actions={
           dataMode === "csv" ? (
             <Button
@@ -10935,7 +11051,11 @@ export function IntegrationsPage() {
           <Database />
           <span>
             <strong>自动连接</strong>
-            <small>定时从 WMS 拉取，适合持续经营</small>
+            <small>
+              {automaticUsesManualSync
+                ? "从 InvenTree 立即拉取，无需等待后台队列"
+                : "从 WMS 拉取，适合持续经营"}
+            </small>
           </span>
         </button>
         <button
@@ -10971,7 +11091,9 @@ export function IntegrationsPage() {
           </strong>
           <span>
             {dataMode === "automatic"
-              ? "Showra 每 15 分钟拉取一次，并明确显示最后成功时间；失败时保留最后数据并标记陈旧。"
+              ? automaticUsesManualSync
+                ? "Showra 按你的操作立即从 InvenTree 拉取，并明确显示源更新时间；失败时保留最后数据并标记陈旧。"
+                : "Showra 按连接计划拉取，并明确显示最后成功时间；失败时保留最后数据并标记陈旧。"
               : "你需要手动导出、上传文件；库存真相仍在原 WMS / ERP，Showra 只保存带来源时间的快照。"}
           </span>
         </div>
@@ -10998,8 +11120,8 @@ export function IntegrationsPage() {
           selectedConnectionId={selectedConnectionId}
           onSelect={setSelectedConnectionId}
           selectedConnection={selectedConnection}
-          fixtureDraft={fixtureDraft}
-          onFixtureDraft={setFixtureDraft}
+          connectionDraft={connectionDraft}
+          onConnectionDraft={setConnectionDraft}
           busy={busy}
           warehouses={warehouses}
           selectedWarehouseIds={selectedWarehouseIds}
@@ -11018,8 +11140,9 @@ export function IntegrationsPage() {
             .filter((member) => member.is_active !== false)
             .map((member) => ({ id: Number(member.user_id), email: String(member.email) }))}
           detailError={detailError}
-          onCreate={() => void createFixtureConnection()}
-          onCredentials={() => void updateFixtureCredentials()}
+          onCreate={() => void createAutomaticConnection()}
+          onCredentials={() => void updateAutomaticCredentials()}
+          onSettings={updateInvenTreeSettings}
           onTest={() => void testConnection()}
           onActivate={() => void activateConnection()}
           onSync={() => void syncNow()}
@@ -11540,8 +11663,8 @@ function AutomaticInventoryPanel({
   selectedConnectionId,
   onSelect,
   selectedConnection,
-  fixtureDraft,
-  onFixtureDraft,
+  connectionDraft,
+  onConnectionDraft,
   busy,
   warehouses,
   selectedWarehouseIds,
@@ -11558,6 +11681,7 @@ function AutomaticInventoryPanel({
   detailError,
   onCreate,
   onCredentials,
+  onSettings,
   onTest,
   onActivate,
   onSync,
@@ -11576,8 +11700,8 @@ function AutomaticInventoryPanel({
   selectedConnectionId: string;
   onSelect: (id: string) => void;
   selectedConnection?: ExternalConnection;
-  fixtureDraft: { name: string; token: string; webhookSecret: string };
-  onFixtureDraft: Dispatch<SetStateAction<{ name: string; token: string; webhookSecret: string }>>;
+  connectionDraft: AutomaticConnectionDraft;
+  onConnectionDraft: Dispatch<SetStateAction<AutomaticConnectionDraft>>;
   busy: string;
   warehouses: IntegrationWarehouse[];
   selectedWarehouseIds: string[];
@@ -11594,6 +11718,7 @@ function AutomaticInventoryPanel({
   detailError: string;
   onCreate: () => void;
   onCredentials: () => void;
+  onSettings: () => Promise<boolean>;
   onTest: () => void;
   onActivate: () => void;
   onSync: () => void;
@@ -11609,13 +11734,18 @@ function AutomaticInventoryPanel({
     eventId?: string,
   ) => Promise<FixtureScenarioResult>;
 }) {
+  const [creatingNew, setCreatingNew] = useState(!selectedConnection);
+  const [editingSettings, setEditingSettings] = useState(false);
   const [pausePending, setPausePending] = useState(false);
   const [fixtureDangerPending, setFixtureDangerPending] = useState(false);
   const [mappingDrafts, setMappingDrafts] = useState<Record<string, string>>({});
   const [lastFixtureEventId, setLastFixtureEventId] = useState("");
   const [fixtureScenarioResult, setFixtureScenarioResult] = useState("");
   const [fixtureScenarioError, setFixtureScenarioError] = useState("");
-  const connection = selectedConnection?.provider_key !== "csv" ? selectedConnection : undefined;
+  const connection =
+    !creatingNew && selectedConnection?.provider_key !== "csv" ? selectedConnection : undefined;
+  const isInvenTree = connection?.provider_key === "inventree";
+  const connectionBaseUrl = isInvenTree ? safeHttpUrl(connection.config.base_url) : "";
   const latestSourceUpdatedAt = inventorySnapshots
     .map((item) => item.source_updated_at)
     .filter(Boolean)
@@ -11636,6 +11766,20 @@ function AutomaticInventoryPanel({
   const alertSetupComplete = defaultAlertTypes.every((type) =>
     alertRules.some((rule) => rule.type === type && rule.enabled),
   );
+  useEffect(() => {
+    if (!selectedConnectionId || !selectedConnection) return;
+    setCreatingNew(false);
+    setEditingSettings(false);
+    onConnectionDraft((current) => ({
+      ...current,
+      providerKey: selectedConnection.provider_key === "fixture_wms" ? "fixture_wms" : "inventree",
+      name: selectedConnection.name,
+      baseUrl: String(selectedConnection.config.base_url || ""),
+      sourceTimezone: String(selectedConnection.config.source_timezone || "Asia/Shanghai"),
+      token: "",
+      webhookSecret: "",
+    }));
+  }, [selectedConnectionId, selectedConnection?.provider_key]);
   useEffect(() => {
     onSelectedWarehouseIds(selectedConfigWarehouses);
   }, [connection?.id]);
@@ -11667,17 +11811,34 @@ function AutomaticInventoryPanel({
       );
     }
   };
+  const startCreating = (providerKey: AutomaticInventoryProvider = "inventree") => {
+    setCreatingNew(true);
+    onConnectionDraft(defaultAutomaticConnectionDraft(providerKey));
+  };
   return (
     <div className="automatic-inventory">
       <section className="panel automatic-connections">
         <div className="integration-panel-head">
           <div>
-            <p className="eyebrow">自动连接向导</p>
-            <h2>{connection?.name || "本地演示仓"}</h2>
+            <p className="eyebrow">{isInvenTree ? "InvenTree 库存连接" : "自动连接向导"}</p>
+            <h2>
+              {connection?.name ||
+                (connectionDraft.providerKey === "inventree"
+                  ? "连接 InvenTree"
+                  : "连接本地演示 WMS")}
+            </h2>
           </div>
-          <Badge tone={connection?.status === "ACTIVE" ? "success" : "warning"}>
-            {connection?.status === "ACTIVE" ? "已激活" : connection ? "待完成" : "未连接"}
-          </Badge>
+          <div className="integration-panel-heading-actions">
+            {connection && canManage && (
+              <Button variant="secondary" disabled={Boolean(busy)} onClick={() => startCreating()}>
+                <Plus />
+                添加 InvenTree
+              </Button>
+            )}
+            <Badge tone={connection?.status === "ACTIVE" ? "success" : "warning"}>
+              {connection?.status === "ACTIVE" ? "已激活" : connection ? "待完成" : "未连接"}
+            </Badge>
+          </div>
         </div>
         {loading ? (
           <div className="integration-loading">
@@ -11689,63 +11850,172 @@ function AutomaticInventoryPanel({
             {connections.map((item) => (
               <button
                 role="tab"
-                aria-selected={item.id === selectedConnectionId}
-                className={item.id === selectedConnectionId ? "active" : ""}
-                onClick={() => onSelect(item.id)}
+                aria-selected={!creatingNew && item.id === selectedConnectionId}
+                className={!creatingNew && item.id === selectedConnectionId ? "active" : ""}
+                onClick={() => {
+                  setCreatingNew(false);
+                  onConnectionDraft((current) => ({
+                    ...current,
+                    providerKey: item.provider_key === "fixture_wms" ? "fixture_wms" : "inventree",
+                    name: item.name,
+                    baseUrl: String(item.config.base_url || ""),
+                    sourceTimezone: String(item.config.source_timezone || "Asia/Shanghai"),
+                    token: "",
+                    webhookSecret: "",
+                  }));
+                  onSelect(item.id);
+                }}
                 key={item.id}
               >
                 <Database />
                 <span>
                   <strong>{item.name}</strong>
                   <small>
-                    {item.status} · {item.credentials_configured ? "凭据已保存" : "缺少凭据"}
+                    {inventoryProviderLabel(item.provider_key)} ·{" "}
+                    {item.credentials_configured ? "凭据已保存" : "缺少凭据"}
                   </small>
                 </span>
+                <Badge tone={item.status === "ACTIVE" ? "success" : "warning"}>
+                  {item.status === "ACTIVE" ? "已激活" : "待完成"}
+                </Badge>
               </button>
             ))}
           </div>
         ) : null}
+        {!connection && (
+          <fieldset className="wms-provider-picker" disabled={!canManage || Boolean(busy)}>
+            <legend>选择连接器</legend>
+            <label className={connectionDraft.providerKey === "inventree" ? "selected" : ""}>
+              <input
+                type="radio"
+                name="automatic-inventory-provider"
+                value="inventree"
+                checked={connectionDraft.providerKey === "inventree"}
+                onChange={() => onConnectionDraft(defaultAutomaticConnectionDraft("inventree"))}
+              />
+              <Database />
+              <span>
+                <strong>InvenTree</strong>
+                <small>真实 WMS；读取仓库、库位与库存快照</small>
+              </span>
+              <Badge tone="success">默认</Badge>
+            </label>
+            <label className={connectionDraft.providerKey === "fixture_wms" ? "selected" : ""}>
+              <input
+                type="radio"
+                name="automatic-inventory-provider"
+                value="fixture_wms"
+                checked={connectionDraft.providerKey === "fixture_wms"}
+                onChange={() => onConnectionDraft(defaultAutomaticConnectionDraft("fixture_wms"))}
+              />
+              <Database />
+              <span>
+                <strong>本地演示 WMS</strong>
+                <small>仅用于开发回归和故障场景演示</small>
+              </span>
+            </label>
+          </fieldset>
+        )}
         <div className="wms-wizard-grid">
           <label>
             连接名称
             <input
-              value={fixtureDraft.name}
+              required
+              value={connection?.name || connectionDraft.name}
               disabled={Boolean(connection)}
               onChange={(event) =>
-                onFixtureDraft((current) => ({ ...current, name: event.target.value }))
+                onConnectionDraft((current) => ({ ...current, name: event.target.value }))
               }
             />
           </label>
+          {(isInvenTree || (!connection && connectionDraft.providerKey === "inventree")) && (
+            <>
+              <label>
+                InvenTree 地址
+                <input
+                  type="url"
+                  required
+                  inputMode="url"
+                  autoComplete="url"
+                  value={connectionDraft.baseUrl}
+                  disabled={Boolean(connection) && !editingSettings}
+                  placeholder="http://localhost:8123"
+                  onChange={(event) =>
+                    onConnectionDraft((current) => ({
+                      ...current,
+                      baseUrl: event.target.value,
+                    }))
+                  }
+                />
+                <small>填写 InvenTree 首页地址，不需要追加 /api。</small>
+              </label>
+              <label>
+                库存源时区
+                <select
+                  required
+                  value={connectionDraft.sourceTimezone}
+                  disabled={Boolean(connection) && !editingSettings}
+                  onChange={(event) =>
+                    onConnectionDraft((current) => ({
+                      ...current,
+                      sourceTimezone: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="Asia/Shanghai">中国标准时间（Asia/Shanghai）</option>
+                  <option value="Asia/Singapore">新加坡（Asia/Singapore）</option>
+                  <option value="UTC">协调世界时（UTC）</option>
+                  <option value="Europe/London">伦敦（Europe/London）</option>
+                  <option value="America/New_York">纽约（America/New_York）</option>
+                </select>
+                <small>用于解释 InvenTree 返回的无时区时间。</small>
+              </label>
+            </>
+          )}
           <label>
-            {connection ? "新访问令牌" : "访问令牌"}
+            {connection ? "新 API Token" : "API Token"}
             <input
               type="password"
+              required={!connection}
               autoComplete="new-password"
-              value={fixtureDraft.token}
-              placeholder={connection ? "不会回显；留空表示不修改" : "请输入本地 Sandbox 演示令牌"}
+              value={connectionDraft.token}
+              placeholder={
+                connection
+                  ? "不会回显；填写后可更新"
+                  : connectionDraft.providerKey === "inventree"
+                    ? "粘贴 InvenTree API Token"
+                    : "输入本地 Sandbox 演示令牌"
+              }
               onChange={(event) =>
-                onFixtureDraft((current) => ({ ...current, token: event.target.value }))
+                onConnectionDraft((current) => ({ ...current, token: event.target.value }))
               }
             />
-            {!connection && (
+            {!connection && connectionDraft.providerKey === "fixture_wms" && (
               <small>
                 演示访问令牌：<code>showra-sandbox-token</code>（仅本地 Sandbox）
               </small>
             )}
           </label>
-          <label>
-            {connection ? "新 Webhook 密钥" : "Webhook 密钥"}
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={fixtureDraft.webhookSecret}
-              placeholder="保存后立即清空，服务端永不回显"
-              onChange={(event) =>
-                onFixtureDraft((current) => ({ ...current, webhookSecret: event.target.value }))
-              }
-            />
-            {!connection && <small>Webhook 密钥可自行设置，仅用于本地演示通知验签。</small>}
-          </label>
+          {(connection?.provider_key === "fixture_wms" ||
+            (!connection && connectionDraft.providerKey === "fixture_wms")) && (
+            <label>
+              {connection ? "新 Webhook 密钥" : "Webhook 密钥"}
+              <input
+                type="password"
+                required={!connection}
+                autoComplete="new-password"
+                value={connectionDraft.webhookSecret}
+                placeholder="保存后立即清空，服务端永不回显"
+                onChange={(event) =>
+                  onConnectionDraft((current) => ({
+                    ...current,
+                    webhookSecret: event.target.value,
+                  }))
+                }
+              />
+              {!connection && <small>Webhook 密钥可自行设置，仅用于本地演示通知验签。</small>}
+            </label>
+          )}
           <div className="credential-boundary">
             <ShieldCheck />
             <span>
@@ -11756,22 +12026,111 @@ function AutomaticInventoryPanel({
         </div>
         <div className="wms-wizard-actions">
           {!connection ? (
-            <Button disabled={!canManage || busy === "fixture-create"} onClick={onCreate}>
-              {busy === "fixture-create" ? <LoaderCircle className="spin" /> : <Plus />}保存连接
-            </Button>
+            <>
+              <Button disabled={!canManage || Boolean(busy)} onClick={onCreate}>
+                {busy === "connection-create" ? <LoaderCircle className="spin" /> : <Plus />}
+                保存连接
+              </Button>
+              {connections.length > 0 && (
+                <Button
+                  variant="secondary"
+                  disabled={Boolean(busy)}
+                  onClick={() => {
+                    setCreatingNew(false);
+                    if (selectedConnection)
+                      onConnectionDraft((current) => ({
+                        ...current,
+                        providerKey:
+                          selectedConnection.provider_key === "fixture_wms"
+                            ? "fixture_wms"
+                            : "inventree",
+                        name: selectedConnection.name,
+                        baseUrl: String(selectedConnection.config.base_url || ""),
+                        sourceTimezone: String(
+                          selectedConnection.config.source_timezone || "Asia/Shanghai",
+                        ),
+                        token: "",
+                        webhookSecret: "",
+                      }));
+                  }}
+                >
+                  取消
+                </Button>
+              )}
+            </>
           ) : (
             <>
               <Button
                 variant="secondary"
-                disabled={!canManage || busy === "credentials"}
+                disabled={
+                  !canManage ||
+                  Boolean(busy) ||
+                  !connectionDraft.token ||
+                  (!isInvenTree && !connectionDraft.webhookSecret)
+                }
                 onClick={onCredentials}
               >
                 {busy === "credentials" ? <LoaderCircle className="spin" /> : <ShieldCheck />}
-                更新凭据
+                {isInvenTree ? "更新 Token" : "更新凭据"}
               </Button>
-              <Button variant="secondary" disabled={!canManage || busy === "test"} onClick={onTest}>
+              <Button
+                variant="secondary"
+                disabled={!canManage || Boolean(busy) || editingSettings}
+                onClick={onTest}
+              >
                 {busy === "test" ? <LoaderCircle className="spin" /> : <RefreshCw />}测试连接
               </Button>
+              {isInvenTree && !editingSettings && (
+                <Button
+                  variant="secondary"
+                  disabled={!canManage || Boolean(busy)}
+                  onClick={() => setEditingSettings(true)}
+                >
+                  <PencilLine />
+                  编辑连接设置
+                </Button>
+              )}
+              {isInvenTree && editingSettings && (
+                <>
+                  <Button
+                    disabled={!canManage || Boolean(busy)}
+                    onClick={() =>
+                      void onSettings().then((saved) => {
+                        if (saved) setEditingSettings(false);
+                      })
+                    }
+                  >
+                    {busy === "settings" ? <LoaderCircle className="spin" /> : <Save />}保存设置
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={Boolean(busy)}
+                    onClick={() => {
+                      setEditingSettings(false);
+                      onConnectionDraft((current) => ({
+                        ...current,
+                        baseUrl: String(connection.config.base_url || ""),
+                        sourceTimezone: String(
+                          connection.config.source_timezone || "Asia/Shanghai",
+                        ),
+                      }));
+                    }}
+                  >
+                    取消编辑
+                  </Button>
+                </>
+              )}
+              {isInvenTree && connectionBaseUrl && (
+                <a
+                  className="button secondary"
+                  href={connectionBaseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink />
+                  打开 InvenTree
+                </a>
+              )}
             </>
           )}
         </div>
@@ -11783,6 +12142,7 @@ function AutomaticInventoryPanel({
                 <label key={warehouse.warehouse_id}>
                   <input
                     type="checkbox"
+                    disabled={!canManage || Boolean(busy)}
                     checked={selectedWarehouseIds.includes(warehouse.warehouse_id)}
                     onChange={(event) =>
                       onSelectedWarehouseIds((current) =>
@@ -11809,13 +12169,17 @@ function AutomaticInventoryPanel({
               <Button
                 disabled={
                   !canManage ||
-                  busy === "activate" ||
+                  Boolean(busy) ||
                   (connection.status === "DRAFT" && !connection.last_health?.healthy)
                 }
                 onClick={onActivate}
               >
                 {busy === "activate" ? <LoaderCircle className="spin" /> : <PlayCircle />}
-                {connection.status === "ERROR" ? "重新测试并恢复" : "激活并每 15 分钟同步"}
+                {connection.status === "ERROR"
+                  ? "重新测试并恢复"
+                  : isInvenTree
+                    ? "激活 InvenTree 连接"
+                    : "激活并每 15 分钟同步"}
               </Button>
             )}
           </div>
@@ -11881,7 +12245,9 @@ function AutomaticInventoryPanel({
               <small>
                 {connection.schedule_enabled
                   ? `每 ${connection.schedule_interval_minutes} 分钟`
-                  : "计划未开启"}
+                  : isInvenTree
+                    ? "手动立即同步"
+                    : "计划未开启"}
               </small>
             </div>
             <div>
@@ -11897,33 +12263,117 @@ function AutomaticInventoryPanel({
           </section>
           <div className="wms-primary-actions">
             <Button
-              disabled={!canManage || connection.status !== "ACTIVE" || busy === "sync"}
+              disabled={!canManage || connection.status !== "ACTIVE" || Boolean(busy)}
               onClick={onSync}
             >
               {busy === "sync" ? <LoaderCircle className="spin" /> : <RefreshCw />}立即同步
             </Button>
-            <Button variant="secondary" onClick={onRefresh}>
+            <Button variant="secondary" disabled={Boolean(busy)} onClick={onRefresh}>
               <RefreshCw />
               刷新运行状态
             </Button>
             {connection.status === "ACTIVE" && (
               <Button
                 variant="danger"
-                disabled={!canManage || busy === "pause"}
+                disabled={!canManage || Boolean(busy)}
                 onClick={() => setPausePending(true)}
               >
                 <PauseCircle />
-                暂停自动同步
+                {isInvenTree ? "暂停连接" : "暂停自动同步"}
               </Button>
             )}
             {connection.status === "PAUSED" && (
-              <Button disabled={!canManage || busy === "activate"} onClick={onActivate}>
+              <Button disabled={!canManage || Boolean(busy)} onClick={onActivate}>
                 {busy === "activate" ? <LoaderCircle className="spin" /> : <PlayCircle />}
                 重新测试并恢复
               </Button>
             )}
             <small>库存数量来自最后成功快照，不表示此刻实时库存。</small>
           </div>
+
+          <section
+            className="panel inventory-snapshot-panel"
+            aria-labelledby="inventory-snapshot-title"
+          >
+            <div className="integration-panel-head">
+              <div>
+                <p className="eyebrow">只读库存快照</p>
+                <h2 id="inventory-snapshot-title">{isInvenTree ? "InvenTree 库存" : "WMS 库存"}</h2>
+              </div>
+              <Badge tone={inventorySnapshots.length ? "success" : "neutral"}>
+                {inventorySnapshots.length ? `${inventorySnapshots.length} 条` : "暂无数据"}
+              </Badge>
+            </div>
+            {inventorySnapshots.length ? (
+              <div className="inventory-snapshot-table-wrap">
+                <table className="inventory-snapshot-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">SKU</th>
+                      <th scope="col">仓库 / 库位</th>
+                      <th scope="col">在库</th>
+                      <th scope="col">预留</th>
+                      <th scope="col">可用</th>
+                      <th scope="col">源更新时间</th>
+                      <th scope="col">状态</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {inventorySnapshots.slice(0, 50).map((snapshot) => (
+                      <tr key={snapshot.id}>
+                        <td data-label="SKU">
+                          <strong>{snapshot.sku || snapshot.external_sku_id}</strong>
+                          {snapshot.sku && snapshot.sku !== snapshot.external_sku_id && (
+                            <small>外部：{snapshot.external_sku_id}</small>
+                          )}
+                        </td>
+                        <td data-label="仓库 / 库位">
+                          <strong>{snapshot.warehouse_name || snapshot.warehouse_id || "—"}</strong>
+                          <small>
+                            {snapshot.location_name || snapshot.location_id || "未指定库位"}
+                          </small>
+                        </td>
+                        <td data-label="在库" className="inventory-quantity">
+                          {formatInventoryQuantity(snapshot.on_hand_quantity)}
+                        </td>
+                        <td data-label="预留" className="inventory-quantity">
+                          {formatInventoryQuantity(snapshot.reserved_quantity)}
+                        </td>
+                        <td data-label="可用" className="inventory-quantity inventory-available">
+                          {formatInventoryQuantity(snapshot.available_quantity)}
+                        </td>
+                        <td data-label="源更新时间">
+                          <time dateTime={snapshot.source_updated_at}>
+                            {formatConnectionTime(snapshot.source_updated_at)}
+                          </time>
+                        </td>
+                        <td data-label="状态">
+                          <Badge tone={inventoryStatusTone(snapshot.inventory_status)}>
+                            {inventoryStatusLabel(snapshot.inventory_status)}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {inventorySnapshots.length > 50 && (
+                  <small className="inventory-snapshot-limit">
+                    当前显示最新 50 条，共 {inventorySnapshots.length} 条快照。
+                  </small>
+                )}
+              </div>
+            ) : (
+              <div className="integration-empty inventory-snapshot-empty">
+                <PackageCheck />
+                <strong>还没有库存快照</strong>
+                <span>
+                  {connection.status === "ACTIVE"
+                    ? "点击“立即同步”读取已选仓库；同名 SKU 会自动匹配。"
+                    : "先测试连接、选择仓库并激活，再执行首次同步。"}
+                </span>
+              </div>
+            )}
+          </section>
 
           {connection.provider_key === "fixture_wms" && (
             <section className="panel fixture-scenarios">
@@ -12298,11 +12748,15 @@ function AutomaticInventoryPanel({
             ))}
           </details>
           {pausePending && (
-            <Modal title="暂停 WMS 自动同步？" onClose={() => setPausePending(false)}>
+            <Modal
+              title={isInvenTree ? "暂停 InvenTree 连接？" : "暂停 WMS 自动同步？"}
+              onClose={() => setPausePending(false)}
+            >
               <div className="confirm-dialog-content">
                 <p>
-                  暂停后将关闭每 15
-                  分钟计划任务，不再拉取新库存。最后一次成功快照仍会保留，并按陈旧规则隐藏或标注。
+                  {isInvenTree
+                    ? "暂停后将停止该连接的手动同步入口，不再拉取新库存。最后一次成功快照仍会保留，并按陈旧规则隐藏或标注。"
+                    : "暂停后将关闭每 15 分钟计划任务，不再拉取新库存。最后一次成功快照仍会保留，并按陈旧规则隐藏或标注。"}
                 </p>
                 <div>
                   <Button variant="secondary" onClick={() => setPausePending(false)}>
@@ -12380,6 +12834,81 @@ function formatConnectionTime(value: string | null) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function safeHttpUrl(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const url = new URL(value.trim());
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    )
+      return "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+
+function defaultAutomaticConnectionDraft(
+  providerKey: AutomaticInventoryProvider,
+): AutomaticConnectionDraft {
+  return providerKey === "inventree"
+    ? {
+        providerKey,
+        name: "InvenTree 库存",
+        baseUrl: "http://localhost:8123",
+        sourceTimezone: "Asia/Shanghai",
+        token: "",
+        webhookSecret: "",
+      }
+    : {
+        providerKey,
+        name: "本地演示仓自动库存",
+        baseUrl: "",
+        sourceTimezone: "Asia/Shanghai",
+        token: "",
+        webhookSecret: "",
+      };
+}
+
+function inventoryProviderLabel(value: string) {
+  return (
+    {
+      inventree: "InvenTree",
+      fixture_wms: "本地演示 WMS",
+      csv: "CSV",
+    }[value] || value
+  );
+}
+
+function formatInventoryQuantity(value: string) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return value || "—";
+  return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 }).format(parsed);
+}
+
+function inventoryStatusLabel(value: string) {
+  return (
+    {
+      IN_STOCK: "有货",
+      LOW_STOCK: "低库存",
+      OUT_OF_STOCK: "缺货",
+      BACKORDER: "可预订",
+      UNKNOWN: "未知",
+    }[value] || value
+  );
+}
+
+function inventoryStatusTone(value: string): "success" | "warning" | "danger" | "neutral" {
+  if (value === "IN_STOCK") return "success";
+  if (["LOW_STOCK", "BACKORDER"].includes(value)) return "warning";
+  if (value === "OUT_OF_STOCK") return "danger";
+  return "neutral";
 }
 
 function fixtureScenarioLabel(scenario: FixtureScenario) {

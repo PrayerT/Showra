@@ -1,11 +1,14 @@
 import hashlib
+from io import BytesIO
 from unittest.mock import patch
 from urllib.parse import urlparse
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
+from PIL import Image
 from rest_framework.test import APIClient
 
 from domains.accounts.models import Notification, Organization, OrganizationMember, OrganizationRole
@@ -13,6 +16,10 @@ from domains.ai.models import GenerationJob, GenerationJobStatus, ModelRun
 from domains.ai.providers.base import ProviderResponseError
 from domains.ai.types import LogicalTask, ModelResponse, Usage
 from domains.assets.models import Asset, AssetType
+from domains.capture.batch_localization import (
+    apply_strict_exact_groups,
+    normalize_localization_result,
+)
 from domains.capture.models import (
     AudioTranscript,
     CaptureMedia,
@@ -63,6 +70,266 @@ def test_capture_list_requires_server_verified_organization_membership(tenant):
     assert allowed.status_code == 200
     assert allowed.data == []
     assert OrganizationMember.objects.filter(user=user).count() == 1
+
+
+def test_batch_localization_normalizes_qwen_boxes_without_trusting_coarse_grouping():
+    parsed = {
+        "objects": [
+            {
+                "object_id": "one",
+                "label": "泵候选",
+                "box_2d": [100, 200, 400, 500],
+            },
+            {
+                "object_id": "two",
+                "label": "泵候选",
+                "box_2d": [500, 100, 900, 450],
+            },
+        ],
+        "warnings": [],
+    }
+
+    pending = normalize_localization_result(parsed, auto_merge=True)
+    separate = normalize_localization_result(parsed, auto_merge=False)
+
+    assert pending["objects"][0]["box"] == {
+        "left": 0.1,
+        "top": 0.2,
+        "right": 0.4,
+        "bottom": 0.5,
+    }
+    assert [item["group_id"] for item in pending["objects"]] == ["A", "B"]
+    assert [item["group_id"] for item in separate["objects"]] == ["A", "B"]
+    assert pending["objects"][0]["exact_match_status"] == "PENDING"
+    assert pending["source_type"] == "inferred"
+
+
+def test_batch_localization_never_exposes_english_hint_labels():
+    parsed = {
+        "objects": [
+            {
+                "object_id": "mouse",
+                "label": "Razer gaming mouse",
+                "box_2d": [100, 100, 400, 500],
+            },
+            {
+                "object_id": "unknown",
+                "label": "industrial widget",
+                "box_2d": [500, 100, 900, 500],
+            },
+        ],
+        "warnings": [],
+    }
+
+    result = normalize_localization_result(parsed, auto_merge=False)
+
+    assert [item["hint_label"] for item in result["objects"]] == ["鼠标", "待确认产品"]
+
+
+def _exact_assessment(object_id: str, group: str, **overrides):
+    return {
+        "object_id": object_id,
+        "exact_group_key": group,
+        "exact_match_confidence": 0.995,
+        "evidence_quality": "GOOD",
+        "product_type": "external gear",
+        "outline_signature": "round 12-tooth outline",
+        "size_signature": "diameter ratio 1.0",
+        "interface_signature": "round center bore",
+        "marking_signature": "none-visible",
+        "variant_signature": "dark steel finish",
+        "exact_match_checks": {
+            "same_product_type": True,
+            "same_outline": True,
+            "same_size": True,
+            "same_interface": True,
+            "same_marking": True,
+            "same_variant": True,
+            "no_visible_conflict": True,
+            "sufficient_evidence": True,
+        },
+        "conflicts": [],
+        **overrides,
+    }
+
+
+def test_strict_grouping_merges_only_complete_identical_fingerprints():
+    detected = normalize_localization_result(
+        {
+            "objects": [
+                {"object_id": "one", "label": "齿轮", "box_2d": [0, 0, 400, 400]},
+                {"object_id": "two", "label": "齿轮", "box_2d": [500, 0, 900, 400]},
+            ],
+            "warnings": [],
+        },
+        auto_merge=True,
+    )["objects"]
+
+    merged = apply_strict_exact_groups(
+        detected,
+        {"objects": [_exact_assessment("one", "gear"), _exact_assessment("two", "gear")]},
+    )
+    different = apply_strict_exact_groups(
+        detected,
+        {
+            "objects": [
+                _exact_assessment("one", "gear"),
+                _exact_assessment(
+                    "two",
+                    "gear",
+                    outline_signature="round 14-tooth outline",
+                    conflicts=["tooth count differs"],
+                ),
+            ]
+        },
+    )
+    uncertain = apply_strict_exact_groups(
+        detected,
+        {
+            "objects": [
+                _exact_assessment("one", "gear"),
+                _exact_assessment("two", "gear", evidence_quality="PARTIAL"),
+            ]
+        },
+    )
+
+    assert [item["group_id"] for item in merged] == ["A", "A"]
+    assert [item["exact_match_status"] for item in merged] == ["CONFIRMED", "CONFIRMED"]
+    assert [item["group_id"] for item in different] == ["A", "B"]
+    assert [item["group_id"] for item in uncertain] == ["A", "B"]
+
+
+@pytest.mark.django_db
+@override_settings(SHOWRA_MODEL_PROVIDER="mock")
+def test_batch_localization_endpoint_returns_interactive_inferred_groups(tenant):
+    _, organization, client = tenant
+    buffer = BytesIO()
+    Image.new("RGB", (1000, 1000), "white").save(buffer, format="PNG")
+    body = buffer.getvalue()
+    checksum = hashlib.sha256(body).hexdigest()
+
+    response = client.post(
+        reverse("capture-batch-localize"),
+        {
+            "image": SimpleUploadedFile("batch.png", body, content_type="image/png"),
+            "mime_type": "image/png",
+            "checksum": checksum,
+            "auto_merge": "true",
+        },
+        format="multipart",
+        HTTP_IDEMPOTENCY_KEY="batch-localize-one",
+        HTTP_X_ORGANIZATION_ID=str(organization.id),
+    )
+
+    assert response.status_code == 200
+    assert response.data["source_type"] == "inferred"
+    assert response.data["group_count"] == 5
+    assert response.data["strict_grouping_available"] is True
+    assert [item["group_id"] for item in response.data["objects"]] == ["A", "B", "C", "D", "E"]
+    assert all(item["exact_match_status"] == "PENDING" for item in response.data["objects"])
+    assert response.data["objects"][0]["hint_label"] == "液压泵候选"
+    job = GenerationJob.objects.get(id=response.data["job_id"])
+    assert job.status == GenerationJobStatus.SUCCEEDED
+    runs = ModelRun.objects.filter(job=job)
+    assert runs.count() == 1
+    assert runs.get().logical_task == LogicalTask.BATCH_OBJECT_LOCALIZATION
+    assert all(run.schema_valid for run in runs)
+
+    grouping = client.post(
+        reverse("capture-batch-group-exact"),
+        {
+            "image": SimpleUploadedFile("batch.png", body, content_type="image/png"),
+            "mime_type": "image/png",
+            "checksum": checksum,
+            "localization_job_id": response.data["job_id"],
+        },
+        format="multipart",
+        HTTP_IDEMPOTENCY_KEY="batch-group-one",
+        HTTP_X_ORGANIZATION_ID=str(organization.id),
+    )
+    assert grouping.status_code == 200
+    assert grouping.data["group_count"] == 3
+    assert grouping.data["auto_merge_applied"] is True
+    assert [item["group_id"] for item in grouping.data["objects"]] == [
+        "A",
+        "A",
+        "A",
+        "B",
+        "C",
+    ]
+    grouping_job = GenerationJob.objects.get(id=grouping.data["job_id"])
+    assert grouping_job.logical_task == LogicalTask.BATCH_EXACT_GROUPING
+    grouping_run = ModelRun.objects.get(job=grouping_job)
+    assert grouping_run.logical_task == LogicalTask.BATCH_EXACT_GROUPING
+    assert grouping_run.schema_valid
+
+    replay = client.post(
+        reverse("capture-batch-localize"),
+        {
+            "image": SimpleUploadedFile("batch.png", body, content_type="image/png"),
+            "mime_type": "image/png",
+            "checksum": checksum,
+            "auto_merge": "true",
+        },
+        format="multipart",
+        HTTP_IDEMPOTENCY_KEY="batch-localize-one",
+        HTTP_X_ORGANIZATION_ID=str(organization.id),
+    )
+    assert replay.status_code == 200
+    assert replay.data["job_id"] == response.data["job_id"]
+    assert ModelRun.objects.filter(job=job).count() == 1
+
+    grouping_replay = client.post(
+        reverse("capture-batch-group-exact"),
+        {
+            "image": SimpleUploadedFile("batch.png", body, content_type="image/png"),
+            "mime_type": "image/png",
+            "checksum": checksum,
+            "localization_job_id": response.data["job_id"],
+        },
+        format="multipart",
+        HTTP_IDEMPOTENCY_KEY="batch-group-one",
+        HTTP_X_ORGANIZATION_ID=str(organization.id),
+    )
+    assert grouping_replay.status_code == 200
+    assert grouping_replay.data["job_id"] == grouping.data["job_id"]
+    assert ModelRun.objects.filter(job=grouping_job).count() == 1
+
+
+@pytest.mark.django_db
+def test_media_presign_accepts_group_bounding_box(tenant):
+    _, organization, client = tenant
+    session = CaptureSession.objects.create(organization=organization, profile="FAST")
+    body = b"\x89PNG\r\n\x1a\nshowra-group-image"
+    checksum = hashlib.sha256(body).hexdigest()
+
+    response = client.post(
+        reverse("capture-media-presign", args=[session.id]),
+        {
+            "media_type": "IMAGE",
+            "capture_angle": "MAIN",
+            "subject_left": 0.1,
+            "subject_top": 0.2,
+            "subject_right": 0.7,
+            "subject_bottom": 0.8,
+            "filename": "batch.png",
+            "mime_type": "image/png",
+            "checksum": checksum,
+        },
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="batch-box-presign",
+        HTTP_X_ORGANIZATION_ID=str(organization.id),
+    )
+
+    assert response.status_code == 201
+    media = CaptureMedia.objects.get(id=response.data["media_id"])
+    assert media.metadata["subject_hint"] == {
+        "type": "box",
+        "left": 0.1,
+        "top": 0.2,
+        "right": 0.7,
+        "bottom": 0.8,
+    }
 
 
 @pytest.mark.django_db(transaction=True)

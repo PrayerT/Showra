@@ -31,6 +31,7 @@ class ShowraState extends ChangeNotifier {
       currentProduct,
       nextQuestion;
   bool ready = false, busy = false;
+  bool batchCaptureEnabled = false;
   bool fastIntakeInProgress = false;
   int fastIntakePendingCount = 0;
   String fastIntakeError = '';
@@ -261,6 +262,11 @@ class ShowraState extends ChangeNotifier {
     }
   }
 
+  void setBatchCapture(bool enabled) {
+    batchCaptureEnabled = enabled;
+    notifyListeners();
+  }
+
   Future<String> createDetachedSession(String profile) async {
     final data = Map<String, dynamic>.from(
       await request(
@@ -345,6 +351,10 @@ class ShowraState extends ChangeNotifier {
     String captureAngle = '',
     double? subjectX,
     double? subjectY,
+    double? subjectLeft,
+    double? subjectTop,
+    double? subjectRight,
+    double? subjectBottom,
   }) async {
     if (currentSessionId == null) throw ApiException('请先创建采集会话');
     return _uploadFileForSession(
@@ -354,8 +364,32 @@ class ShowraState extends ChangeNotifier {
       captureAngle: captureAngle,
       subjectX: subjectX,
       subjectY: subjectY,
+      subjectLeft: subjectLeft,
+      subjectTop: subjectTop,
+      subjectRight: subjectRight,
+      subjectBottom: subjectBottom,
     );
   }
+
+  Future<Map<String, dynamic>> uploadFileForSession(
+    String sessionId,
+    XFile file, {
+    String mediaType = 'IMAGE',
+    String captureAngle = '',
+    double? subjectLeft,
+    double? subjectTop,
+    double? subjectRight,
+    double? subjectBottom,
+  }) => _uploadFileForSession(
+    sessionId,
+    file,
+    mediaType: mediaType,
+    captureAngle: captureAngle,
+    subjectLeft: subjectLeft,
+    subjectTop: subjectTop,
+    subjectRight: subjectRight,
+    subjectBottom: subjectBottom,
+  );
 
   Future<Map<String, dynamic>> _uploadFileForSession(
     String sessionId,
@@ -364,6 +398,10 @@ class ShowraState extends ChangeNotifier {
     String captureAngle = '',
     double? subjectX,
     double? subjectY,
+    double? subjectLeft,
+    double? subjectTop,
+    double? subjectRight,
+    double? subjectBottom,
   }) async {
     final bytes = await file.readAsBytes();
     final mime =
@@ -382,6 +420,10 @@ class ShowraState extends ChangeNotifier {
       'angle': captureAngle,
       'subject_x': subjectX,
       'subject_y': subjectY,
+      'subject_left': subjectLeft,
+      'subject_top': subjectTop,
+      'subject_right': subjectRight,
+      'subject_bottom': subjectBottom,
     };
     try {
       return await _upload(bytes, task);
@@ -412,6 +454,12 @@ class ShowraState extends ChangeNotifier {
           'capture_angle': task['angle'],
         if (task['subject_x'] != null) 'subject_x': task['subject_x'],
         if (task['subject_y'] != null) 'subject_y': task['subject_y'],
+        if (task['subject_left'] != null) 'subject_left': task['subject_left'],
+        if (task['subject_top'] != null) 'subject_top': task['subject_top'],
+        if (task['subject_right'] != null)
+          'subject_right': task['subject_right'],
+        if (task['subject_bottom'] != null)
+          'subject_bottom': task['subject_bottom'],
         'filename': task['name'],
         'mime_type': task['mime'],
         'checksum': sha256.convert(bytes).toString(),
@@ -522,6 +570,165 @@ class ShowraState extends ChangeNotifier {
     currentJobId = data['id'];
     notifyListeners();
     return data;
+  }
+
+  Future<Map<String, dynamic>> localizeBatchPhoto(
+    XFile photo, {
+    required bool autoMerge,
+  }) async {
+    final bytes = await photo.readAsBytes();
+    final extension = photo.name.toLowerCase();
+    final mime =
+        photo.mimeType ??
+        (extension.endsWith('.png')
+            ? 'image/png'
+            : extension.endsWith('.webp')
+            ? 'image/webp'
+            : 'image/jpeg');
+    final checksum = sha256.convert(bytes).toString();
+    final requestKey = idempotency('batch-localize');
+    final filename = photo.name.trim().isEmpty
+        ? 'showra-upload.jpg'
+        : photo.name;
+
+    Future<http.Response> send() async {
+      final outgoing = http.MultipartRequest(
+        'POST',
+        Uri.parse('$apiBase/capture/batch-localize'),
+      );
+      outgoing.headers.addAll({
+        'Accept': 'application/json',
+        if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+        if (organizationId != null) 'X-Organization-ID': organizationId!,
+        'Idempotency-Key': requestKey,
+      });
+      outgoing.fields.addAll({
+        'mime_type': mime,
+        'checksum': checksum,
+        'auto_merge': autoMerge.toString(),
+      });
+      outgoing.files.add(
+        http.MultipartFile.fromBytes('image', bytes, filename: filename),
+      );
+      return http.Response.fromStream(await outgoing.send());
+    }
+
+    var response = await send();
+    if (response.statusCode == 401 && await _refreshAccessToken()) {
+      response = await send();
+    }
+    if (response.statusCode >= 300) {
+      dynamic payload;
+      try {
+        payload = jsonDecode(response.body);
+      } catch (_) {
+        payload = {'message': '识别失败（${response.statusCode}）'};
+      }
+      final details = payload is Map ? payload['details'] : null;
+      throw ApiException(_message(details ?? payload));
+    }
+    return Map<String, dynamic>.from(jsonDecode(response.body));
+  }
+
+  Future<Map<String, dynamic>> groupExactBatchPhoto(
+    XFile photo, {
+    required String localizationJobId,
+  }) async {
+    final bytes = await photo.readAsBytes();
+    final extension = photo.name.toLowerCase();
+    final mime =
+        photo.mimeType ??
+        (extension.endsWith('.png')
+            ? 'image/png'
+            : extension.endsWith('.webp')
+            ? 'image/webp'
+            : 'image/jpeg');
+    final checksum = sha256.convert(bytes).toString();
+    final requestKey = idempotency('batch-group-exact');
+    final filename = photo.name.trim().isEmpty
+        ? 'showra-upload.jpg'
+        : photo.name;
+
+    Future<http.Response> send() async {
+      final outgoing = http.MultipartRequest(
+        'POST',
+        Uri.parse('$apiBase/capture/batch-group-exact'),
+      );
+      outgoing.headers.addAll({
+        'Accept': 'application/json',
+        if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+        if (organizationId != null) 'X-Organization-ID': organizationId!,
+        'Idempotency-Key': requestKey,
+      });
+      outgoing.fields.addAll({
+        'mime_type': mime,
+        'checksum': checksum,
+        'localization_job_id': localizationJobId,
+      });
+      outgoing.files.add(
+        http.MultipartFile.fromBytes('image', bytes, filename: filename),
+      );
+      return http.Response.fromStream(await outgoing.send());
+    }
+
+    var response = await send();
+    if (response.statusCode == 401 && await _refreshAccessToken()) {
+      response = await send();
+    }
+    if (response.statusCode >= 300) {
+      dynamic payload;
+      try {
+        payload = jsonDecode(response.body);
+      } catch (_) {
+        payload = {'message': '同款核对失败（${response.statusCode}）'};
+      }
+      throw ApiException(_message(payload));
+    }
+    return Map<String, dynamic>.from(jsonDecode(response.body));
+  }
+
+  Future<Map<String, dynamic>> submitBatchGroup({
+    required String sessionId,
+    required XFile photo,
+    XFile? audio,
+    required double left,
+    required double top,
+    required double right,
+    required double bottom,
+  }) async {
+    final session = Map<String, dynamic>.from(
+      await request('/capture-sessions/$sessionId'),
+    );
+    final status = session['status']?.toString();
+    if (status == 'PROCESSING' ||
+        status == 'REVIEW_READY' ||
+        status == 'COMPLETED' ||
+        status == 'NEEDS_INPUT') {
+      final latestJob = session['latest_job'];
+      return latestJob is Map
+          ? Map<String, dynamic>.from(latestJob)
+          : <String, dynamic>{'session_id': sessionId, 'status': status};
+    }
+    await uploadFileForSession(
+      sessionId,
+      photo,
+      captureAngle: 'MAIN',
+      subjectLeft: left,
+      subjectTop: top,
+      subjectRight: right,
+      subjectBottom: bottom,
+    );
+    if (audio != null) {
+      await uploadFileForSession(sessionId, audio, mediaType: 'AUDIO');
+    }
+    return Map<String, dynamic>.from(
+      await request(
+        '/capture-sessions/$sessionId/finalize',
+        method: 'POST',
+        headers: {'Idempotency-Key': idempotency('batch-finalize')},
+        body: {},
+      ),
+    );
   }
 
   void beginFastIntake(Future<String> sessionId, XFile photo, {XFile? audio}) {

@@ -197,3 +197,28 @@ SHOWRA_CATALOG_SERVICE_TOKEN_MAX_AGE_SECONDS = env.int(
     "SHOWRA_CATALOG_SERVICE_TOKEN_MAX_AGE_SECONDS",
     default=300,
 )
+
+# Pilot managed-inventory runtime. These values are intentionally server-only:
+# the owner experience never receives or submits the underlying WMS endpoint or
+# credential. A single configured runtime must be bound to exactly one Showra
+# organization so its inventory cannot be exposed across tenants.
+SHOWRA_MANAGED_INVENTORY_ORGANIZATION = env(
+    "SHOWRA_MANAGED_INVENTORY_ORGANIZATION",
+    default="",
+)
+SHOWRA_MANAGED_INVENTORY_BASE_URL = env(
+    "SHOWRA_MANAGED_INVENTORY_BASE_URL",
+    default="",
+)
+SHOWRA_MANAGED_INVENTORY_API_TOKEN = env(
+    "SHOWRA_MANAGED_INVENTORY_API_TOKEN",
+    default="",
+)
+SHOWRA_MANAGED_INVENTORY_SOURCE_TIMEZONE = env(
+    "SHOWRA_MANAGED_INVENTORY_SOURCE_TIMEZONE",
+    default="Asia/Shanghai",
+)
+SHOWRA_MANAGED_INVENTORY_VERIFY_SSL = env.bool(
+    "SHOWRA_MANAGED_INVENTORY_VERIFY_SSL",
+    default=True,
+)

@@ -21,7 +21,19 @@ from domains.accounts.models import AuditLog, OrganizationMember
 from domains.common.api import OrganizationContextMixin, idempotent_create, json_safe
 from domains.products.models import Product, ProductVariant
 
-from .automation import evaluate_inventory_alerts, test_provider_connection
+from .automation import (
+    complete_inventory_sync,
+    evaluate_inventory_alerts,
+    pull_provider_inventory,
+    test_provider_connection,
+)
+from .managed_inventory import (
+    ManagedInventoryError,
+    enable_managed_inventory,
+    managed_inventory_status,
+    managed_inventory_sync_payload,
+    run_managed_inventory_sync,
+)
 from .models import (
     ExternalSkuMapping,
     ExternalSystemConnection,
@@ -46,6 +58,7 @@ from .serializers import (
     ExternalSystemConnectionSerializer,
     IntegrationMappingErrorSerializer,
     IntegrationScheduleSerializer,
+    IntegrationSyncRequestSerializer,
     IntegrationSyncRunSerializer,
     IntegrationWebhookInboxSerializer,
     InventoryAlertRuleSerializer,
@@ -53,10 +66,11 @@ from .serializers import (
     InventoryDisplayPolicySerializer,
     InventorySnapshotSerializer,
 )
-from .services import import_inventory_records, parse_inventory_csv
+from .services import auto_map_exact_skus, import_inventory_records, parse_inventory_csv
 from .tasks import process_inventory_webhook, sync_inventory_connection
 
 WRITE_ROLES = {"OWNER", "ADMIN"}
+MANAGED_INVENTORY_WRITE_ROLES = {"OWNER"}
 
 
 def _safe_csv_text(value):
@@ -109,6 +123,74 @@ def _connection_queryset(organization):
         snapshot_count=Count("inventory_snapshots", distinct=True),
         sync_run_count=Count("sync_runs", distinct=True),
     )
+
+
+def _managed_inventory_error_response(organization, error):
+    messages = {
+        "MANAGED_INVENTORY_NOT_ENABLED": "请先启用托管仓库。",
+        "MANAGED_INVENTORY_SYNC_BUSY": "库存正在同步，请稍后再试。",
+        "MANAGED_INVENTORY_UNAVAILABLE": "托管仓库暂时不可用，请重试或联系平台服务人员。",
+    }
+    return Response(
+        {
+            "code": error.code,
+            "message": messages.get(
+                error.code,
+                "托管仓库操作失败，请稍后重试。",
+            ),
+            **managed_inventory_status(organization),
+        },
+        status=error.http_status,
+    )
+
+
+class ManagedInventoryStatusView(OrganizationContextMixin, APIView):
+    def get(self, request):
+        return Response(managed_inventory_status(request.organization))
+
+
+class ManagedInventoryEnableView(OrganizationContextMixin, APIView):
+    required_roles = MANAGED_INVENTORY_WRITE_ROLES
+
+    def post(self, request):
+        def create():
+            try:
+                _, run = enable_managed_inventory(
+                    organization=request.organization,
+                    actor=request.user,
+                )
+            except ManagedInventoryError as error:
+                return _managed_inventory_error_response(request.organization, error)
+            return Response(
+                {
+                    **managed_inventory_status(request.organization),
+                    "sync": managed_inventory_sync_payload(run),
+                }
+            )
+
+        return idempotent_create(request, create, organization=request.organization)
+
+
+class ManagedInventorySyncView(OrganizationContextMixin, APIView):
+    required_roles = MANAGED_INVENTORY_WRITE_ROLES
+
+    def post(self, request):
+        def create():
+            try:
+                run = run_managed_inventory_sync(
+                    organization=request.organization,
+                    actor=request.user,
+                )
+            except ManagedInventoryError as error:
+                return _managed_inventory_error_response(request.organization, error)
+            return Response(
+                {
+                    **managed_inventory_status(request.organization),
+                    "sync": managed_inventory_sync_payload(run),
+                }
+            )
+
+        return idempotent_create(request, create, organization=request.organization)
 
 
 class ExternalSystemConnectionListCreateView(OrganizationContextMixin, APIView):
@@ -267,30 +349,126 @@ class ExternalSystemConnectionSyncView(OrganizationContextMixin, APIView):
     required_roles = WRITE_ROLES
 
     def post(self, request, connection_id):
+        request_serializer = IntegrationSyncRequestSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+        sync_mode = request_serializer.validated_data["mode"]
+        should_auto_map = request_serializer.validated_data["auto_map_exact_skus"]
         connection = get_object_or_404(
             ExternalSystemConnection,
             id=connection_id,
             organization=request.organization,
             status="ACTIVE",
         )
+        if sync_mode == "IMMEDIATE" and connection.provider_key != "inventree":
+            raise ValidationError({"mode": "IMMEDIATE 同步当前仅支持 InvenTree 连接。"})
 
         def create():
-            busy = connection.sync_runs.filter(
+            locked_connection = ExternalSystemConnection.objects.select_for_update().get(
+                id=connection.id,
+                organization=request.organization,
+                status="ACTIVE",
+            )
+            busy = locked_connection.sync_runs.filter(
                 status__in=[SyncRunStatus.RUNNING, SyncRunStatus.RETRYING]
             ).exists()
             if busy:
                 raise ValidationError({"sync": "该连接已有同步任务正在运行或等待重试。"})
             run = IntegrationSyncRun.objects.create(
                 organization=request.organization,
-                connection=connection,
+                connection=locked_connection,
                 type=SyncRunType.PROVIDER_PULL,
                 status=SyncRunStatus.RUNNING,
                 initiated_by=request.user,
             )
-            transaction.on_commit(lambda: sync_inventory_connection.delay(str(run.id)))
+            if sync_mode == "ASYNC":
+                transaction.on_commit(lambda: sync_inventory_connection.delay(str(run.id)))
+                return Response(
+                    IntegrationSyncRunSerializer(run).data,
+                    status=status.HTTP_202_ACCEPTED,
+                )
+
+            try:
+                pulled = pull_provider_inventory(locked_connection)
+                if not isinstance(pulled, dict) or not isinstance(pulled.get("records"), list):
+                    raise InventoryProviderError(
+                        "Inventory provider returned an invalid pull response",
+                        retryable=True,
+                        code="INVALID_RESPONSE",
+                    )
+                records = pulled["records"]
+                with transaction.atomic():
+                    auto_mappings_created = (
+                        auto_map_exact_skus(
+                            connection=locked_connection,
+                            records=records,
+                        )
+                        if should_auto_map
+                        else 0
+                    )
+                    result = complete_inventory_sync(
+                        run=run,
+                        payloads=records,
+                        next_cursor=pulled.get("next_cursor"),
+                        replace_existing=bool(pulled.get("full_snapshot", False)),
+                    )
+            except (InventoryProviderError, SecretStoreError) as error:
+                now = timezone.now()
+                error_code = str(getattr(error, "code", type(error).__name__))[:80]
+                locked_connection.last_error_at = now
+                locked_connection.last_error_code = error_code
+                locked_connection.last_health = {
+                    "healthy": False,
+                    "error_code": error_code,
+                    "checked_at": now.isoformat(),
+                }
+                locked_connection.save(
+                    update_fields=[
+                        "last_error_at",
+                        "last_error_code",
+                        "last_health",
+                        "updated_at",
+                    ]
+                )
+                run.status = SyncRunStatus.FAILED
+                run.error_summary = {
+                    "code": error_code,
+                    "message": str(error),
+                }
+                run.finished_at = now
+                run.save(
+                    update_fields=[
+                        "status",
+                        "error_summary",
+                        "finished_at",
+                        "updated_at",
+                    ]
+                )
+                response_status = (
+                    status.HTTP_502_BAD_GATEWAY
+                    if isinstance(error, InventoryProviderError) and error.retryable
+                    else status.HTTP_400_BAD_REQUEST
+                )
+                return Response(
+                    {
+                        "message": "InvenTree 同步失败，请检查连接配置或服务状态后重试。",
+                        "error_code": error_code,
+                        "run": IntegrationSyncRunSerializer(run).data,
+                    },
+                    status=response_status,
+                )
+
+            run.result = {
+                **result,
+                "auto_mappings_created": auto_mappings_created,
+                "snapshot_count": InventorySnapshot.objects.filter(
+                    organization=request.organization,
+                    connection=locked_connection,
+                ).count(),
+            }
+            run.save(update_fields=["result", "updated_at"])
             return Response(
                 IntegrationSyncRunSerializer(run).data,
-                status=status.HTTP_202_ACCEPTED,
+                status=status.HTTP_200_OK,
             )
 
         return idempotent_create(request, create, organization=request.organization)

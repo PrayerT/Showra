@@ -1,0 +1,94 @@
+name: ${COMPOSE_PROJECT_NAME:-showra-inventree}
+
+services:
+  db:
+    image: ${INVENTREE_POSTGRES_IMAGE:-docker.m.daocloud.io/library/postgres:17-alpine}
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdb
+      POSTGRES_DB: ${INVENTREE_DB_NAME:?Set INVENTREE_DB_NAME in .env}
+      POSTGRES_USER: ${INVENTREE_DB_USER:?Set INVENTREE_DB_USER in .env}
+      POSTGRES_PASSWORD: ${INVENTREE_DB_PASSWORD:?Set INVENTREE_DB_PASSWORD in .env}
+    volumes:
+      - inventree_db:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\"",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  cache:
+    image: ${INVENTREE_REDIS_IMAGE:-docker.m.daocloud.io/library/redis:7-alpine}
+    command: redis-server --appendonly yes
+    volumes:
+      - inventree_cache:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  server:
+    image: ${INVENTREE_IMAGE:-inventree/inventree}:${INVENTREE_TAG:-1.5.0}
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    volumes:
+      - inventree_data:/home/inventree/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/', timeout=5).read()",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  worker:
+    image: ${INVENTREE_IMAGE:-inventree/inventree}:${INVENTREE_TAG:-1.5.0}
+    command: invoke worker
+    env_file:
+      - .env
+    depends_on:
+      server:
+        condition: service_healthy
+    volumes:
+      - inventree_data:/home/inventree/data
+    restart: unless-stopped
+
+  proxy:
+    image: ${INVENTREE_CADDY_IMAGE:-docker.m.daocloud.io/library/caddy:2-alpine}
+    environment:
+      INVENTREE_SERVER: http://server:8000
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${INVENTREE_HTTP_PORT:-8123}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - inventree_data:/srv/inventree:ro
+      - inventree_caddy_data:/data
+      - inventree_caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  inventree_db:
+  inventree_cache:
+  inventree_data:
+  inventree_caddy_data:
+  inventree_caddy_config:

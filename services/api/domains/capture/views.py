@@ -19,6 +19,7 @@ from domains.ai.serializers import GenerationJobSerializer
 from domains.assets.storage.local import _save_private, decode_upload_token, resolve_private_path
 from domains.common.api import OrganizationContextMixin, idempotent_create
 
+from .batch_localization import group_batch_image_exact, localize_batch_image
 from .models import (
     CaptureAnswer,
     CaptureMedia,
@@ -28,6 +29,8 @@ from .models import (
 )
 from .serializers import (
     CAPTURE_ANGLES,
+    BatchExactGroupingSerializer,
+    BatchObjectLocalizationSerializer,
     CaptureAnswerInputSerializer,
     CaptureAnswerSerializer,
     CaptureSessionCreateSerializer,
@@ -54,6 +57,46 @@ def _session_for_request(request, session_id):
         id=session_id,
         organization=request.organization,
     )
+
+
+class BatchObjectLocalizationView(OrganizationContextMixin, APIView):
+    required_roles = CAPTURE_WRITE_ROLES
+
+    def post(self, request):
+        idempotency_key = request.headers.get("Idempotency-Key", "").strip()
+        if not idempotency_key:
+            raise ValidationError({"idempotency_key": "识别请求必须提供 Idempotency-Key。"})
+        if len(idempotency_key) > 255:
+            raise ValidationError({"idempotency_key": "Idempotency-Key 不能超过 255 个字符。"})
+        serializer = BatchObjectLocalizationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = localize_batch_image(
+            organization=request.organization,
+            actor=request.user,
+            idempotency_key=idempotency_key,
+            **serializer.validated_data,
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class BatchExactGroupingView(OrganizationContextMixin, APIView):
+    required_roles = CAPTURE_WRITE_ROLES
+
+    def post(self, request):
+        idempotency_key = request.headers.get("Idempotency-Key", "").strip()
+        if not idempotency_key:
+            raise ValidationError({"idempotency_key": "同款核对必须提供 Idempotency-Key。"})
+        if len(idempotency_key) > 255:
+            raise ValidationError({"idempotency_key": "Idempotency-Key 不能超过 255 个字符。"})
+        serializer = BatchExactGroupingSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        result = group_batch_image_exact(
+            organization=request.organization,
+            actor=request.user,
+            idempotency_key=idempotency_key,
+            **serializer.validated_data,
+        )
+        return Response(result, status=status.HTTP_200_OK)
 
 
 class CaptureSessionListCreateView(OrganizationContextMixin, APIView):

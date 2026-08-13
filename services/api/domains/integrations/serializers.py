@@ -1,3 +1,5 @@
+from urllib.parse import urlparse
+
 from rest_framework import serializers
 
 from .config_security import find_sensitive_config_keys, redact_sensitive_config
@@ -90,6 +92,28 @@ class ExternalSystemConnectionSerializer(serializers.ModelSerializer):
             )
         return value
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        provider_key = attrs.get(
+            "provider_key",
+            self.instance.provider_key if self.instance is not None else "",
+        )
+        config = attrs.get(
+            "config",
+            self.instance.config if self.instance is not None else {},
+        )
+        if provider_key == "inventree":
+            parsed = urlparse(str((config or {}).get("base_url", "")))
+            if parsed.username is not None or parsed.password is not None:
+                raise serializers.ValidationError(
+                    {"config": {"base_url": "InvenTree 地址不能包含用户名或密码。"}}
+                )
+            if parsed.query or parsed.fragment:
+                raise serializers.ValidationError(
+                    {"config": {"base_url": "InvenTree 地址不能包含查询参数或片段。"}}
+                )
+        return attrs
+
 
 class ExternalSkuMappingSerializer(serializers.ModelSerializer):
     sku = serializers.CharField(source="variant.sku", read_only=True)
@@ -142,6 +166,21 @@ class IntegrationSyncRunSerializer(serializers.ModelSerializer):
     class Meta:
         model = IntegrationSyncRun
         exclude = ["organization"]
+
+
+class IntegrationSyncRequestSerializer(serializers.Serializer):
+    mode = serializers.ChoiceField(
+        choices=("ASYNC", "IMMEDIATE"),
+        default="ASYNC",
+    )
+    auto_map_exact_skus = serializers.BooleanField(default=False)
+
+    def validate(self, attrs):
+        if attrs["auto_map_exact_skus"] and attrs["mode"] != "IMMEDIATE":
+            raise serializers.ValidationError(
+                {"auto_map_exact_skus": "自动精确映射仅支持 IMMEDIATE 同步模式。"}
+            )
+        return attrs
 
 
 class IntegrationScheduleSerializer(serializers.Serializer):

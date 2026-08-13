@@ -84,6 +84,7 @@ def sync_inventory_connection(run_id):
             run=run,
             payloads=result.get("records", []),
             next_cursor=result.get("next_cursor"),
+            replace_existing=bool(result.get("full_snapshot", False)),
         )
     except Exception as error:
         _record_failure(run, error)
