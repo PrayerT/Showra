@@ -35,6 +35,16 @@ apps/mobile_flutter/ios/Flutter/ephemeral/
 
 # Local infrastructure
 .data/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
 
 # Local test and review artifacts
 .tmp/
