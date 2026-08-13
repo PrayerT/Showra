@@ -101,6 +101,7 @@ Django 应用按领域拆分为 `domains/`（products、pages、assets、capture
 | Growth Web | `apps/growth_web/AGENTS.md`、`design-system/showra-growth/MASTER.md` |
 | 跨域契约 | `docs/growth/api/`（product-fact、product-portfolio 契约）、`packages/contracts/src/`（先改 Schema 和契约测试，再改生产/消费方） |
 | 执行模式/发送边界 | `docs/growth/slice-7-live-shadow-foundation.md`、各 slice 验收文档（`docs/growth/slice-*.md`） |
+| 融资 BP | `docs/bp/README.md`（当前版 = `CAPSTONE.md`；改 BP 前先读 README 的数字纪律） |
 
 ## 工程注意
 
