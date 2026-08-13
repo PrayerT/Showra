@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-12 04:14 CST（UTC+08:00）
+更新时间：2026-08-14 00:00 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -29,8 +29,13 @@ AccountResearcher 自主搜索
 → 低频真实发送、事件、一次跟进和 Handoff
 ```
 
-截至本次记录（2026-08-11）：
+截至本次记录（2026-08-14）：
 
+- 2026-08-14 已在当前阿里云账号的 `cn-beijing` 新建 Showra 专用 Resource Group、VPC、四个
+  vSwitch、两个安全组、私有远程 state Bucket，并创建 Catalog、Growth、InvenTree 三套物理独立的
+  PostgreSQL 16 RDS。所有 OpenTofu apply 都是纯新增，既有其他项目资源未被引用或修改。当前只是
+  `FOUNDATION_AND_DATA_CREATED`，尚未部署 Growth 应用/Worker、创建业务账号或迁移数据；真实外发与
+  客户侧副作用仍为 0。TableStore state lock 因账号服务未启用而保持关闭，当前仅允许单操作员执行 IaC。
 - 2026-08-12 已按甲方最新口径完成最短真实 Demo 链：正式 LIVE Study
   `b03b5470-b966-485c-a1b7-46b96736440c` 的 CNInfo 搜索产出候选
   `1488edee-4786-4745-9f08-bf0f62360df3`（扬州海昌新材股份有限公司），并从公开半年报

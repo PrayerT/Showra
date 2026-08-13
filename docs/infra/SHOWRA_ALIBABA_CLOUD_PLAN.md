@@ -1,7 +1,7 @@
 # Showra 阿里云基础设施筹备方案
 
-状态：`PLAN_ONLY / NO_CLOUD_MUTATION`
-更新日期：2026-08-13
+状态：`DEPLOYMENT_IN_PROGRESS / FOUNDATION_AND_DATA_CREATED`
+更新日期：2026-08-14
 适用范围：Showra WMS、Catalog、Growth 有限 Pilot 及后续生产化
 
 ## 1. 不可触碰边界
@@ -15,19 +15,20 @@ Showra 只允许操作同时满足以下条件的新资源：
 1. 资源是在本方案审批后专门为 Showra 新建的。
 2. 资源已进入 Showra IaC state 和资源清单。
 3. 资源带有 `Project=Showra`、`Environment=pilot|staging|production` 和
-   `ManagedBy=IaC` 标签。
+   `ManagedBy=OpenTofu` 标签。
 4. 每次云端变更都必须使用 IaC state 中的精确资源 ID allowlist；禁止按名称前缀、
    地域或“全部资源”做批量变更。
 
-任何云端创建或修改均不在本文档的授权范围内。
+用户已于 2026-08-13 授权在当前账号内直接部署 Showra 专用资源；该授权不包含任何既有资源，
+也不自动授权域名变更、第三方客户触达或真实外发。
 
 ## 2. 选型结论
 
-- 首选为 Showra 创建独立的阿里云资源目录成员账号，将费用、RAM、配额和故障域与其他
-  项目硬隔离。
-- 若短期必须共用云账号，则新建 Showra 专用 Resource Group、VPC、RAM 角色、KMS 凭据、
+- 当前采用同一阿里云账号内的专用 Resource Group、VPC、RAM 角色和 IaC state，不另建成员账号。
+- 共用云账号时，新建 Showra 专用 Resource Group、VPC、RAM 角色、KMS 凭据、
   域名/子域名和 IaC state，不复用任何已有 VPC、ECS、RDS、Redis/Tair、OSS、CDN、ACR 或 DNS 记录。
-- 地域候选为华东 1（杭州），最终下单前再核对 RDS/Tair 多可用区规格、备案及客户地域。
+- 地域冻结为华北 2（北京）`cn-beijing`，与仓库架构默认地域一致；Pilot 使用
+  `cn-beijing-f` 与 `cn-beijing-h` 预留双可用区网络。
 - 有限 Pilot 使用 ECS + 容器 + ALB，不引入 ACK。当服务需要多实例自动扩缩容或已有独立
   SRE 能力时，再评估 ACK/SAE。
 - 服务、数据库、发布节奏和密钥必须保持 WMS / Catalog / Growth 边界；不使用拆 GitHub
@@ -64,14 +65,14 @@ IP，不向 `0.0.0.0/0` 开放 SSH、数据库、Redis、Temporal 或应用内�
 
 ## 4. Pilot 资源清单
 
-以下规格是建议的起步容量，不是购买授权或价格承诺。实际规格需根据 Pilot 的并发、图片量、
-ModelRun 和 Worker 耗时在压测后确认。
+以下规格除标记为“已创建”的项目外，仍是建议的起步容量，不是价格承诺。实际规格需根据 Pilot 的
+并发、图片量、ModelRun 和 Worker 耗时在压测后确认。
 
 ### 4.1 账号、网络和入口
 
 | 资源 | Pilot 建议 | 边界 |
 | --- | --- | --- |
-| 成员账号 | `Showra-NonProd` 与 `Showra-Prod` 首选；最低为独立 Resource Group | 不继承其他项目的 RAM 用户和运行凭据 |
+| 账号隔离 | 当前账号内专用 Resource Group `showra-pilot` | 不让工作负载继承其他项目的 RAM 用户和运行凭据 |
 | VPC | `showra-pilot-vpc` / `10.60.0.0/16` | 全新创建，不与其他项目对等连接 |
 | vSwitch | 至少 2 个可用区的 ALB/App 交换机；数据服务使用对应私网交换机 | ALB 两个可用区均预留足够 IP |
 | ALB | 1 个公网标准版，HTTPS，按 Host 转发 | 只转发到 Showra 私网 ECS；开启删除/配置保护 |
@@ -104,10 +105,10 @@ Pilot 可以每个业务服务先使用单 ECS，但必须把数据、镜像、�
 
 | 资源 | Pilot 建议 | 生产门禁 |
 | --- | --- | --- |
-| Catalog RDS PostgreSQL | 独立实例，高可用系列，2 vCPU / 4 GiB 起，50–100 GiB ESSD | 双可用区、SSL、云盘加密、删除保护、日备份、PITR/日志保留 |
-| Growth RDS PostgreSQL | 独立实例，高可用系列，2 vCPU / 4 GiB 起，100 GiB ESSD | 独立迁移、独立备份，保留 LIVE/DRY_RUN/SANDBOX 角色和 RLS 门禁 |
+| Catalog RDS PostgreSQL | 已创建独立 PostgreSQL 16 基础版，1 vCPU / 1 GiB、20 GiB ESSD | Pilot 后升双可用区高可用版；补 KMS 云盘加密、恢复演练 |
+| Growth RDS PostgreSQL | 已创建独立 PostgreSQL 16 基础版，2 vCPU / 2 GiB、30 GiB ESSD | Pilot 后升双可用区高可用版；保留 LIVE/DRY_RUN/SANDBOX 角色和 RLS 门禁 |
 | Temporal PostgreSQL | Pilot 可在单独数据库中使用专用账号；不与 Growth 业务表共库 | 真实商业生产前分离为专用 RDS 实例，含 `temporal`/`visibility` 数据库 |
-| InvenTree RDS PostgreSQL | 独立实例，高可用系列，2 vCPU / 4 GiB 起，50 GiB ESSD | WMS 是库存权威源，禁止与 Catalog/Growth 共表或共账号 |
+| InvenTree RDS PostgreSQL | 已创建独立 PostgreSQL 16 基础版，1 vCPU / 1 GiB、20 GiB ESSD | Pilot 后升双可用区高可用版；WMS 禁止与 Catalog/Growth 共表或共账号 |
 | Catalog Tair | 标准架构高可用版，256 MiB–1 GiB | 仅 Catalog cache/channel/Celery |
 | Growth Tair | 标准架构高可用版，1 GiB 起 | 仅 Growth Celery/outbox/reconciliation；不作业务真相源 |
 | InvenTree Tair | 标准架构高可用版，256 MiB–1 GiB | 只供 InvenTree cache/worker，不与 Catalog/Growth 共实例 |
@@ -184,14 +185,14 @@ Tair 选用标准高可用主备，不选生产单节点，参见
 
 ## 6. 当前必须先补的工程前置
 
-仓库当前只有开发用 Compose 和 InvenTree Compose，还没有 Catalog/Growth 生产 Dockerfile 与阿里云 IaC。
-因此在购买或创建云资源之前，先完成：
+仓库当前已有 `infra/alicloud` 的 foundation/data OpenTofu state，但仍只有开发用 Compose 和 InvenTree
+Compose，没有 Catalog/Growth 生产 Dockerfile。应用部署前必须完成：
 
 1. Catalog API/Worker 与 Growth API/Worker 的生产镜像、非 root 运行、健康检查和固定依赖。
 2. 数据库 migration 一次性 Job，不由多个 API/Worker 同时自动迁移。
 3. 生产 Compose/Systemd 或等价部署定义，包含 restart policy、资源限制、readiness/liveness 和
    有序停机。
-4. `infra/alicloud` IaC（Terraform/OpenTofu），独立 state backend，只允许操作 Showra allowlist 资源。
+4. 继续扩展 `infra/alicloud` OpenTofu；foundation/data 已使用独立远程 state 和精确 Showra allowlist。
 5. ACR 不可变 image digest 发布、SBOM/漏洞扫描、回滚标签和发布证据。
 6. KMS 凭据注入和轮换，禁止把生产 `.env` 写入镜像、仓库或命令行。
 7. RDS/Tair/OSS 备份恢复演练，包含 Catalog、Growth、Temporal 和 InvenTree 各自的 RPO/RTO 记录。
@@ -202,21 +203,22 @@ Tair 选用标准高可用主备，不选生产单节点，参见
 ### I0：方案冻结（本文档）
 
 - 审批账号隔离方案、专用域名、地域、Pilot 规格与月度预算上限。
-- 未审批前云端变更数必须为 `0`。
+- 已完成：用户选择同账号隔离并授权直接部署，地域冻结为北京。
 
 ### I1：生产包装与 IaC
 
-- 完成 Dockerfile、镜像、本地生产等价启动、IaC plan 和安全检查。
+- IaC foundation/data 已完成；生产 Dockerfile、镜像和本地生产等价启动仍未完成。
 - IaC plan 必须显示只创建新资源，不 import/修改/删除任何已有资源。
 
 ### I2：新建基础底座
 
-- 专用账号或 Resource Group、VPC/vSwitch、RAM/KMS、ACR、SLS、CloudMonitor。
-- 先核对 IaC plan 和预算，再获得单独变更授权。
+- 已创建专用 Resource Group、VPC、四个 vSwitch、两个安全组、私有加密版本化 state Bucket。
+- RAM/KMS、ACR、SLS、CloudMonitor 仍未创建。TableStore lock instance 已预留，但账号侧服务未启用，
+  lock table 创建失败；当前必须单操作员执行 OpenTofu。
 
 ### I3：数据与计算
 
-- 新建三个业务 RDS、三个 Tair、Temporal 存储、私有 OSS、ECS、ALB/NAT。
+- 已创建三个独立业务 RDS 及日备份；三个 Tair、Temporal 存储、业务 OSS、ECS、ALB/NAT 尚未创建。
 - 所有资源先验证私网、加密、备份、删除保护与最小权限，再部署应用。
 
 ### I4：零副作用上云验收
@@ -238,6 +240,9 @@ Tair 选用标准高可用主备，不选生产单节点，参见
 
 ## 8. 本轮结论
 
-当前只完成基础设施需求和安全边界筹备，没有创建、修改或复用任何阿里云资源。
-下一个可执行交付物是 I1：生产 Dockerfile + 生产等价部署定义 + `infra/alicloud` IaC skeleton。
-在进入 I2 前，需由用户明确确认专用账号/资源组、域名、预算上限和精确创建清单。
+已在当前账号的 `cn-beijing` 新建并核验 Showra 专用 foundation 与三套独立 PostgreSQL；所有 apply
+均为纯新增，未修改、复用或删除任何既有资源。准确资源 ID、验证结果和成本边界记录在
+`docs/infra/SHOWRA_ALIBABA_CLOUD_DEPLOYMENT.md`。
+
+当前只是基础网络与数据底座已部署，不是应用已上线。下一步先补生产 Dockerfile、Catalog OSS 适配、
+KMS/RAM 凭据链和镜像发布，再创建最小计算/缓存/入口资源并执行零副作用上云验收。
