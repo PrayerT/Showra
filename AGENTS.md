@@ -62,7 +62,10 @@
 - 可以实现真实发送能力，但首次联系第三方前必须由甲方在产品内对具体 Campaign 完成一次活动级授权；
   开发请求、代码测试或组织级 Mandate 都不能代替该授权。
 - 现有真实 Network/SourceFetch/Canary/发送 `HARD-BLOCK` 只能在相应 P0～P4 门禁、Provider 数据许可和
-  甲方授权成立后逐项解除，不能整体绕过。
+  甲方授权成立后逐项解除，不能整体绕过。当前唯一例外是 Mandate-bound TeamRun official bridge：
+  只允许一次 CNInfo 公开披露检索和有界 `static.cninfo.com.cn` 官方 PDF 只读复取，用于生成
+  receipt-bound SourceVerifier proposal；它不解锁通用 Network/canonical SourceFetch、资格、Journey、
+  Canary 或发送。
 - 除可复现 P0 外，不得让与首个有限 Pilot 无关的通用安全抽象、V3 协议或未来平台能力抢占 P1～P6。
 
 - Growth Slice 4“实验转正与持续 GrowthProgram”已通过本地 PostgreSQL、Temporal、Continue-As-New、
@@ -70,8 +73,9 @@
   fresh 与 Slice 5B 三租户/50 产品/多轮稳定重放均已通过；Slice 5B 结论为
   `SLICE5B_MULTITENANT_DRY_RUN_ACCEPTED`，只证明有界并发、隔离、恢复、账本幂等和零外发，不证明
   真实买家、无限持续运行或长期公平。LIVE Shadow 本地 runtime/transfer/provider/PostgreSQL 基础门禁
-  当前结论为 `FOUNDATION_ACCEPTED`，但 Slice 7 尚未完成；真实 Network、SourceFetch、Canary 和发送
-  继续 HARD-BLOCK。新 LIVE Study 必须冻结 `STRICT_V2` READY 产品评估、SELECTED 非 stale 假设、
+  当前结论为 `FOUNDATION_ACCEPTED`，但 Slice 7 尚未完成；除上述窄化 official bridge 外，通用真实
+  Network、canonical SourceFetch、Canary 和发送继续 HARD-BLOCK。新 LIVE Study 必须冻结
+  `STRICT_V2` READY 产品评估、SELECTED 非 stale 假设、
   唯一 Provider 与精确研究范围；历史 `LEGACY_BLOCKED` Study 不得执行。严格边界见
   `docs/growth/slice-7-live-shadow-foundation.md`。
 - 该授权允许真实企业公开信息的只读搜索与 LIVE Shadow 验证，也允许实现受硬门保护的后续代码；

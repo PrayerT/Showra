@@ -1,4 +1,14 @@
-from .settings import *  # noqa: F403
+import os
+
+# The test process must never inherit repository or shell LIVE model settings.
+# Agent modules construct their model bindings at import time, so isolate the
+# environment before importing the base settings (and before it can load .env).
+os.environ["GROWTH_DISABLE_DOTENV"] = "1"
+os.environ["GROWTH_LLM_PROVIDER"] = "offline"
+os.environ.pop("GROWTH_LLM_API_KEY", None)
+os.environ.pop("DASHSCOPE_API_KEY", None)
+
+from .settings import *  # noqa: E402,F403
 
 DATABASES = {  # noqa: F405
     "default": {

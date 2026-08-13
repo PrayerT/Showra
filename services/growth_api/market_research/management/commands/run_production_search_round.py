@@ -1,4 +1,4 @@
-"""执行一轮真实 Live Pilot 搜索（Demo 路径）。
+"""执行一轮旧版真实搜索诊断。
 
 调用 production_pilot.execute_production_search_round：Ledger 预留 → broker
 3 RPC → 冻结请求 → 真实 DashScope 搜索 → 签名 receipt → finalize。
@@ -18,13 +18,24 @@ from market_research.production_pilot import execute_production_search_round
 
 
 class Command(BaseCommand):
-    help = "执行一轮真实 Live Pilot 搜索并提交签名 receipt"
+    help = "仅供旧账本诊断；正式获客由 Agent-led LIVE research Supervisor 启动"
 
     def add_arguments(self, parser):
         parser.add_argument("--study-id", required=True)
         parser.add_argument("--round-number", type=int, required=True)
+        parser.add_argument(
+            "--legacy-search-only-diagnostic",
+            action="store_true",
+            help="显式确认只运行旧版 search-only 诊断；结果不得作为正式 Agent 团队运行",
+        )
 
     def handle(self, *args, **options):
+        if not options.get("legacy_search_only_diagnostic", False):
+            raise CommandError(
+                "LEGACY_LIVE_SEARCH_PATH_DISABLED: 请从产品的‘授权并启动’入口启动 "
+                "Agent-led LIVE research Supervisor；如仅复核历史搜索账本，必须显式传入 "
+                "--legacy-search-only-diagnostic。"
+            )
         try:
             study_id = UUID(str(options["study_id"]))
         except ValueError as error:

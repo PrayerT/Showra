@@ -1,35 +1,36 @@
 # Showra Growth 甲方真实试点交付计划
 
 状态：`ACTIVE`  
-修订日期：2026-08-09  
+修订日期：2026-08-11
 交付性质：`CLIENT PILOT / LIMITED LIVE`  
 核心原则：范围可以小，但甲方看到的业务值必须真实
 
 当前事实、运行快照和续接任务以 [`CURRENT_STATUS_AND_PLAN.md`](./CURRENT_STATUS_AND_PLAN.md) 为准；
 本文件保留详细交付顺序和验收边界。
 
-## 0. 当前交付预估（2026-08-08）
+> **2026-08-10 ownership 与正式接线纠偏：** 本文原有“P0～P6 全部完成”只能视为历史组件与
+> DRY_RUN/局部 conformance 记录，不代表 Agent-led 真实买家链或甲方真实 Pilot 已完成。正式控制面、
+> ProductTruth、六个 proposal Agent、Mandate-bound official bridge 和 SourceVerifier child 已完成一次
+> 正式真实运行；它只验收 receipt-bound buyer-evidence proposal，不等于主体/地域资格、canonical 通用
+> SourceFetch、Journey 或真实 Pilot 已完成。当前状态以
+> [`CURRENT_STATUS_AND_PLAN.md`](./CURRENT_STATUS_AND_PLAN.md) §4.11、§6 为准。
+
+## 0. 当前交付预估（2026-08-10 接线复审）
 
 本轮按四条互不重叠的工作线并行推进：运行基线与业务启动链、甲方可操作 Web、真实只读研究与
 Showra 页面、真实渠道与事件。停止新增与首个 Pilot 无关的安全抽象和未来协议。
 
-| 从当前时点计算 | 状态 | 可验收结果 |
+| 当前阶段 | 状态 | 可验收结果/剩余阻断 |
 | --- | --- | --- |
-| `现在` | **已完成/部分完成** | PostgreSQL/Redis/Temporal/API/Web/三类 Worker 运行基线；Catalog 正式产品准备度；全新 Root 垂直 DRY_RUN；SANDBOX `CHANNEL_READY → PAGE_READY`；零副作用 LIVE 研究授权能力/边界；真实 Showra Page Provider；可消费既有 DELIVERY_READY 的 SMTP 持久账本与 Canary。LIVE Study/Search 尚未准入运行，服务器侧 `PAGE_READY → Message/Policy → DELIVERY_READY` 尚未实现 |
-| `+13～20h` | **进行中** | 真实 Account Discovery 进入 LIVE exact-operation 账本并在 Web 展示；候选明确标为 `UNVERIFIED / UNKNOWN / 不可发送` |
-| `+36～52h` | **待完成** | 官方来源复取与主体/直接客户核验、标准 Journey、真实页面与企业渠道进入 `DELIVERY_READY`；补齐 Campaign 活动级授权与最小操作 UI |
-| `+52～68h` | **待完成** | 受控真实发送、Provider receipt、页面/渠道事件、一次跟进、Handoff、异常恢复和交付回归 |
+| 正式控制面与产品事实 | **已接线** | 授权 API → Supervisor → ProductTruth → TeamRun V2；零 READY 九岗位 BLOCK；生产 Django port/Replay 已验证 |
+| Agent 团队 | **有限真实主链已验收** | 正式 qwen-max TeamRun 中 7 个研究岗位成功，Content/Engagement 按门禁 DEFER；7 Artifact/Application 落账 |
+| 真实 Account Discovery | **official one-shot 已验收；通用路径未接** | 无企业 seed 的 CNInfo 1 次检索、签名 receipt 与有界 PDF 复取通过；通用 exact-operation Network Worker 仍未准入 |
+| 真实买家证据 | **proposal 已验收；qualification 未完成** | SourceVerifier 的 DIRECT_ACCOUNT_ROLE/MAKE_OR_BUY 为 SUPPORTED；issuer/region/active signal 仍 UNVERIFIED/UNKNOWN，零 Journey |
+| 展示公司切换 | **新正式 history 已运行；旧 legacy binding 保留** | SINTERA 新 binding/TeamRun 已通过；另一个展示组织的旧 binding 仍需独立退休，不能混为同一 lineage |
 
-预计从本次 R4 验收后再用 `13～20` 个有效开发小时形成“真实搜索候选可查看”的首个甲方版本；
-这些候选仍然只是带签名来源的企业主体线索，不伪装成已核验客户。并行推进 SourceFetch、Journey
-应用链和 Campaign 授权 UI 后，预计累计 `36～52` 个有效开发小时进入 `DELIVERY_READY`；预计累计
-`52～68` 个有效开发小时（多工作线并行约 `5～7` 个工作日）完成受控真实发送和事件闭环。
-其中 `AccountResearcher → SourceVerifier → 确定性资格门` 的最小接线约需 `16～22` 个有效开发小时；
-补齐完整状态、失败分支、只读 UI 与恢复测试约需 `20～30` 小时，已包含在上述累计区间内，不额外叠加。
-基础 SourceFetch Adapter 约需 `8～12` 小时，但要用官方登记与域名归属证据真正达到
-`VERIFIED_LEGAL_ENTITY / VERIFIED_DIRECT_ACCOUNT`，预计需要 `2～4` 个开发日，另加 `2～3` 小时的
-fresh PostgreSQL、Replay 与恢复验证。域名 DNS、邮件
-服务商审核、外部数据权限和甲方业务事实确认的等待时间不计入工程工时。
+正式 E2E 跑通前的 `28～44h` 估算已经失效。剩余主体/地域验证、canonical evidence、多轮研究与下游
+Canary 要在契约和 Provider 数据许可冻结后重新估算；域名 DNS、邮件服务商审核、外部数据许可和甲方
+业务事实确认的等待时间不计入工程工时。
 
 当前审计基线：
 
@@ -67,10 +68,10 @@ fresh PostgreSQL、Replay 与恢复验证。域名 DNS、邮件
   `execution_mode=LIVE` 且 `simulation=false`，`STRICT_V2` 的 11 个产品准备度门槛全部 `PASS`，最终为
   `READY`。重复请求使用同一幂等键返回同一 run/snapshot，未重复写入。该预评估固定为
   `authorization_effect=NONE` 且 `delivery_limit=0`，不授权市场研究或客户触达。
-- 已为该正式产品建立一份 `LIVE / DRAFT` 研究型 Mandate：范围仅限 `CN-JS` 和液压设备 OEM，
-  `allowed_channels=[]`、预算与发送额度均为 0、禁止客户触达。它仅作为 DRY_RUN 编排验收后切换到真实
-  产品研究链的已冻结边界，尚未激活；当前数据库 `SearchAttempt=0`、`SourceEvidenceSnapshot=0`，因此
-  不能表述为实际 LIVE 研究已经开始。
+- 已为该正式产品建立并激活一份 `LIVE / LIVE_SHADOW_RESEARCH` Mandate v2：范围仅限 `CN-JS` 和液压
+  设备 OEM，`allowed_channels=[]`、发送额度为 0、禁止客户触达；只额外准入一次 CNInfo disclosure 和
+  最多 6 次官方 PDF 只读复取。正式 TeamRun 已按该边界完成，候选地域仍为 `UNKNOWN`，因此结果为
+  `NOOP` 而不是 qualification。
 - `authorize-and-start` 的正式 START 已由 Company Worker 送达 Temporal，固定 Mandate v2、Scenario v1
   和 runtime binding，接管 4 个 Agent WorkItem/Artifact 并返回所选产品—市场假设；重复派发同一
   outbox 返回 `noop`。失败分支 execution 已通过精确 Workflow ID/Run ID/epoch/generation/STOP intent
@@ -98,10 +99,10 @@ fresh PostgreSQL、Replay 与恢复验证。域名 DNS、邮件
   列表/详情已用真实 JWT 和组织头逐项 HTTP 验证，均返回 `200`；当前组织可读取 8 条 DRY_RUN Journey
   和 3 条 Handoff。
 
-2026-08-09 更新：P0～P6 实施与运行态验收全部完成，详见 §10 验收记录。`./scripts/growth/smoke.sh`
-全绿；Runtime probe `runs=2 artifacts=2 continue_as_new=2 side_effects=0`；Runtime replay
-`bindings=1 histories=5 optional_missing=0 expired=0`。外部客户副作用保持为 `0`，首次真实发送
-仍等待甲方在产品内完成 Campaign 活动级授权。
+2026-08-09 曾记录“P0～P6 全部完成”；2026-08-10 ownership 复审已撤销该总体结论。随后正式
+TeamRun 已证明 Agent 团队能自主形成 receipt-bound 买家证据 proposal，但尚未证明 verified account、
+qualification、Journey 或外发。外部客户副作用仍为 `0`；真实 Pilot 当前首先受主体/地域/活跃信号、
+canonical evidence 和 Campaign 授权阻断。
 
 ## 1. “Demo”的正式定义
 
@@ -213,16 +214,18 @@ EffectiveCapacity = min(
 
 - Web 已具备登录、组织选择、Mandate 编辑/授权启动、Journey 详情/时间线和 Handoff 接受/解决；仍缺
   自主发现/验证双来源链、LIVE-only 漏斗、Campaign 外发授权和完整甲方 Pilot 验收。
-- “授权并启动”已支持显式 `execution_profile + scenario_id`，能校验并幂等绑定正式 START outbox；
-  Autopilot Root 输入已改为 ref-only，Temporal dispatcher、Root Workflow、Worker 注册、真实 START
-  派发与状态查询已完成。Worker 自检已与 `market_research.0012` exact-operation ACL 对齐，未放宽权限。
+- LIVE research 的正常“授权并启动”已切到独立 Supervisor root、ProductTruth child 与九岗位 TeamRun
+  V2；START 经 ref-only outbox/Temporal dispatcher 幂等投递。旧 Autopilot/management-command 路径仅
+  保留历史兼容或显式 diagnostic，不再是新授权默认入口。
 - DRY_RUN 50 产品验收仍使用测试 fixture；当前 Catalog 的 50 个 `PM-BATCH-*` 与黄金产品均已有真实
   ACTIVE/PUBLISHED 快照，且黄金产品已完成 LIVE readiness 物化，但尚未接入完整 LIVE 获客链。
-- DRY_RUN Agent 使用 FunctionModel/TestModel；甲方 Pilot 尚未接入获准真实模型配置。
+- DRY_RUN 继续使用 FunctionModel/TestModel；正式 LIVE Worker 已强制要求获准 DeepSeek 配置，缺 key
+  不启动。本轮尚未产生新的正式 LIVE model run。
 - Root 已能通过 `authorize-and-start` 进入 Experiment、Graduation、GrowthProgram 和后续 Campaign；
   仍需将长期 Program 控制、停止和 LIVE Pilot 状态完整暴露到甲方控制面。
-- 真实 Search/SourceFetch、发送和事件 Provider 尚未形成完整准入链；真实 Showra 页面服务边界和
-  SANDBOX `CHANNEL_READY→PAGE_READY` 已接入，LIVE verifier-PASS Journey 仍未接入。
+- QueryPlan 与确定性 Risk gate 已接入，但 TeamRun→exact-operation Search、真实 Network/SourceFetch
+  和 evidence sink 尚未形成生产准入链；真实 Showra 页面服务边界和 SANDBOX
+  `CHANNEL_READY→PAGE_READY` 已接入，LIVE verifier-PASS Journey 仍未接入。
 - Journey 详情/时间线和 Handoff 接受/解决已实现；当前缺口是让它们承载真实、独立验证后的 LIVE 数据。
 
 ## 5. 实施顺序
@@ -230,16 +233,17 @@ EffectiveCapacity = min(
 | 阶段 | 当前状态 | 完成提交 |
 | --- | --- | --- |
 | P0 | 已完成 | `43dd194`、`a6e2b32`：运行基线与可 review Git 基线 |
-| P1 | 已完成 | `93f1e98`、`70753f4`、`eca1e0f`、`a438a30`：真实 Catalog 契约与授权启动链 |
-| P2 | 已完成 | `487d869`、`4ff980d`、`d64b132`、`60d6e0f`、`d98ec46`、`3a98908`：自主发现 + 独立验证 + LIVE Journey 准入 |
-| P3 | 已完成 | `6e16c3a`：LIVE 准备链到达 DELIVERY_READY（零发送） |
-| P4 | 已完成 | `841debc`：Campaign 活动级授权与 LIVE 提交门禁 |
-| P5 | 已完成 | `a0dacc7`：真实事件、一次跟进与 Handoff 接管 |
-| P6 | 已完成 | `232b6b7`、`0690ac9`：甲方可操作 Web 与试点验收，运行态 smoke 全绿 |
+| P1 | 组件完成；新 LIVE 运行证据待验收 | 真实 Catalog 契约、ProductTruth 与授权启动链已接线 |
+| P2 | 有限主链已验收 / `QUALIFICATION_NOT_READY` | official one-shot→PDF→SourceVerifier proposal 已正式通过；主体/地域/active signal、canonical 通用 SourceFetch 与多轮研究未完成 |
+| P3 | 组件完成 / LIVE 主链未准入 | `DELIVERY_READY` 服务存在，但没有 verifier-PASS 新链 Journey |
+| P4 | 组件完成 / 真实 Canary HARD-BLOCK | Campaign 活动级授权与提交门禁存在，未授权发送为 0 |
+| P5 | 组件完成 / LIVE 事件链未验收 | 事件、跟进、Handoff 规则存在，尚无真实 Pilot event lineage |
+| P6 | Web 组件完成 / 甲方真实 Pilot 未验收 | 控制页面与历史 smoke 存在，未展示新 Agent-led canonical buyer lineage |
 
 ### P0：Git 与运行基线
 
-- 停止扩展与首个 Pilot 无关的安全抽象、V3 协议和通用平台能力。
+- 停止扩展与首个 Pilot 无关的未来协议和通用平台能力。当前 encrypted transfer V3 只用于冻结
+  `SEARCH/ACCOUNT_DISCOVERY` 显式路由 conformance，且不解锁生产网络。
 - 盘点 tracked/untracked 改动，按可审查边界建立基线提交。
 - 在一次性 PostgreSQL 17 环境完成现有 P0 安全迁移测试，但不让 P1 证明矩阵阻塞业务主线。
 - 运行 Ruff、迁移漂移、后端测试、Growth Web 门禁和当前 DRY_RUN 回归。
@@ -417,6 +421,76 @@ EffectiveCapacity = min(
 
 ## 10. 验收记录
 
+### 2026-08-11：专属私有页面代码切片
+
+结论：`DEDICATED_CONTENT_SPECIALIST_PRIVATE_PAGE_CODE_GO /
+LIVE_PRIVATE_LANDING_PAGE_RUNTIME_NO_GO / ZERO_SEND`。
+
+- Catalog 已固定 `GROWTH_PERSONALIZED_V1 / sintera-pm-dfm-v1` 页面 variant；Showroom 已接入
+  专用 renderer，区分已核验事实、有依据推断与未知项，不展示 evidence ref 或内部
+  token。Growth Web 已在 Journey 详情中接入页版本的只读状态与受控 HTTPS 预览；
+  Campaign `PAUSED` 或 runtime binding `STOPPED` 时服务端会立即隐藏预览链接。
+- Growth API LIVE page-only application service 只接受标准六门业务 Gate 精确全 PASS
+  的 `LIVE / simulation=false / ELIGIBLE` Journey；不允许用 SourceVerifier 八个 proposal
+  predicate 替代这六门。页面成功后 Journey 仍为 `ELIGIBLE`、发送准备度仍为
+  `NOT_READY`，不创建 channel、message、policy、DeliveryAttempt 或 send command。已记录
+  upstream 身份的尝试不会在重试时再发 create，Provider preview origin 与冻结请求不一致时
+  失败关闭。
+- 九岗位中的 ContentSpecialist 已实现为专门的商品研究/页面策划 Agent：它只读取 Growth 通过
+  版本化 HTTP 契约物化的 Catalog ProductSnapshot 和批准 Claim，模型一次请求、零 tool，只选择
+  Claim ordinal、页面角度、CTA intent 与未知项披露位置；完整 lineage、evidence、正文和页面请求
+  均由服务端确定性重建，模型不能直接发布页面或制造商品事实。
+- 新建且精确满足六门的 LIVE ELIGIBLE Journey 会在事务提交后触发独立 PINNED Temporal Workflow；
+  专用 Worker 不注册 Search、SourceFetch、Channel 或 Send。proposal 先落 Artifact/Application，
+  再由 page Activity 调用 create→publish→validate；任何阶段失败由幂等 failure-finalize 收口。
+  Celery 只负责丢失 dispatch、失败孤儿和生命周期的短对账；pause/stop/revoke/expiry/stop latch
+  只触发 disable，存在历史页面的 Journey 不会被自动重建。pre-call 与 post-call Provider 账本分离；
+  deadline 会覆盖迟到 finalize，并使失败 READY 页进入 disable lifecycle。
+- 定向门禁为 Catalog CTA/page bridge `14/14`；Growth backend 商品 Agent、Temporal Replay、
+  Django port、page application、生产调度、Worker、生命周期和 runtime replay 联合 `149/149`，相邻
+  架构/Journey 回归 `16/16`；
+  Web 全量 `37/37`（Showroom `5` + Growth `32`）。Catalog 与
+  Growth 两个 Python 项目的 Ruff 和 `makemigrations --check`、两个 Web 应用的
+  typecheck/build，以及 CSS lint/format 均通过。
+- 本次没有调用真实 Catalog HTTP。当前自动三轮发现的候选仍为
+  `UNVERIFIED/UNKNOWN`，canonical qualification、LIVE Journey 和真实 page 仍为 `0`；因此
+  不得宣称已自动生成真实客户专属页。
+- canonical qualification→标准六门 Journey bridge 已完成代码接线，但当前 official 数据缺少
+  事前 canonical exact-operation、官方登记/地域、ACTIVE buyer signal 及账户级补充事实，预检只能
+  `REVIEW`，不能得到 `ELIGIBLE`。此外仍需用获准真实模型、正式 Catalog 凭据和唯一专用 Worker
+  对一个真实合格 Journey 完成 create→publish→validate、受控预览、disable 与 Replay/恢复验收。
+  feature 仍默认关闭；完成这些运行门前继续保持 `RUNTIME_NO_GO`。
+
+### 2026-08-11：official→canonical readiness 与标准六门接线
+
+结论：`OFFICIAL_CANONICAL_SINK_READINESS_CODE_GO /
+CANONICAL_APPLICATION_BLOCKED / RUNTIME_NO_GO / ZERO_SEND`。
+
+- 三个正式多轮 TeamRun 已真实、幂等地把 readiness receipt 写入各自 `TeamRun.usage`；三条均为
+  `BLOCKED`。完整 `preparation_receipt_hash` 依次为
+  `176e2c2be70fed675469ab3df602eb91aaaaaed3a498c62ebe3f0bef4642d526`、
+  `f1dac5a7dda9805d7609418ba9c65d7777713a07241b9caa02bffd1ae8617c30` 和
+  `ed940046664b2e3f92a5be086ee1b1958f332147df4464fce72bd95ebb53dbc6`。
+- readiness 明确记录：外部 I/O 前没有 canonical Search/SourceFetch exact-operation graph，缺少
+  V1 staged snapshot、官方登记主体/地域和有时效的 ACTIVE buyer signal；系统禁止事后补造
+  SearchRun、Search receipt 或 SourceFetchAttempt。
+- 写入后以 PostgreSQL `transaction_read_only=on` 重查该 Pilot organization 的 11 类 LIVE、
+  非模拟对象；Search/candidate/fetch/snapshot/entity/signal/qualification/link/Journey/Gate/Page
+  全部仍为 `0`。Provider、模型、发送和客户侧副作用计数也均为 `0`，没有生成真实专属页。
+- 标准六门 bridge 以 expected decision `id + hash` 双绑定，重验 BOUND Study 与 runtime fence；
+  当前 Mandate 控制证据只允许支持 `REGION / ACCOUNT_TYPE / EXCLUSION`，且每门仍需独立公开或
+  授权企业事实。自动 coordinator 只在 exact-six `ELIGIBLE` 时写 Journey；`REVIEW/UNKNOWN`
+  保持 Journey/Handoff/page 为 `0`。
+- 两个 canonical 自动 feature 与 page-content feature 均保持关闭。独立发布复核为 focused
+  `81/81`、latest/fairness 补丁后 targeted `33/33`，相关 Ruff、Django system check 与迁移漂移
+  检查通过；测试只用了本地数据库、monkeypatch 和 `httpx.MockTransport`，真实网络与发送为 `0`。
+- 下一步必须把 canonical exact-operation 放到未来检索/复取 I/O 之前，再取得官方登记、地域、
+  active signal 与标准六门补充事实；不得靠放宽 Gate 或把 proposal 升级成事实推进页面。
+- v7 唯一正式 `SELECTED` Hypothesis 已在零网络、零 Provider 调用下物化为 BOUND
+  LiveShadowStudy `c10f8456-3df3-4479-a2ab-08e737c59094`，并冻结独立
+  SearchProviderBinding/Admission。该里程碑只建立网络前 authority；SearchAttempt、canonical
+  candidate/SourceFetch/evidence、qualification、Journey 与 Page 仍为 `0`。
+
 ### 2026-08-09：获准真实模型（DeepSeek）接入
 
 提交 `56b93fd`：建议层 12 个 Agent 可切换真实模型 `deepseek-v4-flash`（`GROWTH_LLM_PROVIDER=deepseek`
@@ -432,19 +506,38 @@ EffectiveCapacity = min(
 启用后缺 `DASHSCOPE_API_KEY`/两条独立 ≥32 字节 HMAC key/terms 内容哈希任一显式失败，绝不静默回退。
 `LIVE_SHADOW_PRODUCTION_NETWORK_HARD_BLOCKED_V1` 与 Network port 白名单未触碰（Slice 7B HARD-BLOCK
 保持）。13 个定向 fail-closed 测试 + Growth 后端 1831 全过（MockTransport，无真实调用）。Pilot 交付物
-「获准真实 Search Provider 配置」的工程侧由此落地，剩余为填入获准凭据与甲方授权。
+这只证明旧 Search provider loader 与 ledger sink 的工程基础。剩余不只是填入凭据与甲方授权：正式
+TeamRun 仍缺 QueryPlan→exact-operation materializer、隔离 Network worker/生产 Provider registry、
+locator/evidence preparation 与 SourceFetch；在这些完成前继续 HARD-BLOCK。
 
-### 2026-08-09：P0～P6 实施与运行态验收全部完成
+### 2026-08-10：正式 Agent-led buyer-evidence proposal E2E
+
+正式 TeamRun `8dd95ee1-52a3-4af8-ae3e-ca8cc7c6745e` 使用真实 Catalog ProductTruth、DashScope
+`qwen-max` 和九岗位 Temporal/Django 主链完成：7 个研究 WorkItem `SUCCEEDED`，Content/Engagement
+按门禁 `DEFER`；AccountResearcher 无企业 seed 生成官方 one-shot 查询，CNInfo 1 次、官方 PDF 复取
+5 次、3 份验签成功，rank 5 的美湖 2025 半年报进入独立 SourceVerifier。其 proposal 为
+`DIRECT_ACCOUNT_ROLE/MAKE_OR_BUY=SUPPORTED`、其余 6 项 `UNKNOWN`。
+
+TeamRun 正确以 `COMPLETED / NOOP` 收口，因为 issuer=`UNVERIFIED`、region=`UNKNOWN`；qualification、
+Journey、DeliveryAttempt 和客户侧副作用全部为 0。PostgreSQL `READ ONLY` + Temporal 只读验收返回
+`accepted=true / failures=[]`。该里程碑只接受 Mandate-bound official bridge，不解锁通用 Network/
+canonical SourceFetch、Campaign Canary 或发送。详细证据见 `CURRENT_STATUS_AND_PLAN.md` §4.11 和
+`real-buyer-evidence-test-2026-08-10.md` §5.3。
+
+### 2026-08-09：历史 P0～P6 组件验收记录（2026-08-10 已纠偏）
+
+下表保留当日提交与组件回归索引；“已完成”已不再作为真实 Pilot 总体验收结论。各阶段当前状态以
+本文件 §5 和 `CURRENT_STATUS_AND_PLAN.md` §6 为准。
 
 | 阶段 | 完成提交 | 验收证据 |
 | --- | --- | --- |
 | P0 Git 与运行基线 | `43dd194`、`a6e2b32` | PostgreSQL/Redis/Temporal/API/三类 Worker 运行基线；迁移漂移、模式隔离与 Replay 门禁通过；工作树可 review、可回退 |
 | P1 真实产品组合与甲方授权 | `93f1e98`、`70753f4`、`eca1e0f`、`a438a30` | Catalog 版本化契约同步 50/50 批量产品与黄金产品；准备度评估保持真实 `REVIEW/NOT_READY`；Mandate 授权与正式 START 送达 Temporal 并幂等 |
-| P2 真实企业发现与验证 | `487d869`、`4ff980d`、`d64b132`、`60d6e0f`、`d98ec46`、`3a98908` | AccountResearcher 自主 query + `UNVERIFIED` candidate；SourceVerifier 独立复取与签名 receipt；确定性资格门与 LIVE Journey admission；候选不进浏览器、不授予 `VERIFIED_*` |
-| P3 真实页面与企业渠道 | `6e16c3a` | LIVE 准备链到达 `DELIVERY_READY`，全程零发送；页面绑定冻结快照与批准 Claim |
+| P2 真实企业发现与验证 | `487d869`、`4ff980d`、`d64b132`、`60d6e0f`、`d98ec46`、`3a98908` | 历史组件/账本记录；2026-08-10 ownership 审计确认当时未形成 Agent-led SourceVerifier 生产闭环，不能作为真实买家验收 |
+| P3 真实页面与企业渠道 | `6e16c3a` | DELIVERY_READY 组件记录；没有新 Agent-led verifier-PASS LIVE Journey，不是当前主链验收 |
 | P4 活动级授权与真实 Canary | `841debc` | Campaign 授权冻结选择规则与额度；`DeliveryAttempt PREPARED→SUBMITTED` 线性化点重验全部门槛；未授权发送为 0 |
 | P5 真实行为、跟进与 Handoff | `a0dacc7` | 事件验签幂等；已送达后最多一次跟进；高价值事件创建 Handoff 并可接管 |
-| P6 甲方可操作 Web 与试点验收 | `232b6b7`、`0690ac9` | 组织上下文 + 角色权限；看板展示来源/选择理由/漏斗/预算/Provider 健康度；每个数值带 `LIVE` 来源与更新时间；30s 自动刷新；pilot 引导与停止开关 |
+| P6 甲方可操作 Web 与试点验收 | `232b6b7`、`0690ac9` | Web/权限/刷新组件记录；没有新 Agent-led canonical buyer lineage，真实 Pilot 未验收 |
 
 运行态验收（`./scripts/growth/smoke.sh`，2026-08-09 全绿）：
 

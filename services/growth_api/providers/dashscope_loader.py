@@ -21,6 +21,7 @@ from typing import Any
 
 from .dashscope_web_search import (
     DASHSCOPE_WEB_SEARCH_PROVIDER_ID,
+    AccountDiscoveryLocatorHandoffV1,
     DashScopeWebSearchProvider,
 )
 from .live_search_contracts import (
@@ -85,6 +86,10 @@ def load_dashscope_web_search_provider(
     *,
     transport: Any = None,
     now: Callable[[], datetime] | None = None,
+    operator_locator_handoff: bool = False,
+    operator_locator_sink: (
+        Callable[[tuple[AccountDiscoveryLocatorHandoffV1, ...]], None] | None
+    ) = None,
 ) -> DashScopeWebSearchProvider:
     """按 env 装载真实 DashScope 搜索 Provider；缺凭据时显式失败。
 
@@ -119,6 +124,8 @@ def load_dashscope_web_search_provider(
         languages=_dashscope_languages(),
         transport=transport,
         now=now,
+        operator_locator_handoff=operator_locator_handoff,
+        operator_locator_sink=operator_locator_sink,
     )
 
 

@@ -1,4 +1,4 @@
-.PHONY: bootstrap api-dev worker seed test lint growth-bootstrap growth-dev growth-api-dev growth-worker growth-agent-worker growth-agent-worker-health growth-agent-worker-stop growth-agent-worker-recovery-check growth-company-worker growth-company-worker-health growth-company-worker-stop growth-db-init growth-mode-role-init growth-mode-isolation-check growth-slice5a-fresh-acceptance growth-slice5b-multitenant-acceptance growth-temporal-db-init growth-temporal-namespace-init growth-temporal-up growth-temporal-stop growth-migrate growth-migration-check growth-test growth-lint growth-web-check growth-infra-check growth-check growth-smoke growth-runtime-smoke growth-runtime-replay growth-runtime-check web-install web-dev-admin web-dev-growth web-dev-showroom infra-up infra-down
+.PHONY: bootstrap api-dev worker seed test lint growth-bootstrap growth-dev growth-api-dev growth-worker growth-agent-worker growth-agent-worker-health growth-agent-worker-stop growth-agent-worker-recovery-check growth-company-worker growth-company-worker-health growth-company-worker-stop growth-live-research-worker growth-live-research-worker-health growth-db-init growth-mode-role-init growth-mode-isolation-check growth-slice5a-fresh-acceptance growth-slice5b-multitenant-acceptance growth-temporal-db-init growth-temporal-namespace-init growth-temporal-up growth-temporal-stop growth-migrate growth-migration-check growth-test growth-lint growth-web-check growth-infra-check growth-check growth-smoke growth-runtime-smoke growth-runtime-replay growth-runtime-check web-install web-dev-admin web-dev-growth web-dev-showroom infra-up infra-down
 
 bootstrap:
 	uv sync --project services/api --all-groups
@@ -46,6 +46,12 @@ growth-company-worker-health:
 
 growth-company-worker-stop:
 	./scripts/growth/company-worker.sh stop
+
+growth-live-research-worker:
+	./scripts/growth/live-research-worker.sh run
+
+growth-live-research-worker-health:
+	./scripts/growth/live-research-worker.sh health
 
 growth-db-init:
 	@if ! docker compose -f infra/docker/compose.yaml exec -T postgres psql -U showra -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='showra_growth'" | grep -q 1; then \
@@ -127,7 +133,7 @@ growth-runtime-smoke:
 growth-runtime-replay:
 	uv run --project services/growth_api python services/growth_api/manage.py replay_growth_runtime_history --latest
 
-growth-runtime-check: growth-mode-isolation-check growth-agent-worker-health growth-runtime-smoke
+growth-runtime-check: growth-mode-isolation-check growth-agent-worker-health growth-company-worker-health growth-live-research-worker-health growth-runtime-smoke
 	uv run --project services/growth_api python services/growth_api/manage.py replay_growth_runtime_history --all-bindings
 
 web-install:

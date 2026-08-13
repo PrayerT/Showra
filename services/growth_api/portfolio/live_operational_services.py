@@ -25,6 +25,14 @@ from django.db import connection, transaction
 from django.utils.dateparse import parse_datetime
 
 from audit.models import ActorType, AuditEvent
+from growth_runtime.live_research_official_document_authority import (
+    assert_controlled_private_page_mandate_limits_v1,
+    resolve_controlled_private_page_authority_v1,
+    resolve_live_research_official_authorities_v1,
+)
+from growth_runtime.live_research_supervisor_names import (
+    LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1,
+)
 from organizations.models import (
     Membership,
     Organization,
@@ -52,6 +60,7 @@ from teams.models import (
     MandateStatus,
     TeamStatus,
 )
+from teams.roster import COMPANY_GROWTH_ROSTER_VERSION_V2
 
 from .contracts import (
     CatalogPortfolioProductV1,
@@ -285,13 +294,35 @@ def _require_operator(
         raise LiveOperationalPermissionDenied("an active Admin or Operator is required")
 
 
+def _read_scope_queryset(queryset, *, lock: bool):
+    """Lock control-plane reads only when the caller owns that write surface.
+
+    The mode-scoped LIVE Worker deliberately has no UPDATE privilege on
+    Organization, Membership, Mandate, Team, or Catalog projection rows.  Its
+    serialization fence is the writable RuntimeBinding/IdempotencyRecord pair;
+    the independently refreshed Catalog projection is re-read and hash-compared
+    before commit.  Owner-backed API calls keep the stronger row locks.
+    """
+
+    return queryset.select_for_update() if lock else queryset
+
+
 def _assert_research_only_mandate(mandate: GrowthMandate, *, checked_at: datetime) -> None:
     product_ids = _strict_uuid_list(mandate.allowed_product_ids, field="allowed_product_ids")
     _strict_string_list(mandate.allowed_regions, field="allowed_regions")
     _strict_string_list(mandate.allowed_account_types, field="allowed_account_types")
     scope = mandate.portfolio_scope
-    if not isinstance(scope, dict) or scope != LIVE_SHADOW_RESEARCH_SCOPE:
+    private_page_authority = None
+    if not isinstance(scope, dict):
         raise LiveOperationalScopeError("mandate does not freeze the research-only boundary")
+    if scope != LIVE_SHADOW_RESEARCH_SCOPE:
+        try:
+            resolve_live_research_official_authorities_v1(scope)
+            private_page_authority = resolve_controlled_private_page_authority_v1(scope)
+        except ValueError as exc:
+            raise LiveOperationalScopeError(
+                "mandate does not freeze the research-only boundary"
+            ) from exc
     if (
         mandate.execution_mode != ExecutionMode.LIVE
         or mandate.status != MandateStatus.ACTIVE
@@ -299,21 +330,45 @@ def _assert_research_only_mandate(mandate: GrowthMandate, *, checked_at: datetim
         or mandate.effective_from > checked_at
         or (mandate.expires_at is not None and mandate.expires_at <= checked_at)
         or mandate.allowed_channels != []
-        or mandate.daily_delivery_limit != 0
         or mandate.max_followups != 0
-        # total_budget 是研究+发送总预算；research-only mandate 下允许携带研究
-        # 预算（覆盖真实搜索 API 成本），其消耗被 study 预算封顶（services.py
-        # LIVE_SHADOW_STUDY_BUDGET_INVALID/EXHAUSTED）与 claim hash 冻结。零外发
-        # 由发送维度（channels/delivery/followups/实验程序预算）硬零保证。
-        or mandate.experiment_budget_cap != 0
         or mandate.program_budget_cap != 0
-        or mandate.max_active_experiments != 0
         or mandate.max_active_programs != 0
-        or mandate.allow_auto_create_experiment
         or mandate.allow_auto_promote
         or set(product_ids) & set(_strict_uuid_list_or_empty(mandate.excluded_product_ids))
     ):
         raise LiveOperationalScopeError("mandate is not an active zero-side-effect LIVE mandate")
+    if private_page_authority is None:
+        if (
+            mandate.daily_delivery_limit != 0
+            or mandate.experiment_budget_cap != 0
+            or mandate.max_active_experiments != 0
+            or mandate.allow_auto_create_experiment
+        ):
+            raise LiveOperationalScopeError(
+                "mandate is not an active zero-side-effect LIVE mandate"
+            )
+        return
+    try:
+        assert_controlled_private_page_mandate_limits_v1(
+            private_page_authority,
+            allowed_regions=mandate.allowed_regions,
+            allowed_account_types=mandate.allowed_account_types,
+            allowed_channels=mandate.allowed_channels,
+            daily_delivery_limit=mandate.daily_delivery_limit,
+            total_budget=mandate.total_budget,
+            max_followups=mandate.max_followups,
+            allowed_claim_policy=mandate.allowed_claim_policy,
+            allow_auto_create_experiment=mandate.allow_auto_create_experiment,
+            allow_auto_promote=mandate.allow_auto_promote,
+            max_active_experiments=mandate.max_active_experiments,
+            max_active_programs=mandate.max_active_programs,
+            experiment_budget_cap=mandate.experiment_budget_cap,
+            program_budget_cap=mandate.program_budget_cap,
+        )
+    except ValueError as exc:
+        raise LiveOperationalScopeError(
+            "mandate private-page quota drifted from its zero-send authority"
+        ) from exc
 
 
 def _strict_uuid_list_or_empty(value: object) -> tuple[str, ...]:
@@ -327,9 +382,18 @@ def _assert_binding_scope(
     *,
     mandate: GrowthMandate,
     checked_at: datetime,
+    allow_degraded_recovery: bool = False,
 ) -> None:
     _assert_research_only_mandate(mandate, checked_at=checked_at)
     team = binding.team
+    observed_state_allowed = binding.observed_state in ALLOWED_BINDING_STATES or (
+        allow_degraded_recovery
+        and binding.observed_state == RuntimeObservedState.DEGRADED
+        and binding.desired_state == RuntimeDesiredState.RUNNING
+        and binding.task_queue == LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1
+        and team.agent_roster_version == COMPANY_GROWTH_ROSTER_VERSION_V2
+        and team.status == TeamStatus.ACTIVE
+    )
     if (
         binding.organization_id != mandate.organization_id
         or binding.team_id != mandate.company_growth_team_id
@@ -340,7 +404,7 @@ def _assert_binding_scope(
         or binding.simulation
         or binding.scenario_id is not None
         or binding.desired_state != RuntimeDesiredState.RUNNING
-        or binding.observed_state not in ALLOWED_BINDING_STATES
+        or not observed_state_allowed
         or team.status != TeamStatus.ACTIVE
         or team.active_runtime_binding_id != binding.id
     ):
@@ -485,38 +549,63 @@ def _freeze_catalog_fence(
     mandate_id: UUID,
     binding_id: UUID,
     expected_request_hash: str,
+    lock_read_only_rows: bool,
+    allow_degraded_recovery: bool,
 ) -> _FrozenCatalogFence:
-    _require_operator(organization_id=organization_id, actor_id=actor_id, lock=True)
+    _require_operator(
+        organization_id=organization_id,
+        actor_id=actor_id,
+        lock=lock_read_only_rows,
+    )
     checked_at = _database_now()
-    mandate = GrowthMandate.objects.select_for_update().get(
+    binding = TeamRuntimeBinding.objects.select_for_update(of=("self",)).get(
+        id=binding_id,
+        organization_id=organization_id,
+    )
+    mandate = _read_scope_queryset(
+        GrowthMandate.objects,
+        lock=lock_read_only_rows,
+    ).get(
         id=mandate_id,
         organization_id=organization_id,
     )
-    binding = (
-        TeamRuntimeBinding.objects.select_for_update()
-        .select_related("team")
-        .get(id=binding_id, organization_id=organization_id)
-    )
-    locked_team = CompanyGrowthTeam.objects.select_for_update().get(id=binding.team_id)
+    locked_team = _read_scope_queryset(
+        CompanyGrowthTeam.objects,
+        lock=lock_read_only_rows,
+    ).get(id=binding.team_id)
     binding._state.fields_cache["team"] = locked_team
-    _assert_binding_scope(binding, mandate=mandate, checked_at=checked_at)
+    _assert_binding_scope(
+        binding,
+        mandate=mandate,
+        checked_at=checked_at,
+        allow_degraded_recovery=allow_degraded_recovery,
+    )
     current_request_hash = canonical_sha256(_request_document(mandate=mandate, binding=binding))
     if current_request_hash != expected_request_hash:
         raise LiveOperationalIdempotencyConflict(
             "LIVE mandate or runtime binding changed during Catalog materialization"
         )
     product_ids = _strict_uuid_list(mandate.allowed_product_ids, field="allowed_product_ids")
-    link = CatalogOrganizationLink.objects.select_for_update().get(
+    link = _read_scope_queryset(
+        CatalogOrganizationLink.objects,
+        lock=lock_read_only_rows,
+    ).get(
         organization_id=organization_id,
         status=CatalogLinkStatus.ACTIVE,
         contract_version="1.0",
     )
-    state = CatalogPortfolioSyncState.objects.select_for_update().get(
+    state = _read_scope_queryset(
+        CatalogPortfolioSyncState.objects,
+        lock=lock_read_only_rows,
+    ).get(
         organization_id=organization_id,
         catalog_organization_link=link,
     )
     rows = list(
-        PortfolioReadModel.objects.select_for_update()
+        _read_scope_queryset(
+            PortfolioReadModel.objects,
+            lock=lock_read_only_rows,
+        )
         .filter(organization_id=organization_id, catalog_product_id__in=product_ids)
         .order_by("catalog_product_id")
     )
@@ -780,8 +869,14 @@ def _assert_fence_unchanged(
     state: CatalogPortfolioSyncState,
     rows: Sequence[PortfolioReadModel],
     checked_at: datetime,
+    allow_degraded_recovery: bool,
 ) -> None:
-    _assert_binding_scope(binding, mandate=mandate, checked_at=checked_at)
+    _assert_binding_scope(
+        binding,
+        mandate=mandate,
+        checked_at=checked_at,
+        allow_degraded_recovery=allow_degraded_recovery,
+    )
     _assert_sync_state(link=link, state=state, rows=rows, checked_at=checked_at)
     products = tuple(_index_contract(row) for row in rows)
     document = _fence_document(
@@ -1058,18 +1153,29 @@ def _finalize(
     fence: _FrozenCatalogFence,
     fetched: Mapping[str, CatalogProductSnapshotV1],
     catalog_gateway_calls: Mapping[str, int],
+    lock_read_only_rows: bool,
+    allow_degraded_recovery: bool,
 ) -> LiveOperationalMaterializationResult:
-    _require_operator(organization_id=organization_id, actor_id=actor_id, lock=True)
-    mandate = GrowthMandate.objects.select_for_update().get(
+    _require_operator(
+        organization_id=organization_id,
+        actor_id=actor_id,
+        lock=lock_read_only_rows,
+    )
+    binding = TeamRuntimeBinding.objects.select_for_update(of=("self",)).get(
+        id=binding_id,
+        organization_id=organization_id,
+    )
+    mandate = _read_scope_queryset(
+        GrowthMandate.objects,
+        lock=lock_read_only_rows,
+    ).get(
         id=mandate_id,
         organization_id=organization_id,
     )
-    binding = (
-        TeamRuntimeBinding.objects.select_for_update()
-        .select_related("team")
-        .get(id=binding_id, organization_id=organization_id)
-    )
-    locked_team = CompanyGrowthTeam.objects.select_for_update().get(id=binding.team_id)
+    locked_team = _read_scope_queryset(
+        CompanyGrowthTeam.objects,
+        lock=lock_read_only_rows,
+    ).get(id=binding.team_id)
     binding._state.fields_cache["team"] = locked_team
     record = IdempotencyRecord.objects.select_for_update().get(
         organization_id=organization_id,
@@ -1094,13 +1200,22 @@ def _finalize(
         raise LiveOperationalIdempotencyConflict(
             "LIVE mandate or runtime binding changed before materialization commit"
         )
-    link = CatalogOrganizationLink.objects.select_for_update().get(id=fence.catalog_link_id)
-    state = CatalogPortfolioSyncState.objects.select_for_update().get(
+    link = _read_scope_queryset(
+        CatalogOrganizationLink.objects,
+        lock=lock_read_only_rows,
+    ).get(id=fence.catalog_link_id)
+    state = _read_scope_queryset(
+        CatalogPortfolioSyncState.objects,
+        lock=lock_read_only_rows,
+    ).get(
         organization_id=organization_id,
         catalog_organization_link=link,
     )
     rows = list(
-        PortfolioReadModel.objects.select_for_update()
+        _read_scope_queryset(
+            PortfolioReadModel.objects,
+            lock=lock_read_only_rows,
+        )
         .filter(
             organization_id=organization_id,
             catalog_product_id__in=[product.product_id for product in fence.products],
@@ -1116,6 +1231,7 @@ def _finalize(
         state=state,
         rows=rows,
         checked_at=evaluated_at,
+        allow_degraded_recovery=allow_degraded_recovery,
     )
     context = ReadinessContext(
         excluded_product_ids=frozenset(_strict_uuid_list_or_empty(mandate.excluded_product_ids)),
@@ -1437,27 +1553,35 @@ def _claim_operation(
     mandate_id: UUID | str,
     binding_id: UUID | str,
     idempotency_key: str,
+    lock_read_only_rows: bool,
+    allow_degraded_recovery: bool,
 ) -> _ClaimedOperation:
     actor_id = getattr(actor, "id", None)
-    _require_operator(organization_id=organization.id, actor_id=actor_id, lock=True)
+    _require_operator(
+        organization_id=organization.id,
+        actor_id=actor_id,
+        lock=lock_read_only_rows,
+    )
     try:
-        mandate = GrowthMandate.objects.select_for_update().get(
-            id=mandate_id,
+        binding = TeamRuntimeBinding.objects.select_for_update(of=("self",)).get(
+            id=binding_id,
             organization_id=organization.id,
         )
-        binding = (
-            TeamRuntimeBinding.objects.select_for_update()
-            .select_related("team")
-            .get(
-                id=binding_id,
-                organization_id=organization.id,
-            )
+        mandate = _read_scope_queryset(
+            GrowthMandate.objects,
+            lock=lock_read_only_rows,
+        ).get(
+            id=mandate_id,
+            organization_id=organization.id,
         )
     except (GrowthMandate.DoesNotExist, TeamRuntimeBinding.DoesNotExist) as exc:
         raise LiveOperationalScopeError(
             "mandate or runtime binding is unavailable in this organization"
         ) from exc
-    locked_team = CompanyGrowthTeam.objects.select_for_update().get(id=binding.team_id)
+    locked_team = _read_scope_queryset(
+        CompanyGrowthTeam.objects,
+        lock=lock_read_only_rows,
+    ).get(id=binding.team_id)
     binding._state.fields_cache["team"] = locked_team
     checked_at = _database_now()
     request = _request_document(mandate=mandate, binding=binding)
@@ -1473,7 +1597,12 @@ def _claim_operation(
         .first()
     )
     if record is None:
-        _assert_binding_scope(binding, mandate=mandate, checked_at=checked_at)
+        _assert_binding_scope(
+            binding,
+            mandate=mandate,
+            checked_at=checked_at,
+            allow_degraded_recovery=allow_degraded_recovery,
+        )
         record = IdempotencyRecord.objects.create(
             organization_id=organization.id,
             execution_mode=ExecutionMode.LIVE,
@@ -1535,7 +1664,12 @@ def _claim_operation(
             claim_started_at=record.started_at,
             replay=replay,
         )
-    _assert_binding_scope(binding, mandate=mandate, checked_at=checked_at)
+    _assert_binding_scope(
+        binding,
+        mandate=mandate,
+        checked_at=checked_at,
+        allow_degraded_recovery=allow_degraded_recovery,
+    )
     if (
         record.status == IdempotencyStatus.IN_PROGRESS
         and record.expires_at is not None
@@ -1611,6 +1745,8 @@ async def materialize_live_operational_product_truth(
     idempotency_key: str,
     request_id: str,
     gateway: CatalogPortfolioGateway,
+    refresh_catalog_projection: bool = True,
+    allow_degraded_recovery: bool = False,
 ) -> LiveOperationalMaterializationResult:
     """Create a fresh standard LIVE product-truth graph with zero customer effects."""
 
@@ -1623,6 +1759,8 @@ async def materialize_live_operational_product_truth(
         mandate_id=mandate_id,
         binding_id=runtime_binding_id,
         idempotency_key=idempotency_key,
+        lock_read_only_rows=refresh_catalog_projection,
+        allow_degraded_recovery=allow_degraded_recovery,
     )
     if claimed.replay is not None:
         return claimed.replay
@@ -1631,21 +1769,24 @@ async def materialize_live_operational_product_truth(
         link = await sync_to_async(_get_catalog_link, thread_sensitive=True)(
             organization_id=organization.id
         )
-        await reconcile_catalog_portfolio(
-            catalog_organization_link=link,
-            gateway=counted_gateway,
-        )
-        await poll_catalog_product_events(
-            catalog_organization_link=link,
-            gateway=counted_gateway,
-            project_team_wake=False,
-        )
+        if refresh_catalog_projection:
+            await reconcile_catalog_portfolio(
+                catalog_organization_link=link,
+                gateway=counted_gateway,
+            )
+            await poll_catalog_product_events(
+                catalog_organization_link=link,
+                gateway=counted_gateway,
+                project_team_wake=False,
+            )
         fence = await sync_to_async(_freeze_catalog_fence, thread_sensitive=True)(
             organization_id=organization.id,
             actor_id=actor.id,
             mandate_id=claimed.mandate_id,
             binding_id=claimed.binding_id,
             expected_request_hash=claimed.request_hash,
+            lock_read_only_rows=refresh_catalog_projection,
+            allow_degraded_recovery=allow_degraded_recovery,
         )
         fetched: dict[str, CatalogProductSnapshotV1] = {}
         for product, decision in zip(fence.products, fence.index_decisions, strict=True):
@@ -1658,17 +1799,20 @@ async def materialize_live_operational_product_truth(
                 expected_content_hash=product.content_hash,
                 expected_product_id=product.product_id,
             )
-        await poll_catalog_product_events(
-            catalog_organization_link=link,
-            gateway=counted_gateway,
-            project_team_wake=False,
-        )
+        if refresh_catalog_projection:
+            await poll_catalog_product_events(
+                catalog_organization_link=link,
+                gateway=counted_gateway,
+                project_team_wake=False,
+            )
         refreshed_fence = await sync_to_async(_freeze_catalog_fence, thread_sensitive=True)(
             organization_id=organization.id,
             actor_id=actor.id,
             mandate_id=claimed.mandate_id,
             binding_id=claimed.binding_id,
             expected_request_hash=claimed.request_hash,
+            lock_read_only_rows=refresh_catalog_projection,
+            allow_degraded_recovery=allow_degraded_recovery,
         )
         _assert_second_drain_preserved_identity(initial=fence, refreshed=refreshed_fence)
         return await sync_to_async(_finalize, thread_sensitive=True)(
@@ -1684,6 +1828,8 @@ async def materialize_live_operational_product_truth(
             fence=refreshed_fence,
             fetched=fetched,
             catalog_gateway_calls=counted_gateway.snapshot(),
+            lock_read_only_rows=refresh_catalog_projection,
+            allow_degraded_recovery=allow_degraded_recovery,
         )
     except BaseException as exc:
         with suppress(Exception):

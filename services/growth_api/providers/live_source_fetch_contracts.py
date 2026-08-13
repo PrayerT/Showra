@@ -9,6 +9,7 @@ parsed, and redacted the origin document under a frozen policy.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal, Protocol, runtime_checkable
@@ -39,13 +40,32 @@ from .pii_safety import (
 )
 
 LIVE_SOURCE_FETCH_CONTRACT_VERSION = "live-source-fetch-contract-v1"
+LIVE_SOURCE_FETCH_CONTRACT_VERSION_V2 = "live-source-fetch-contract-v2"
 ORIGIN_FETCH_RECEIPT = "ORIGIN_FETCH_RECEIPT"
 REGISTRY_RECORD = "REGISTRY_RECORD"
+ADAPTER_FETCH_PROVENANCE_ONLY = "ADAPTER_FETCH_PROVENANCE_ONLY"
 
 HttpsUrlText = Annotated[StrictStr, Field(min_length=9, max_length=2048)]
 SanitizedDocumentText = Annotated[StrictStr, Field(min_length=1, max_length=100_000)]
 StructuredFieldText = Annotated[StrictStr, Field(min_length=1, max_length=500)]
 HmacReceipt = Annotated[StrictStr, Field(pattern=r"^hmac-sha256:[a-f0-9]{64}$")]
+ExactHostnameText = Annotated[
+    StrictStr,
+    Field(
+        min_length=1,
+        max_length=253,
+        pattern=(
+            r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+            r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+        ),
+    ),
+]
+PathPrefixText = Annotated[StrictStr, Field(min_length=1, max_length=512)]
+QueryKeyText = Annotated[
+    StrictStr,
+    Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_.-]*$"),
+]
+SanitizedDocumentTextV2 = Annotated[StrictStr, Field(min_length=1, max_length=200_000)]
 
 
 class SourcePolicyState(StrEnum):
@@ -69,8 +89,21 @@ class ManufacturingProcessStatus(StrEnum):
     UNKNOWN = "UNKNOWN"
 
 
+class SourceProjectionStorageV2(StrEnum):
+    INLINE_SANITIZED_TEXT = "INLINE_SANITIZED_TEXT"
+    SANITIZED_BLOB_REF = "SANITIZED_BLOB_REF"
+
+
+class SourceSpanPageStatusV2(StrEnum):
+    SINGLE_PAGE_DOCUMENT = "SINGLE_PAGE_DOCUMENT"
+    EXACT_PAGE = "EXACT_PAGE"
+    UNKNOWN = "UNKNOWN"
+
+
 def _validate_https_url(value: str) -> str:
-    if not value.startswith("https://") or any(ord(character) <= 32 for character in value):
+    if not value.startswith("https://") or any(
+        ord(character) <= 32 or ord(character) == 0x7F for character in value
+    ):
         raise ValueError("URL must use canonical HTTPS")
     try:
         parsed = urlsplit(value)
@@ -387,6 +420,400 @@ class LiveSourceFetchProviderV1(Protocol):
     def fetch(self, request: SourceFetchRequestV1) -> SourceFetchSnapshotV1: ...
 
     def verify_receipt(self, snapshot: SourceFetchSnapshotV1) -> bool: ...
+
+
+class SourceFetchRoutePolicyV2(StrictProviderDTO):
+    """One exact host with only the paths and query keys admitted for it."""
+
+    host: ExactHostnameText
+    allowed_path_prefixes: tuple[PathPrefixText, ...] = Field(min_length=1, max_length=64)
+    allowed_query_keys: tuple[QueryKeyText, ...] = Field(max_length=32)
+
+    @field_validator("host")
+    @classmethod
+    def host_is_public_name(cls, value: str) -> str:
+        try:
+            ipaddress.ip_address(value.strip("[]"))
+        except ValueError:
+            pass
+        else:
+            raise ValueError("route host cannot be an IP literal")
+        if value == "localhost" or value.endswith(".localhost"):
+            raise ValueError("route host cannot contain localhost")
+        return value
+
+    @field_validator("allowed_path_prefixes")
+    @classmethod
+    def path_prefixes_are_literal_and_canonical(
+        cls,
+        values: tuple[str, ...],
+    ) -> tuple[str, ...]:
+        for value in values:
+            if (
+                not value.startswith("/")
+                or "//" in value
+                or "\\" in value
+                or any(item in value for item in ("%", "?", "#", ";"))
+                or any(ord(character) <= 32 or ord(character) == 0x7F for character in value)
+                or any(segment in {".", ".."} for segment in value.split("/"))
+            ):
+                raise ValueError("route paths must contain literal absolute prefixes")
+        if values != tuple(sorted(set(values))):
+            raise ValueError("route paths must be unique and sorted")
+        return values
+
+    @field_validator("allowed_query_keys")
+    @classmethod
+    def query_keys_are_unique_and_sorted(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        if values != tuple(sorted(set(values))):
+            raise ValueError("route query keys must be unique and sorted")
+        return values
+
+
+class SourceFetchProviderConfigV2(StrictProviderDTO):
+    """Transport/provenance-only capabilities for allowlisted public PDFs.
+
+    The allowlist proves which network route the adapter was configured to
+    use.  It does not prove that the host owns a business, that a PDF was
+    issued by the claimed publisher, or that text in the PDF is true.
+    """
+
+    contract_version: Literal["live-source-fetch-contract-v2"] = (
+        LIVE_SOURCE_FETCH_CONTRACT_VERSION_V2
+    )
+    provider_id: Identifier
+    provider_version: Identifier
+    origin_source_id: Identifier
+    execution_mode: Literal[ExecutionMode.LIVE] = ExecutionMode.LIVE
+    authorization_basis: Literal[DataAuthorizationBasis.PUBLIC_CORPORATE] = (
+        DataAuthorizationBasis.PUBLIC_CORPORATE
+    )
+    terms_uri: HttpsUrlText
+    terms_content_hash: ContentHash
+    source_policy_version: Identifier
+    source_policy_hash: ContentHash
+    network_policy_version: Identifier
+    network_policy_hash: ContentHash
+    policy_state: SourcePolicyState
+    routes: tuple[SourceFetchRoutePolicyV2, ...] = Field(min_length=1, max_length=32)
+    allowed_media_types: tuple[Literal["application/pdf"], ...] = ("application/pdf",)
+    requires_login: Literal[False] = False
+    requires_captcha: Literal[False] = False
+    accepts_cookies: Literal[False] = False
+    follows_redirects: Literal[False] = False
+    uses_ambient_proxy: Literal[False] = False
+    internal_retries: Literal[0] = 0
+    customer_side_effects: Literal[False] = False
+    persists_raw_content: Literal[False] = False
+    persisted_personal_data: Literal[False] = False
+    projection_storage: Literal[SourceProjectionStorageV2.INLINE_SANITIZED_TEXT] = (
+        SourceProjectionStorageV2.INLINE_SANITIZED_TEXT
+    )
+    redaction_policy_version: Identifier
+    receipt_key_id: Identifier
+    receipt_key_version: Identifier
+    max_response_bytes: StrictInt = Field(ge=1_024, le=10_000_000)
+    max_pdf_pages: StrictInt = Field(ge=1, le=200)
+    max_projection_pages: StrictInt = Field(ge=1, le=100)
+    max_sanitized_text_bytes: StrictInt = Field(ge=1_024, le=200_000)
+    timeout_seconds: StrictInt = Field(ge=1, le=120)
+    retention_days: StrictInt = Field(ge=0, le=3650)
+    receipt_scope: Literal["ADAPTER_FETCH_AND_PROVENANCE_ONLY"] = (
+        "ADAPTER_FETCH_AND_PROVENANCE_ONLY"
+    )
+    publisher_identity_verified: Literal[False] = False
+    upstream_signature_verified: Literal[False] = False
+    semantic_extraction_verified: Literal[False] = False
+
+    @field_validator("terms_uri")
+    @classmethod
+    def terms_uri_is_https(cls, value: str) -> str:
+        return _validate_https_url(value)
+
+    @field_validator(
+        "provider_id",
+        "provider_version",
+        "origin_source_id",
+        "source_policy_version",
+        "network_policy_version",
+        "redaction_policy_version",
+        "receipt_key_id",
+        "receipt_key_version",
+    )
+    @classmethod
+    def config_identifiers_have_no_personal_data(cls, value: str) -> str:
+        return _reject_identifier_personal_data(value)
+
+    @field_validator("routes")
+    @classmethod
+    def routes_are_unique_and_sorted(
+        cls,
+        values: tuple[SourceFetchRoutePolicyV2, ...],
+    ) -> tuple[SourceFetchRoutePolicyV2, ...]:
+        hosts = tuple(item.host for item in values)
+        if hosts != tuple(sorted(set(hosts))):
+            raise ValueError("route hosts must be unique and sorted")
+        return values
+
+    @model_validator(mode="after")
+    def only_pdf_and_no_semantic_capability(self) -> SourceFetchProviderConfigV2:
+        if self.allowed_media_types != ("application/pdf",):
+            raise ValueError("V2 official-document transport admits only application/pdf")
+        if self.max_projection_pages > self.max_pdf_pages:
+            raise ValueError("projection page limit cannot exceed the PDF page limit")
+        return self
+
+    @property
+    def config_hash(self) -> str:
+        return canonical_sha256(self)
+
+
+class SourceFetchRequestV2(StrictProviderDTO):
+    contract_version: Literal["live-source-fetch-contract-v2"] = (
+        LIVE_SOURCE_FETCH_CONTRACT_VERSION_V2
+    )
+    request_id: Identifier
+    fetch_attempt_ref: Identifier
+    provider_binding_ref: Identifier
+    execution_mode: Literal[ExecutionMode.LIVE] = ExecutionMode.LIVE
+    scenario_id: Literal[None] = None
+    discovery_source_id: Identifier
+    origin_source_id: Identifier
+    source_ref: Identifier
+    source_ref_document_hash: ContentHash
+    source_uri: HttpsUrlText
+    purpose: Literal["buyer-evidence-research"] = "buyer-evidence-research"
+
+    @field_validator("source_uri")
+    @classmethod
+    def source_uri_is_https(cls, value: str) -> str:
+        return _validate_https_url(value)
+
+    @field_validator(
+        "request_id",
+        "fetch_attempt_ref",
+        "provider_binding_ref",
+        "discovery_source_id",
+        "origin_source_id",
+        "source_ref",
+    )
+    @classmethod
+    def request_identifiers_have_no_personal_data(cls, value: str) -> str:
+        return _reject_identifier_personal_data(value)
+
+
+class SourceTextSpanV2(StrictProviderDTO):
+    """A hash-bound location in the sanitized projection, not a fact grant."""
+
+    span_ref: Identifier
+    page_status: SourceSpanPageStatusV2
+    page_number: StrictInt | None = Field(default=None, ge=1, le=200)
+    start_char_offset: StrictInt = Field(ge=0, le=200_000)
+    end_char_offset: StrictInt = Field(gt=0, le=200_000)
+    text_hash: ContentHash
+
+    @model_validator(mode="after")
+    def offsets_and_page_status_match(self) -> SourceTextSpanV2:
+        if self.end_char_offset <= self.start_char_offset:
+            raise ValueError("span end must be after span start")
+        if self.page_status is SourceSpanPageStatusV2.SINGLE_PAGE_DOCUMENT:
+            if self.page_number != 1:
+                raise ValueError("single-page span requires page_number=1")
+        elif self.page_status is SourceSpanPageStatusV2.EXACT_PAGE:
+            if self.page_number is None:
+                raise ValueError("exact-page span requires page_number")
+        elif self.page_number is not None:
+            raise ValueError("unknown page location cannot carry page_number")
+        return self
+
+
+class SourceFetchSnapshotV2(StrictProviderDTO):
+    """Signed adapter provenance with no publisher, authenticity, or fact grant."""
+
+    contract_version: Literal["live-source-fetch-contract-v2"] = (
+        LIVE_SOURCE_FETCH_CONTRACT_VERSION_V2
+    )
+    provider_id: Identifier
+    provider_version: Identifier
+    provider_config_hash: ContentHash
+    request_id: Identifier
+    fetch_attempt_ref: Identifier
+    provider_binding_ref: Identifier
+    discovery_source_id: Identifier
+    origin_source_id: Identifier
+    source_ref: Identifier
+    source_ref_document_hash: ContentHash
+    source_uri: HttpsUrlText
+    source_host: ExactHostnameText
+    execution_mode: Literal[ExecutionMode.LIVE] = ExecutionMode.LIVE
+    scenario_id: Literal[None] = None
+    evidence_level: Literal["ADAPTER_FETCH_PROVENANCE_ONLY"] = ADAPTER_FETCH_PROVENANCE_ONLY
+    media_type: Literal["application/pdf"] = "application/pdf"
+    authorization_basis: Literal[DataAuthorizationBasis.PUBLIC_CORPORATE] = (
+        DataAuthorizationBasis.PUBLIC_CORPORATE
+    )
+    terms_content_hash: ContentHash
+    source_policy_hash: ContentHash
+    network_policy_hash: ContentHash
+    policy_state: Literal[SourcePolicyState.SOURCE_POLICY_FROZEN] = (
+        SourcePolicyState.SOURCE_POLICY_FROZEN
+    )
+    captured_at: AwareDatetime
+    http_method: Literal["GET"] = "GET"
+    http_status_code: Literal[200] = 200
+    redirect_count: Literal[0] = 0
+    response_bytes: StrictInt = Field(ge=1, le=10_000_000)
+    page_count: StrictInt = Field(ge=1, le=200)
+    projected_page_count: StrictInt = Field(ge=1, le=100)
+    content_hash: ContentHash
+    raw_content_persisted: Literal[False] = False
+    projection_storage: Literal[SourceProjectionStorageV2.INLINE_SANITIZED_TEXT]
+    projection_parser_version: Identifier
+    projection_truncated: bool
+    sanitized_text: SanitizedDocumentTextV2 | None = None
+    sanitized_blob_ref: Identifier | None = None
+    sanitized_text_hash: ContentHash
+    text_spans: tuple[SourceTextSpanV2, ...] = Field(min_length=1, max_length=256)
+    persisted_personal_data: Literal[False] = False
+    removed_personal_data_count: StrictInt = Field(ge=0)
+    redaction_policy_version: Identifier
+    receipt_key_id: Identifier
+    receipt_key_version: Identifier
+    receipt_scope: Literal["ADAPTER_FETCH_AND_PROVENANCE_ONLY"] = (
+        "ADAPTER_FETCH_AND_PROVENANCE_ONLY"
+    )
+    publisher_identity_verified: Literal[False] = False
+    upstream_signature_verified: Literal[False] = False
+    semantic_extraction_verified: Literal[False] = False
+    semantic_grants: tuple[ReasonCode, ...] = ()
+    reason_codes: tuple[ReasonCode, ...]
+    provider_receipt_payload_hash: ContentHash
+    provider_receipt_hmac: HmacReceipt
+    snapshot_hash: ContentHash
+
+    @field_validator("source_uri")
+    @classmethod
+    def source_uri_is_https(cls, value: str) -> str:
+        return _validate_https_url(value)
+
+    @field_validator(
+        "provider_id",
+        "provider_version",
+        "request_id",
+        "fetch_attempt_ref",
+        "provider_binding_ref",
+        "discovery_source_id",
+        "origin_source_id",
+        "source_ref",
+        "projection_parser_version",
+        "redaction_policy_version",
+        "receipt_key_id",
+        "receipt_key_version",
+    )
+    @classmethod
+    def snapshot_identifiers_have_no_personal_data(cls, value: str) -> str:
+        return _reject_identifier_personal_data(value)
+
+    @field_validator("sanitized_text")
+    @classmethod
+    def document_text_is_redacted(cls, value: str | None) -> str | None:
+        return None if value is None else _reject_personal_data(value)
+
+    @model_validator(mode="after")
+    def projection_receipt_and_non_grants_match(self) -> SourceFetchSnapshotV2:
+        parsed = urlsplit(self.source_uri)
+        if parsed.hostname != self.source_host:
+            raise ValueError("source_host does not match source_uri")
+        if self.projected_page_count > self.page_count:
+            raise ValueError("projected page count cannot exceed document page count")
+        if self.projected_page_count < self.page_count and not self.projection_truncated:
+            raise ValueError("partial page projection must be marked truncated")
+        if self.sanitized_text is None or self.sanitized_blob_ref is not None:
+            raise ValueError("V2 inline projection requires sanitized_text only")
+        actual_text_hash = f"sha256:{hashlib.sha256(self.sanitized_text.encode()).hexdigest()}"
+        if self.sanitized_text_hash != actual_text_hash:
+            raise ValueError("sanitized_text_hash does not match sanitized_text")
+
+        if self.semantic_grants:
+            raise ValueError("transport/provenance receipts cannot grant semantic facts")
+        required_reasons = {
+            "ADAPTER_RECEIPT_NOT_UPSTREAM_SIGNATURE",
+            "PDF_TEXT_PROJECTION_NOT_RENDER_VERIFIED",
+            "PUBLISHER_IDENTITY_UNVERIFIED",
+            "SEMANTIC_EXTRACTION_UNVERIFIED",
+            "TRANSPORT_PROVENANCE_ONLY",
+        }
+        if not required_reasons.issubset(self.reason_codes):
+            raise ValueError("transport/provenance receipt is missing non-grant reasons")
+        truncated_reason = "PDF_TEXT_PROJECTION_TRUNCATED"
+        if self.projection_truncated != (truncated_reason in self.reason_codes):
+            raise ValueError("projection truncation flag and reason code disagree")
+        exact_reasons = required_reasons | (
+            {truncated_reason} if self.projection_truncated else set()
+        )
+        if set(self.reason_codes) != exact_reasons:
+            raise ValueError("transport/provenance receipt contains an unsupported reason")
+        if self.reason_codes != tuple(sorted(set(self.reason_codes))):
+            raise ValueError("reason_codes must be unique and sorted")
+
+        previous_end = -1
+        previous_page = 0
+        seen_span_refs: set[str] = set()
+        for index, span in enumerate(self.text_spans):
+            if span.span_ref in seen_span_refs:
+                raise ValueError("text span refs must be unique")
+            if span.start_char_offset < previous_end:
+                raise ValueError("text spans must be ordered and non-overlapping")
+            if index == 0 and span.start_char_offset != 0:
+                raise ValueError("the first text span must start at offset zero")
+            if index > 0 and self.sanitized_text[previous_end : span.start_char_offset] != "\n":
+                raise ValueError("adjacent text spans must be separated by one newline")
+            if span.page_number is not None and span.page_number > self.page_count:
+                raise ValueError("text span page exceeds page_count")
+            if (
+                span.page_status is SourceSpanPageStatusV2.SINGLE_PAGE_DOCUMENT
+                and self.page_count != 1
+            ):
+                raise ValueError("single-page span requires a single-page snapshot")
+            if span.page_number is not None:
+                if span.page_number <= previous_page:
+                    raise ValueError("exact page spans must have strictly increasing pages")
+                previous_page = span.page_number
+            if self.sanitized_text is not None:
+                if span.end_char_offset > len(self.sanitized_text):
+                    raise ValueError("text span exceeds sanitized_text")
+                projection = self.sanitized_text[span.start_char_offset : span.end_char_offset]
+                actual_span_hash = f"sha256:{hashlib.sha256(projection.encode()).hexdigest()}"
+                if span.text_hash != actual_span_hash:
+                    raise ValueError("text span hash does not match sanitized_text")
+            previous_end = span.end_char_offset
+            seen_span_refs.add(span.span_ref)
+        if previous_end != len(self.sanitized_text):
+            raise ValueError("text spans must cover the complete sanitized projection")
+
+        receipt_projection = self.model_dump(
+            mode="json",
+            exclude={
+                "provider_receipt_payload_hash",
+                "provider_receipt_hmac",
+                "snapshot_hash",
+            },
+        )
+        if self.provider_receipt_payload_hash != canonical_sha256(receipt_projection):
+            raise ValueError("provider receipt payload hash does not match receipt projection")
+        snapshot_projection = self.model_dump(mode="json", exclude={"snapshot_hash"})
+        if self.snapshot_hash != canonical_sha256(snapshot_projection):
+            raise ValueError("snapshot_hash does not match snapshot projection")
+        return self
+
+
+@runtime_checkable
+class LiveSourceFetchProviderV2(Protocol):
+    def capabilities(self) -> SourceFetchProviderConfigV2: ...
+
+    def fetch(self, request: SourceFetchRequestV2) -> SourceFetchSnapshotV2: ...
+
+    def verify_receipt(self, snapshot: SourceFetchSnapshotV2) -> bool: ...
 
 
 def aware_datetime(value: datetime) -> datetime:

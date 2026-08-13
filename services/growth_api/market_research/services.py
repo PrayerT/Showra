@@ -4,6 +4,7 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import re
 import secrets
 import unicodedata
@@ -17,8 +18,9 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Max
+from django.db.models import Max, OuterRef, Subquery
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from pydantic import ValidationError as PydanticValidationError
@@ -26,15 +28,25 @@ from pydantic import ValidationError as PydanticValidationError
 from providers.contracts import canonical_sha256 as provider_canonical_sha256
 from providers.live_account_discovery_contracts import (
     LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION,
+    LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2,
+    LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2,
     LiveAccountDiscoveryCandidateObservationV1,
+    LiveAccountDiscoveryCapabilitiesV2,
     LiveAccountDiscoveryExecutionRequestV1,
+    LiveAccountDiscoveryExecutionRequestV2,
     LiveAccountDiscoveryProviderV1,
+    LiveAccountDiscoveryProviderV2,
+    LiveAccountDiscoveryQueryV2,
     LiveAccountDiscoveryResultPageV1,
+    LiveAccountDiscoveryResultPageV2,
     LiveAccountDiscoverySourceRefV1,
 )
 from providers.live_search_contracts import (
+    LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1,
+    LIVE_SEARCH_CONTRACT_VERSION,
     LiveBuyerEvidenceSearchQueryV1,
     LiveEvidenceLevel,
+    LiveRelatedTargetSearchQueryV1,
     LiveSearchCandidateObservationV1,
     LiveSearchCapabilitiesV1,
     LiveSearchExecutionRequestV1,
@@ -72,9 +84,11 @@ from .models import (
     BuyerSignalType,
     EvidenceAuthorizationBasis,
     EvidenceLevel,
+    EvidenceReceiptLineageKind,
     LegalEntityAlias,
     LegalEntityAliasType,
     LegalEntityIdentity,
+    LegalEntityIdentityEvidenceBundle,
     LegalEntityOperatingStatus,
     LiveProviderQuotaWindow,
     LiveShadowLineageState,
@@ -88,6 +102,8 @@ from .models import (
     PredicateOutcome,
     QualificationEvidenceLink,
     QualificationPredicate,
+    QualificationRelatedEntityEvidenceLink,
+    RelatedEntityObservationAttempt,
     SearchAttempt,
     SearchAttemptStatus,
     SearchCandidateObservation,
@@ -111,6 +127,8 @@ from .models import (
 )
 from .selectors import find_legal_entities_by_stable_keys
 
+logger = logging.getLogger(__name__)
+
 
 class MarketResearchLedgerError(RuntimeError):
     pass
@@ -132,6 +150,27 @@ FETCHED_EVIDENCE_LEVEL_BY_SNAPSHOT_LEVEL = {
     ORIGIN_FETCH_RECEIPT: EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
     REGISTRY_RECORD: EvidenceLevel.OFFICIAL_REGISTRY_RECORD,
 }
+
+SOURCE_VERIFICATION_QUALIFICATION_APPLICATION = "SOURCE_VERIFICATION_QUALIFICATION"
+SOURCE_VERIFICATION_QUALIFICATION_TARGET = "ShadowQualificationDecision"
+SOURCE_VERIFICATION_QUALIFICATION_SERVICE_VERSION = "source-verification-qualification-service-v1"
+SOURCE_VERIFICATION_QUALIFICATION_POLICY_VERSION = "source-verification-qualification-policy-v1"
+SOURCE_VERIFICATION_ARTIFACT_SCHEMA_V3 = "showra.growth.source-verification-artifact.v3"
+_SOURCE_VERIFIER_LINEAGE_REQUIRED_PREDICATES = frozenset(
+    {
+        QualificationPredicate.OFFICIAL_DOMAIN_OWNERSHIP,
+        QualificationPredicate.DIRECT_ACCOUNT_ROLE,
+        QualificationPredicate.ONE_HOP_DOWNSTREAM,
+        QualificationPredicate.MAKE_OR_BUY,
+    }
+)
+_SOURCE_VERIFIER_RELATED_ENTITY_PREDICATES = frozenset(
+    {
+        QualificationPredicate.DIRECT_ACCOUNT_ROLE,
+        QualificationPredicate.ONE_HOP_DOWNSTREAM,
+        QualificationPredicate.MAKE_OR_BUY,
+    }
+)
 
 
 _LEDGER_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
@@ -443,6 +482,11 @@ def _set_live_shadow_organization_context(organization_id: UUID | str) -> UUID:
                     raise MarketResearchScopeError("LIVE_SHADOW_TENANT_CAPABILITY_SCOPE_MISMATCH")
             elif current_user in _LIVE_SHADOW_WORKER_DB_ROLES:
                 raise MarketResearchScopeError("LIVE_SHADOW_TENANT_CAPABILITY_REQUIRED")
+            else:
+                cursor.execute(
+                    "SELECT set_config('showra.organization_id', %s, true)",
+                    [str(normalized)],
+                )
     return normalized
 
 
@@ -793,6 +837,111 @@ def _validated_live_query_document(
     return query, query.model_dump(mode="json")
 
 
+def _validated_buyer_evidence_execution_query(
+    *,
+    query_document: Mapping[str, Any],
+    query_contract_version: str,
+) -> LiveBuyerEvidenceSearchQueryV1 | LiveRelatedTargetSearchQueryV1:
+    if query_contract_version == LIVE_SEARCH_CONTRACT_VERSION:
+        query_model = LiveBuyerEvidenceSearchQueryV1
+    elif query_contract_version == LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1:
+        query_model = LiveRelatedTargetSearchQueryV1
+    else:
+        raise MarketResearchConflict("SEARCH_RUN_CONTRACT_UNSUPPORTED")
+    try:
+        encoded = json.dumps(
+            dict(query_document),
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        query = query_model.model_validate_json(encoded)
+    except (PydanticValidationError, TypeError, ValueError) as error:
+        raise MarketResearchConflict("LIVE_SEARCH_QUERY_INVALID") from error
+    if query.model_dump(mode="json") != dict(query_document):
+        raise MarketResearchConflict("LIVE_SEARCH_QUERY_NONCANONICAL")
+    return query
+
+
+def _validated_account_discovery_v2_query_document(
+    query_document: Mapping[str, Any],
+) -> tuple[LiveAccountDiscoveryQueryV2, dict[str, Any]]:
+    """Freeze one complete Agent-owned V2 variant without V1 projection loss."""
+
+    if not isinstance(query_document, Mapping):
+        raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_V2_QUERY_INVALID")
+    try:
+        encoded = json.dumps(
+            dict(query_document),
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        query = LiveAccountDiscoveryQueryV2.model_validate_json(encoded)
+    except (PydanticValidationError, TypeError, ValueError) as error:
+        raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_V2_QUERY_INVALID") from error
+    return query, query.model_dump(mode="json")
+
+
+def _validated_account_discovery_v2_capabilities(
+    *,
+    capabilities: LiveAccountDiscoveryCapabilitiesV2,
+    binding: SearchProviderBinding,
+    query: LiveAccountDiscoveryQueryV2,
+) -> tuple[LiveAccountDiscoveryCapabilitiesV2, str]:
+    """Pin the V2 call capability while preserving the existing V1 binding identity.
+
+    The registry intentionally keeps V1 and V2 capability hashes separate.  The
+    V1 SearchProviderBinding remains the provider/source/key authority, while
+    this exact V2 hash is frozen on the immutable execution request.
+    """
+
+    try:
+        frozen = LiveAccountDiscoveryCapabilitiesV2.model_validate_json(
+            capabilities.model_dump_json()
+        )
+    except (AttributeError, PydanticValidationError, TypeError, ValueError) as error:
+        raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_V2_CAPABILITIES_INVALID") from error
+    descriptor = frozen.descriptor
+    policies = tuple(
+        policy for policy in frozen.source_policies if policy.source_id == binding.source_id
+    )
+    if len(policies) != 1:
+        raise MarketResearchScopeError("ACCOUNT_DISCOVERY_V2_CAPABILITY_BINDING_MISMATCH")
+    policy = policies[0]
+    binding_policy = binding.source_policy_document
+    policy_identity_exclusions = {"policy_version", "allowed_purposes"}
+    policy_identity = policy.model_dump(
+        mode="json",
+        exclude=policy_identity_exclusions,
+    )
+    frozen_binding_identity = {
+        key: value for key, value in binding_policy.items() if key not in policy_identity_exclusions
+    }
+    if (
+        descriptor.provider_id != binding.provider_id
+        or descriptor.provider_version != binding.provider_version
+        or frozen.response_receipt_key_id != binding.response_receipt_key_id
+        or frozen.response_receipt_key_version != binding.response_receipt_key_version
+        or policy_identity != frozen_binding_identity
+    ):
+        raise MarketResearchScopeError("ACCOUNT_DISCOVERY_V2_CAPABILITY_BINDING_MISMATCH")
+    if (
+        query.source_ids != (binding.source_id,)
+        or query.language not in frozen.supported_languages
+        or not set(query.source_types).issubset(frozen.supported_source_types)
+        or query.page_size > frozen.max_page_size
+        or query.max_pages > frozen.max_pages_per_execution
+        or query.max_calls > frozen.max_calls_per_execution
+        or query.max_cost_micros > frozen.max_cost_micros_per_execution
+        or any(not policy_covers_region(region, list(policy.regions)) for region in query.regions)
+    ):
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_V2_QUERY_OUTSIDE_CAPABILITY")
+    return frozen, provider_canonical_sha256(frozen)
+
+
 def _validated_schedule(
     schedule_document: Mapping[str, Any],
     *,
@@ -972,7 +1121,74 @@ def _assert_mandate_hypothesis_scope(*, mandate, hypothesis, product) -> None:
         raise MarketResearchConflict("LIVE_SHADOW_PRODUCT_NOT_DELIVERABLE_TO_MARKET")
 
 
-def _build_research_scope(*, hypothesis, product, provider_binding) -> dict[str, Any]:
+def _validated_query_plan_scope_document(
+    document: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Validate the semantic QueryPlan slice frozen by a V3 canonical Study."""
+
+    expected_keys = {
+        "query_plan_ref",
+        "query_plan_hash",
+        "product_terms",
+        "application_terms",
+        "published_after",
+        "published_before",
+    }
+    if not isinstance(document, Mapping) or set(document) != expected_keys:
+        raise MarketResearchConflict("LIVE_SHADOW_QUERY_PLAN_SCOPE_INVALID")
+    query_plan_ref = document.get("query_plan_ref")
+    query_plan_hash = document.get("query_plan_hash")
+    if (
+        not isinstance(query_plan_ref, str)
+        or not query_plan_ref.strip()
+        or len(query_plan_ref) > 256
+        or not isinstance(query_plan_hash, str)
+        or re.fullmatch(r"[a-f0-9]{64}", query_plan_hash) is None
+    ):
+        raise MarketResearchConflict("LIVE_SHADOW_QUERY_PLAN_SCOPE_INVALID")
+
+    frozen_terms: dict[str, list[str]] = {}
+    for field_name in ("product_terms", "application_terms"):
+        raw_terms = document.get(field_name)
+        if (
+            not isinstance(raw_terms, Sequence)
+            or isinstance(raw_terms, (str, bytes))
+            or not 1 <= len(raw_terms) <= 8
+            or any(
+                not isinstance(term, str) or not term.strip() or term != term.strip()
+                for term in raw_terms
+            )
+            or len(raw_terms) != len(set(raw_terms))
+        ):
+            raise MarketResearchConflict("LIVE_SHADOW_QUERY_PLAN_SCOPE_INVALID")
+        frozen_terms[field_name] = list(raw_terms)
+
+    published_after = parse_datetime(document.get("published_after", ""))
+    published_before = parse_datetime(document.get("published_before", ""))
+    if (
+        published_after is None
+        or published_after.tzinfo is None
+        or published_before is None
+        or published_before.tzinfo is None
+        or published_after >= published_before
+    ):
+        raise MarketResearchConflict("LIVE_SHADOW_QUERY_PLAN_WINDOW_INVALID")
+    return {
+        "query_plan_ref": query_plan_ref,
+        "query_plan_hash": query_plan_hash,
+        **frozen_terms,
+        "published_after": published_after.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+        "published_before": published_before.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+    }
+
+
+def _build_research_scope(
+    *,
+    hypothesis,
+    product,
+    provider_binding,
+    approved_query_plan_scope: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     purpose = "buyer-evidence-research"
     allowed_purposes = provider_binding.source_policy_document.get("allowed_purposes")
     prohibited_purposes = provider_binding.source_policy_document.get("prohibited_purposes")
@@ -988,7 +1204,7 @@ def _build_research_scope(*, hypothesis, product, provider_binding) -> dict[str,
         hypothesis.geographic_region, provider_regions
     ):
         raise MarketResearchConflict("LIVE_SHADOW_RESEARCH_REGION_NOT_ADMITTED")
-    return {
+    scope = {
         "schema_version": "live-shadow-research-scope-v1",
         "hypothesis_ref": str(hypothesis.id),
         "product_snapshot_ref": str(product.id),
@@ -1000,15 +1216,66 @@ def _build_research_scope(*, hypothesis, product, provider_binding) -> dict[str,
         "product_terms": [product.product_name],
         "application_terms": [hypothesis.application_scenario],
     }
+    if approved_query_plan_scope is None:
+        return scope
+    query_scope = _validated_query_plan_scope_document(approved_query_plan_scope)
+    scope.update(
+        {
+            "schema_version": "live-shadow-research-scope-v2",
+            "query_plan_ref": query_scope["query_plan_ref"],
+            "query_plan_hash": query_scope["query_plan_hash"],
+            "product_terms": query_scope["product_terms"],
+            "application_terms": query_scope["application_terms"],
+            "published_after": query_scope["published_after"],
+            "published_before": query_scope["published_before"],
+        }
+    )
+    return scope
 
 
 def _assert_research_scope(study: LiveShadowStudy) -> None:
     scope = study.research_scope_document
-    expected = _build_research_scope(
-        hypothesis=study.product_market_hypothesis,
-        product=study.product_snapshot,
-        provider_binding=study.search_provider_binding,
-    )
+    if scope.get("schema_version") == "live-shadow-research-scope-v2":
+        expected = _build_research_scope(
+            hypothesis=study.product_market_hypothesis,
+            product=study.product_snapshot,
+            provider_binding=study.search_provider_binding,
+            approved_query_plan_scope={
+                field_name: scope[field_name]
+                for field_name in (
+                    "query_plan_ref",
+                    "query_plan_hash",
+                    "product_terms",
+                    "application_terms",
+                    "published_after",
+                    "published_before",
+                )
+            },
+        )
+        authority = study.multiround_authority_document
+        frozen_projection = {
+            field_name: scope[field_name]
+            for field_name in (
+                "query_plan_ref",
+                "query_plan_hash",
+                "product_terms",
+                "application_terms",
+                "published_after",
+                "published_before",
+            )
+        }
+        if authority.get(
+            "approved_query_plan_scope_document"
+        ) != frozen_projection or authority.get(
+            "approved_query_plan_scope_hash"
+        ) != canonical_sha256(frozen_projection):
+            raise MarketResearchConflict("LIVE_SHADOW_QUERY_PLAN_SCOPE_DRIFTED")
+    else:
+        expected = _build_research_scope(
+            hypothesis=study.product_market_hypothesis,
+            product=study.product_snapshot,
+            provider_binding=study.search_provider_binding,
+        )
     if scope != expected or canonical_sha256(scope) != study.research_scope_hash:
         raise MarketResearchConflict("LIVE_SHADOW_RESEARCH_SCOPE_DRIFTED")
 
@@ -1403,6 +1670,9 @@ def create_live_shadow_study(
     budget_limit_micros: int,
     admitted_at: datetime,
     expires_at: datetime,
+    multiround_authority_document: Mapping[str, Any] | None = None,
+    multiround_authority_hash: str = "",
+    approved_query_plan_scope: Mapping[str, Any] | None = None,
     correlation_id: UUID | None = None,
 ) -> LiveShadowStudy:
     from portfolio.models import (
@@ -1510,11 +1780,34 @@ def create_live_shadow_study(
     ):
         raise MarketResearchConflict("LIVE_SHADOW_STUDY_BUDGET_INVALID")
     schedule_hash = canonical_sha256(frozen_schedule)
+    frozen_multiround_authority = (
+        json.loads(
+            json.dumps(
+                dict(multiround_authority_document),
+                ensure_ascii=False,
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        if multiround_authority_document is not None
+        else {}
+    )
+    if bool(frozen_multiround_authority) != bool(multiround_authority_hash) or (
+        frozen_multiround_authority
+        and canonical_sha256(frozen_multiround_authority) != multiround_authority_hash
+    ):
+        raise MarketResearchConflict("LIVE_SHADOW_MULTIROUND_AUTHORITY_INVALID")
     research_scope = _build_research_scope(
         hypothesis=hypothesis,
         product=product,
         provider_binding=provider_binding,
+        approved_query_plan_scope=approved_query_plan_scope,
     )
+    if research_scope["schema_version"] == "live-shadow-research-scope-v2":
+        published_before = parse_datetime(research_scope["published_before"])
+        if published_before is None or published_before > min(schedule.values()):
+            raise MarketResearchConflict("LIVE_SHADOW_QUERY_PLAN_WINDOW_AFTER_SCHEDULE")
     study_values = {
         "organization_id": organization_id,
         "execution_mode": ExecutionMode.LIVE,
@@ -1549,6 +1842,8 @@ def create_live_shadow_study(
         "planned_round_count": planned_round_count,
         "schedule_document": frozen_schedule,
         "schedule_hash": schedule_hash,
+        "multiround_authority_document": frozen_multiround_authority,
+        "multiround_authority_hash": multiround_authority_hash,
         "initial_query_strategy_hash": initial_query_strategy_hash,
         "budget_limit_micros": budget_limit_micros,
         "admitted_at": admitted_at,
@@ -1600,10 +1895,15 @@ def start_search_run(
     started_at: datetime,
     correlation_id: UUID | None = None,
 ) -> SearchRun:
-    production_identifiers = _validated_production_search_identifier_pair(
-        run_key=run_key,
-        query_id=query_document.get("query_id") if isinstance(query_document, Mapping) else None,
-    )
+    if query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+        production_identifiers = None
+    else:
+        production_identifiers = _validated_production_search_identifier_pair(
+            run_key=run_key,
+            query_id=(
+                query_document.get("query_id") if isinstance(query_document, Mapping) else None
+            ),
+        )
     if production_identifiers is not None:
         run_key, production_query_id = production_identifiers
     else:
@@ -1657,7 +1957,20 @@ def start_search_run(
             raise MarketResearchConflict("SEARCH_STRATEGY_LINEAGE_MISMATCH")
     elif query_strategy_hash != study.initial_query_strategy_hash:
         raise MarketResearchConflict("SEARCH_STRATEGY_LINEAGE_MISMATCH")
-    query, frozen_query_document = _validated_live_query_document(query_document)
+    if query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+        query, frozen_query_document = _validated_account_discovery_v2_query_document(
+            query_document
+        )
+    elif query_contract_version == LIVE_SEARCH_CONTRACT_VERSION:
+        query, frozen_query_document = _validated_live_query_document(query_document)
+    elif query_contract_version == LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1:
+        query = _validated_buyer_evidence_execution_query(
+            query_document=query_document,
+            query_contract_version=query_contract_version,
+        )
+        frozen_query_document = query.model_dump(mode="json")
+    else:
+        raise MarketResearchConflict("QUERY_CONTRACT_VERSION_UNSUPPORTED")
     if production_identifiers is not None:
         _validated_canonical_production_search_query_id(
             production_query_id,
@@ -1675,12 +1988,32 @@ def start_search_run(
         raise MarketResearchConflict("QUERY_PRODUCT_SNAPSHOT_MISMATCH")
     if tuple(query.geographic_regions) != tuple(scope["geographic_regions"]):
         raise MarketResearchConflict("QUERY_REGION_OUTSIDE_RESEARCH_SCOPE")
-    if tuple(query.product_terms) != tuple(scope["product_terms"]):
-        raise MarketResearchConflict("QUERY_PRODUCT_TERMS_OUTSIDE_RESEARCH_SCOPE")
-    if tuple(query.application_terms) != tuple(scope["application_terms"]):
-        raise MarketResearchConflict("QUERY_APPLICATION_OUTSIDE_RESEARCH_SCOPE")
-    if query.target_account_type_hypothesis != scope["target_account_type"]:
-        raise MarketResearchConflict("QUERY_ACCOUNT_TYPE_OUTSIDE_RESEARCH_SCOPE")
+    if (
+        scope.get("schema_version") == "live-shadow-research-scope-v2"
+        and query_contract_version
+        in {
+            LIVE_SEARCH_CONTRACT_VERSION,
+            LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1,
+        }
+        and (
+            frozen_query_document.get("published_after") != scope.get("published_after")
+            or frozen_query_document.get("published_before") != scope.get("published_before")
+        )
+    ):
+        raise MarketResearchConflict("QUERY_PUBLICATION_WINDOW_OUTSIDE_RESEARCH_SCOPE")
+    if query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+        if query.product_snapshot_hash != study.product_snapshot_hash.removeprefix("sha256:"):
+            raise MarketResearchConflict("QUERY_PRODUCT_SNAPSHOT_HASH_MISMATCH")
+    elif query_contract_version == LIVE_SEARCH_CONTRACT_VERSION:
+        if tuple(query.product_terms) != tuple(scope["product_terms"]):
+            raise MarketResearchConflict("QUERY_PRODUCT_TERMS_OUTSIDE_RESEARCH_SCOPE")
+        if tuple(query.application_terms) != tuple(scope["application_terms"]):
+            raise MarketResearchConflict("QUERY_APPLICATION_OUTSIDE_RESEARCH_SCOPE")
+        if query.target_account_type_hypothesis != scope["target_account_type"]:
+            raise MarketResearchConflict("QUERY_ACCOUNT_TYPE_OUTSIDE_RESEARCH_SCOPE")
+    else:
+        if tuple(query.product_terms) != tuple(scope["product_terms"]):
+            raise MarketResearchConflict("QUERY_PRODUCT_TERMS_OUTSIDE_RESEARCH_SCOPE")
     policy_page_size = binding.source_policy_document.get("max_page_size")
     if not isinstance(policy_page_size, int) or query.page_size > policy_page_size:
         raise MarketResearchConflict("QUERY_PAGE_SIZE_EXCEEDS_SOURCE_POLICY")
@@ -1745,8 +2078,51 @@ def start_search_run(
     )
 
 
+def start_account_discovery_search_run_v2(
+    *,
+    organization_id: UUID | str,
+    study_id: UUID | str,
+    provider_binding_id: UUID | str,
+    run_key: str,
+    round_number: int,
+    scheduled_for: datetime,
+    query_strategy_hash: str,
+    query: LiveAccountDiscoveryQueryV2 | Mapping[str, Any],
+    initial_cursor: str | None,
+    started_at: datetime,
+    correlation_id: UUID | None = None,
+) -> SearchRun:
+    """Explicitly persist one V2 variant against caller-supplied frozen lineage.
+
+    This function does not derive a Study or reinterpret QueryPlan semantics.
+    The caller must provide the already-authorized Study/binding/schedule; the
+    service only enforces their exact product, source, region, cursor and
+    runtime fences.
+    """
+
+    query_document = (
+        query.model_dump(mode="json")
+        if isinstance(query, LiveAccountDiscoveryQueryV2)
+        else dict(query)
+    )
+    return start_search_run(
+        organization_id=organization_id,
+        study_id=study_id,
+        provider_binding_id=provider_binding_id,
+        run_key=run_key,
+        round_number=round_number,
+        scheduled_for=scheduled_for,
+        query_strategy_hash=query_strategy_hash,
+        query_document=query_document,
+        query_contract_version=LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2,
+        initial_cursor=initial_cursor,
+        started_at=started_at,
+        correlation_id=correlation_id,
+    )
+
+
 @transaction.atomic
-def reserve_search_attempt(
+def _reserve_search_attempt_with_contract(
     *,
     organization_id: UUID | str,
     search_run_id: UUID | str,
@@ -1760,6 +2136,8 @@ def reserve_search_attempt(
     quota_request_limit: int,
     quota_cost_limit_micros: int,
     reserved_at: datetime,
+    operation_kind: str,
+    account_discovery_capabilities_v2: LiveAccountDiscoveryCapabilitiesV2 | None,
 ) -> SearchAttempt:
     reservation_key = _validated_ledger_identifier(
         reservation_key,
@@ -1804,6 +2182,31 @@ def reserve_search_attempt(
         .select_related("provider_binding")
         .get(id=scoped_run.id)
     )
+    v2_query: LiveAccountDiscoveryQueryV2 | None = None
+    v2_capabilities_hash: str | None = None
+    if operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
+        if run.query_contract_version != LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+            raise MarketResearchConflict("ACCOUNT_DISCOVERY_V2_RUN_CONTRACT_REQUIRED")
+        v2_query, _ = _validated_account_discovery_v2_query_document(run.query_document)
+        if account_discovery_capabilities_v2 is None:
+            raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_V2_CAPABILITIES_REQUIRED")
+        _, v2_capabilities_hash = _validated_account_discovery_v2_capabilities(
+            capabilities=account_discovery_capabilities_v2,
+            binding=run.provider_binding,
+            query=v2_query,
+        )
+        if reserved_cost_micros != v2_query.max_cost_micros:
+            raise MarketResearchConflict("ACCOUNT_DISCOVERY_V2_WORST_CASE_COST_MUST_BE_RESERVED")
+    elif operation_kind == SearchOperationKind.BUYER_EVIDENCE_SEARCH:
+        if run.query_contract_version not in {
+            LIVE_SEARCH_CONTRACT_VERSION,
+            LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1,
+        }:
+            raise MarketResearchConflict("BUYER_EVIDENCE_RUN_CONTRACT_REQUIRED")
+        if account_discovery_capabilities_v2 is not None:
+            raise MarketResearchConflict("SEARCH_V2_CAPABILITIES_NOT_ALLOWED")
+    else:
+        raise MarketResearchConflict("SEARCH_ATTEMPT_OPERATION_KIND_INVALID")
     study = _bound_study_queryset().select_for_update(of=("self",)).get(id=run.study_id)
     _assert_live_shadow_preflight(study, checked_at=reserved_at)
     if run.provider_binding_id != study.search_provider_binding_id:
@@ -1820,6 +2223,7 @@ def reserve_search_attempt(
         quota = existing.quota_window
         if (
             existing.search_run_id == run.id
+            and existing.operation_kind == operation_kind
             and existing.page_ordinal == page_ordinal
             and existing.attempt_ordinal == attempt_ordinal
             and existing.request_cursor == request_cursor
@@ -1912,6 +2316,7 @@ def reserve_search_attempt(
         simulation=False,
         correlation_id=run.correlation_id,
         search_run=run,
+        operation_kind=operation_kind,
         quota_window=quota,
         reservation_key=reservation_key,
         page_ordinal=page_ordinal,
@@ -1934,23 +2339,30 @@ def reserve_search_attempt(
         }
     )
     reservation_document = {**reservation_projection, "request_nonce": request_nonce}
-    frozen_query = LiveBuyerEvidenceSearchQueryV1.model_validate_json(
-        json.dumps(
-            run.query_document,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
+    if operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
+        if v2_query is None or v2_capabilities_hash is None:  # pragma: no cover
+            raise MarketResearchConflict("ACCOUNT_DISCOVERY_V2_RESERVATION_INVALID")
+        execution_request = LiveAccountDiscoveryExecutionRequestV2(
+            search_attempt_ref=str(attempt.id),
+            provider_binding_ref=str(run.provider_binding_id),
+            request_nonce=request_nonce,
+            provider_capabilities_hash=v2_capabilities_hash,
+            query_hash=run.query_hash,
+            query=v2_query,
         )
-    )
-    execution_request = LiveSearchExecutionRequestV1(
-        search_attempt_ref=str(attempt.id),
-        provider_binding_ref=str(run.provider_binding_id),
-        request_nonce=request_nonce,
-        provider_capabilities_hash=run.provider_binding.capability_hash,
-        query_hash=run.query_hash,
-        query=frozen_query,
-    )
+    else:
+        frozen_query = _validated_buyer_evidence_execution_query(
+            query_document=run.query_document,
+            query_contract_version=run.query_contract_version,
+        )
+        execution_request = LiveSearchExecutionRequestV1(
+            search_attempt_ref=str(attempt.id),
+            provider_binding_ref=str(run.provider_binding_id),
+            request_nonce=request_nonce,
+            provider_capabilities_hash=run.provider_binding.capability_hash,
+            query_hash=run.query_hash,
+            query=frozen_query,
+        )
     execution_request_document = execution_request.model_dump(mode="json")
     attempt.reservation_document = reservation_document
     attempt.reservation_hash = canonical_sha256(reservation_document)
@@ -1958,6 +2370,77 @@ def reserve_search_attempt(
     attempt.execution_request_document = execution_request_document
     attempt.execution_request_hash = canonical_sha256(execution_request_document)
     return _clean_save(attempt)
+
+
+def reserve_search_attempt(
+    *,
+    organization_id: UUID | str,
+    search_run_id: UUID | str,
+    reservation_key: str,
+    page_ordinal: int,
+    attempt_ordinal: int,
+    request_cursor: str | None,
+    reserved_cost_micros: int,
+    quota_window_start: datetime,
+    quota_window_end: datetime,
+    quota_request_limit: int,
+    quota_cost_limit_micros: int,
+    reserved_at: datetime,
+) -> SearchAttempt:
+    """Preserve the historical buyer-evidence V1 reservation API."""
+
+    return _reserve_search_attempt_with_contract(
+        organization_id=organization_id,
+        search_run_id=search_run_id,
+        reservation_key=reservation_key,
+        page_ordinal=page_ordinal,
+        attempt_ordinal=attempt_ordinal,
+        request_cursor=request_cursor,
+        reserved_cost_micros=reserved_cost_micros,
+        quota_window_start=quota_window_start,
+        quota_window_end=quota_window_end,
+        quota_request_limit=quota_request_limit,
+        quota_cost_limit_micros=quota_cost_limit_micros,
+        reserved_at=reserved_at,
+        operation_kind=SearchOperationKind.BUYER_EVIDENCE_SEARCH,
+        account_discovery_capabilities_v2=None,
+    )
+
+
+def reserve_account_discovery_attempt_v2(
+    *,
+    organization_id: UUID | str,
+    search_run_id: UUID | str,
+    reservation_key: str,
+    page_ordinal: int,
+    attempt_ordinal: int,
+    request_cursor: str | None,
+    reserved_cost_micros: int,
+    quota_window_start: datetime,
+    quota_window_end: datetime,
+    quota_request_limit: int,
+    quota_cost_limit_micros: int,
+    reserved_at: datetime,
+    provider_capabilities: LiveAccountDiscoveryCapabilitiesV2,
+) -> SearchAttempt:
+    """Reserve a V2 ledger attempt without enabling production network dispatch."""
+
+    return _reserve_search_attempt_with_contract(
+        organization_id=organization_id,
+        search_run_id=search_run_id,
+        reservation_key=reservation_key,
+        page_ordinal=page_ordinal,
+        attempt_ordinal=attempt_ordinal,
+        request_cursor=request_cursor,
+        reserved_cost_micros=reserved_cost_micros,
+        quota_window_start=quota_window_start,
+        quota_window_end=quota_window_end,
+        quota_request_limit=quota_request_limit,
+        quota_cost_limit_micros=quota_cost_limit_micros,
+        reserved_at=reserved_at,
+        operation_kind=SearchOperationKind.ACCOUNT_DISCOVERY,
+        account_discovery_capabilities_v2=provider_capabilities,
+    )
 
 
 @transaction.atomic
@@ -2022,19 +2505,7 @@ def load_frozen_search_execution_request(
 
     organization_id = _set_live_shadow_organization_context(organization_id)
     try:
-        attempt = SearchAttempt.objects.only(
-            "id",
-            "organization_id",
-            "execution_mode",
-            "simulation",
-            "operation_kind",
-            "status",
-            "network_started_at",
-            "execution_request_document",
-            "execution_request_hash",
-            "request_nonce",
-            "query_hash",
-        ).get(
+        attempt = SearchAttempt.objects.select_related("search_run__provider_binding").get(
             id=search_attempt_id,
             organization_id=organization_id,
             execution_mode=ExecutionMode.LIVE,
@@ -2051,6 +2522,12 @@ def load_frozen_search_execution_request(
         )
     if attempt.status != SearchAttemptStatus.RUNNING or attempt.network_started_at is None:
         raise MarketResearchConflict("SEARCH_ATTEMPT_NOT_RUNNING")
+    run = attempt.search_run
+    if run.query_contract_version not in {
+        LIVE_SEARCH_CONTRACT_VERSION,
+        LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1,
+    }:
+        raise MarketResearchConflict("SEARCH_RUN_CONTRACT_UNSUPPORTED")
     try:
         request = LiveSearchExecutionRequestV1.model_validate_json(
             json.dumps(
@@ -2066,8 +2543,11 @@ def load_frozen_search_execution_request(
     if (
         canonical_sha256(attempt.execution_request_document) != attempt.execution_request_hash
         or request.search_attempt_ref != str(attempt.id)
+        or request.provider_binding_ref != str(run.provider_binding_id)
+        or request.provider_capabilities_hash != run.provider_binding.capability_hash
         or request.request_nonce != attempt.request_nonce
         or request.query_hash != attempt.query_hash
+        or request.query.model_dump(mode="json") != run.query_document
     ):
         raise MarketResearchConflict("LIVE_SEARCH_EXECUTION_REQUEST_LINEAGE_MISMATCH")
     return request
@@ -2078,7 +2558,7 @@ def load_frozen_account_discovery_execution_request(
     *,
     organization_id: UUID | str,
     search_attempt_id: UUID | str,
-) -> LiveAccountDiscoveryExecutionRequestV1:
+) -> LiveAccountDiscoveryExecutionRequestV1 | LiveAccountDiscoveryExecutionRequestV2:
     """Return the only account-discovery payload visible to the network role.
 
     Mirror of ``load_frozen_search_execution_request`` that hard-blocks
@@ -2088,19 +2568,7 @@ def load_frozen_account_discovery_execution_request(
 
     organization_id = _set_live_shadow_organization_context(organization_id)
     try:
-        attempt = SearchAttempt.objects.only(
-            "id",
-            "organization_id",
-            "execution_mode",
-            "simulation",
-            "operation_kind",
-            "status",
-            "network_started_at",
-            "execution_request_document",
-            "execution_request_hash",
-            "request_nonce",
-            "query_hash",
-        ).get(
+        attempt = SearchAttempt.objects.select_related("search_run__provider_binding").get(
             id=search_attempt_id,
             organization_id=organization_id,
             execution_mode=ExecutionMode.LIVE,
@@ -2117,8 +2585,15 @@ def load_frozen_account_discovery_execution_request(
         )
     if attempt.status != SearchAttemptStatus.RUNNING or attempt.network_started_at is None:
         raise MarketResearchConflict("ACCOUNT_DISCOVERY_ATTEMPT_NOT_RUNNING")
+    run = attempt.search_run
+    if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+        request_model = LiveAccountDiscoveryExecutionRequestV2
+    elif run.query_contract_version == LIVE_SEARCH_CONTRACT_VERSION:
+        request_model = LiveAccountDiscoveryExecutionRequestV1
+    else:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_RUN_CONTRACT_UNSUPPORTED")
     try:
-        request = LiveAccountDiscoveryExecutionRequestV1.model_validate_json(
+        request = request_model.model_validate_json(
             json.dumps(
                 attempt.execution_request_document,
                 ensure_ascii=False,
@@ -2132,8 +2607,14 @@ def load_frozen_account_discovery_execution_request(
     if (
         canonical_sha256(attempt.execution_request_document) != attempt.execution_request_hash
         or request.search_attempt_ref != str(attempt.id)
+        or request.provider_binding_ref != str(run.provider_binding_id)
+        or (
+            run.query_contract_version == LIVE_SEARCH_CONTRACT_VERSION
+            and request.provider_capabilities_hash != run.provider_binding.capability_hash
+        )
         or request.request_nonce != attempt.request_nonce
         or request.query_hash != attempt.query_hash
+        or request.query.model_dump(mode="json") != run.query_document
     ):
         raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_EXECUTION_REQUEST_LINEAGE_MISMATCH")
     return request
@@ -2189,6 +2670,8 @@ def commit_search_page_receipt(
         object_id=search_attempt_id,
     )
     attempt = SearchAttempt.objects.select_for_update(of=("self",)).get(id=scoped.id)
+    if attempt.operation_kind != SearchOperationKind.BUYER_EVIDENCE_SEARCH:
+        raise MarketResearchConflict("SEARCH_COMMIT_OPERATION_KIND_MISMATCH")
     run = (
         SearchRun.objects.select_for_update(of=("self",))
         .select_related("study__mandate", "study__runtime_binding", "provider_binding")
@@ -2425,8 +2908,10 @@ def commit_account_discovery_receipt(
     *,
     organization_id: UUID | str,
     search_attempt_id: UUID | str,
-    result_page: LiveAccountDiscoveryResultPageV1 | Mapping[str, Any],
-    receipt_verifier: LiveAccountDiscoveryProviderV1,
+    result_page: (
+        LiveAccountDiscoveryResultPageV1 | LiveAccountDiscoveryResultPageV2 | Mapping[str, Any]
+    ),
+    receipt_verifier: LiveAccountDiscoveryProviderV1 | LiveAccountDiscoveryProviderV2,
     actual_cost_micros: int | None = None,
 ) -> SearchPageReceipt:
     """Commit an account-discovery page and persist its UNVERIFIED candidates.
@@ -2453,10 +2938,21 @@ def commit_account_discovery_receipt(
         .get(id=attempt.search_run_id)
     )
     attempt.search_run = run
+    if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+        result_model = LiveAccountDiscoveryResultPageV2
+        receipt_contract_version = LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2
+    elif run.query_contract_version == LIVE_SEARCH_CONTRACT_VERSION:
+        result_model = LiveAccountDiscoveryResultPageV1
+        receipt_contract_version = LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION
+    else:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_RUN_CONTRACT_UNSUPPORTED")
     try:
-        parsed_result_page = LiveAccountDiscoveryResultPageV1.model_validate_json(
+        parsed_result_page = result_model.model_validate_json(
             result_page.model_dump_json()
-            if isinstance(result_page, LiveAccountDiscoveryResultPageV1)
+            if isinstance(
+                result_page,
+                (LiveAccountDiscoveryResultPageV1, LiveAccountDiscoveryResultPageV2),
+            )
             else json.dumps(
                 dict(result_page),
                 ensure_ascii=False,
@@ -2468,13 +2964,31 @@ def commit_account_discovery_receipt(
     except (PydanticValidationError, TypeError, ValueError) as error:
         raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_RESULT_PAGE_INVALID") from error
     binding = run.provider_binding
+    v2_lineage_mismatch = False
+    if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+        v2_lineage_mismatch = any(
+            getattr(parsed_result_page, field_name) != run.query_document.get(field_name)
+            for field_name in (
+                "query_plan_ref",
+                "query_plan_hash",
+                "query_plan_artifact_ref",
+                "query_plan_artifact_hash",
+                "variant_id",
+            )
+        )
+    expected_capability_hash = (
+        attempt.execution_request_document.get("provider_capabilities_hash")
+        if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2
+        else binding.capability_hash
+    )
     if (
         parsed_result_page.query_id != run.query_document.get("query_id")
+        or v2_lineage_mismatch
         or parsed_result_page.provider_id != run.provider_id
         or parsed_result_page.search_attempt_ref != str(attempt.id)
         or parsed_result_page.provider_binding_ref != str(binding.id)
         or parsed_result_page.request_nonce != attempt.request_nonce
-        or parsed_result_page.provider_capabilities_hash != binding.capability_hash
+        or parsed_result_page.provider_capabilities_hash != expected_capability_hash
         or parsed_result_page.query_hash != attempt.query_hash
         or parsed_result_page.response_receipt_key_id != binding.response_receipt_key_id
         or parsed_result_page.response_receipt_key_version != binding.response_receipt_key_version
@@ -2519,7 +3033,7 @@ def commit_account_discovery_receipt(
         "accepted_hit_count": accepted_hit_count,
         "candidate_count": accepted_hit_count,
         "captured_at": captured_at.isoformat(),
-        "contract_version": LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION,
+        "contract_version": receipt_contract_version,
         "execution_request_hash": attempt.execution_request_hash,
         "next_cursor": next_cursor,
         "page_ordinal": attempt.page_ordinal,
@@ -2584,27 +3098,57 @@ def commit_account_discovery_receipt(
         )
     ):
         raise MarketResearchConflict("ACCOUNT_DISCOVERY_PROVIDER_ADMISSION_EXPIRED")
-    try:
-        verifier_capabilities = LiveSearchCapabilitiesV1.model_validate(
-            receipt_verifier.capabilities().model_dump(mode="python")
-        )
-    except (AttributeError, PydanticValidationError, TypeError, ValueError) as error:
-        raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_VERIFIER_INVALID") from error
-    if (
-        provider_canonical_sha256(verifier_capabilities) != binding.capability_hash
-        or verifier_capabilities.descriptor.provider_id != binding.provider_id
-        or verifier_capabilities.descriptor.provider_version != binding.provider_version
-        or verifier_capabilities.response_receipt_key_id != binding.response_receipt_key_id
-        or verifier_capabilities.response_receipt_key_version
-        != binding.response_receipt_key_version
-    ):
-        raise MarketResearchScopeError("ACCOUNT_DISCOVERY_RESULT_PAGE_BINDING_MISMATCH")
-    try:
-        receipt_verified = receipt_verifier.verify_account_discovery_receipt(parsed_result_page)
-    except Exception as error:
-        raise MarketResearchConflict(
-            "LIVE_ACCOUNT_DISCOVERY_RECEIPT_VERIFICATION_FAILED"
-        ) from error
+    if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+        try:
+            verifier_capabilities = LiveAccountDiscoveryCapabilitiesV2.model_validate(
+                receipt_verifier.account_discovery_capabilities_v2().model_dump(mode="python")
+            )
+            frozen_query, _ = _validated_account_discovery_v2_query_document(run.query_document)
+            _, verifier_capabilities_hash = _validated_account_discovery_v2_capabilities(
+                capabilities=verifier_capabilities,
+                binding=binding,
+                query=frozen_query,
+            )
+        except (
+            AttributeError,
+            PydanticValidationError,
+            TypeError,
+            ValueError,
+            MarketResearchLedgerError,
+        ) as error:
+            raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_V2_VERIFIER_INVALID") from error
+        if verifier_capabilities_hash != expected_capability_hash:
+            raise MarketResearchScopeError("ACCOUNT_DISCOVERY_V2_RESULT_PAGE_BINDING_MISMATCH")
+        try:
+            receipt_verified = receipt_verifier.verify_account_discovery_receipt_v2(
+                parsed_result_page
+            )
+        except Exception as error:
+            raise MarketResearchConflict(
+                "LIVE_ACCOUNT_DISCOVERY_RECEIPT_VERIFICATION_FAILED"
+            ) from error
+    else:
+        try:
+            verifier_capabilities = LiveSearchCapabilitiesV1.model_validate(
+                receipt_verifier.capabilities().model_dump(mode="python")
+            )
+        except (AttributeError, PydanticValidationError, TypeError, ValueError) as error:
+            raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_VERIFIER_INVALID") from error
+        if (
+            provider_canonical_sha256(verifier_capabilities) != binding.capability_hash
+            or verifier_capabilities.descriptor.provider_id != binding.provider_id
+            or verifier_capabilities.descriptor.provider_version != binding.provider_version
+            or verifier_capabilities.response_receipt_key_id != binding.response_receipt_key_id
+            or verifier_capabilities.response_receipt_key_version
+            != binding.response_receipt_key_version
+        ):
+            raise MarketResearchScopeError("ACCOUNT_DISCOVERY_RESULT_PAGE_BINDING_MISMATCH")
+        try:
+            receipt_verified = receipt_verifier.verify_account_discovery_receipt(parsed_result_page)
+        except Exception as error:
+            raise MarketResearchConflict(
+                "LIVE_ACCOUNT_DISCOVERY_RECEIPT_VERIFICATION_FAILED"
+            ) from error
     if receipt_verified is not True:
         raise MarketResearchConflict("LIVE_ACCOUNT_DISCOVERY_RECEIPT_VERIFICATION_FAILED")
     provider_receipt_verified_at = _database_now()
@@ -2864,7 +3408,10 @@ def record_candidate_observation(
     discovery_operation = operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY
     if discovery_operation:
         page_contract_version = page.result_page_document.get("contract_version")
-        if page_contract_version != LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION:
+        if page_contract_version not in {
+            LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION,
+            LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2,
+        }:
             raise MarketResearchScopeError("CANDIDATE_DISCOVERY_PAGE_CONTRACT_VERSION_MISMATCH")
     captured_at = page.captured_at
     legal_name_hint = (legal_name_hint or "").strip()
@@ -3242,6 +3789,7 @@ def begin_source_fetch_attempt_network(
     source_fetch_attempt_id: UUID | str,
     network_started_at: datetime,
 ) -> SourceFetchAttempt:
+    organization_id = _set_live_shadow_organization_context(organization_id)
     scoped = _get_scoped(
         SourceFetchAttempt,
         organization_id=organization_id,
@@ -3691,6 +4239,7 @@ def commit_source_fetch_receipt(
             correlation_id=attempt.correlation_id,
             candidate_observation=attempt.candidate_observation,
             source_fetch_attempt=attempt,
+            receipt_lineage_kind=EvidenceReceiptLineageKind.SOURCE_FETCH,
             source_ref=attempt.source_ref,
             source_ref_document_hash=canonical_sha256(frozen_document),
             source_id=binding.source_id,
@@ -4073,6 +4622,628 @@ def record_buyer_signal(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _ValidatedSourceVerificationLineage:
+    artifact: Any
+    predicate_outcomes: dict[str, str]
+    evidence_by_predicate: dict[str, tuple[UUID, ...]]
+    related_evidence_by_predicate: dict[str, Any] = field(default_factory=dict)
+
+
+def _uuid_from_typed_ref(*, value: str, prefix: str, error_code: str) -> UUID:
+    expected_prefix = f"{prefix}:"
+    if not isinstance(value, str) or not value.startswith(expected_prefix):
+        raise MarketResearchQualificationError(error_code)
+    try:
+        return UUID(value.removeprefix(expected_prefix))
+    except (TypeError, ValueError) as error:
+        raise MarketResearchQualificationError(error_code) from error
+
+
+def _validated_source_verification_artifact_lineage(
+    *,
+    organization_id: UUID | str,
+    run: SearchRun,
+    entity: LegalEntityIdentity,
+    artifact_id: UUID | str,
+    evaluated_at: datetime,
+) -> _ValidatedSourceVerificationLineage:
+    """Rebuild qualification inputs from one accepted SourceVerifier Artifact.
+
+    This is the deterministic application boundary.  The Agent may propose
+    predicate statuses, but every referenced attempt/snapshot/hash triple is
+    re-read from PostgreSQL and checked against the exact LIVE candidate,
+    SearchRun, WorkItem and runtime lineage before a proposal can become a
+    qualification predicate.
+    """
+
+    from growth_runtime.journey_contracts import canonical_payload_hash
+    from growth_runtime.source_verifier_contracts import (
+        REFETCH_AND_VERIFY_ACCOUNT_SOURCES,
+        SOURCE_VERIFICATION,
+        SourceVerificationArtifactV3,
+        SourceVerifierProposalStatusV3,
+    )
+    from team_runtime.models import (
+        AgentArtifact,
+        AgentArtifactStatus,
+        AgentRole,
+        EpistemicClassification,
+        TeamRunStatus,
+        TeamWorkItem,
+        TeamWorkItemStatus,
+    )
+
+    try:
+        normalized_artifact_id = UUID(str(artifact_id))
+    except (TypeError, ValueError) as error:
+        raise MarketResearchQualificationError(
+            "SOURCE_VERIFICATION_ARTIFACT_REFERENCE_INVALID"
+        ) from error
+    try:
+        artifact = (
+            AgentArtifact.objects.select_related(
+                "work_item__team_run__runtime_binding",
+                "work_item__team_run__mandate",
+            )
+            .select_for_update()
+            .get(id=normalized_artifact_id, organization_id=organization_id)
+        )
+    except AgentArtifact.DoesNotExist as error:
+        raise MarketResearchScopeError("SOURCE_VERIFICATION_ARTIFACT_NOT_FOUND") from error
+
+    from growth_runtime.canonical_direct_review_source_verifier_contracts import (
+        CANONICAL_DIRECT_REVIEW_SOURCE_VERIFIER_ARTIFACT_SCHEMA_V1,
+    )
+
+    if artifact.schema_version == CANONICAL_DIRECT_REVIEW_SOURCE_VERIFIER_ARTIFACT_SCHEMA_V1:
+        from market_research.canonical_direct_review_source_verification import (
+            CanonicalDirectReviewSourceVerificationError,
+            validate_canonical_direct_review_source_verification_artifact_v1,
+        )
+
+        try:
+            direct_review = validate_canonical_direct_review_source_verification_artifact_v1(
+                organization_id=artifact.organization_id,
+                run=run,
+                entity=entity,
+                artifact=artifact,
+                evaluated_at=evaluated_at,
+            )
+        except CanonicalDirectReviewSourceVerificationError as error:
+            raise MarketResearchQualificationError(error.reason_code) from error
+        return _ValidatedSourceVerificationLineage(
+            artifact=direct_review.artifact,
+            predicate_outcomes=direct_review.predicate_outcomes,
+            evidence_by_predicate=direct_review.evidence_by_predicate,
+            related_evidence_by_predicate=(direct_review.related_evidence_by_predicate),
+        )
+
+    work_item = artifact.work_item
+    team_run = work_item.team_run
+    binding = team_run.runtime_binding
+    if (
+        artifact.execution_mode != ExecutionMode.LIVE
+        or artifact.simulation
+        or artifact.scenario_id is not None
+        or artifact.correlation_id != run.correlation_id
+        or artifact.team_run_id != team_run.id
+        or artifact.producer_role != AgentRole.SOURCE_VERIFIER
+        or artifact.artifact_type != SOURCE_VERIFICATION
+        or artifact.schema_version != SOURCE_VERIFICATION_ARTIFACT_SCHEMA_V3
+        or artifact.status != AgentArtifactStatus.ACCEPTED
+        or artifact.epistemic_classification != EpistemicClassification.SUPPORTED_INFERENCE
+        or work_item.organization_id != artifact.organization_id
+        or work_item.execution_mode != ExecutionMode.LIVE
+        or work_item.simulation
+        or work_item.scenario_id is not None
+        or work_item.correlation_id != run.correlation_id
+        or work_item.assigned_role != AgentRole.SOURCE_VERIFIER
+        or work_item.work_type != REFETCH_AND_VERIFY_ACCOUNT_SOURCES
+        or work_item.subject_type != "SEARCH_CANDIDATE_OBSERVATION"
+        or work_item.status != TeamWorkItemStatus.SUCCEEDED
+        or work_item.output_artifact_ids != [str(artifact.id)]
+        or not isinstance(work_item.required_artifact_schema, dict)
+        or work_item.required_artifact_schema.get("schema_version")
+        != SOURCE_VERIFICATION_ARTIFACT_SCHEMA_V3
+        or team_run.execution_mode != ExecutionMode.LIVE
+        or team_run.simulation
+        or team_run.scenario_id is not None
+        or team_run.correlation_id != run.correlation_id
+        or team_run.status not in {TeamRunStatus.RUNNING, TeamRunStatus.COMPLETED}
+        or team_run.runtime_binding_id != run.runtime_binding_id
+        or team_run.mandate_id != run.mandate_id
+        or team_run.mandate_version != run.mandate_version
+        or team_run.team_id != binding.team_id
+        or binding.activation_epoch != run.runtime_activation_epoch
+        or binding.generation != run.runtime_generation
+    ):
+        raise MarketResearchQualificationError(
+            "SOURCE_VERIFICATION_ARTIFACT_RUNTIME_LINEAGE_INVALID"
+        )
+
+    try:
+        payload = SourceVerificationArtifactV3.model_validate(artifact.structured_payload)
+    except PydanticValidationError as error:
+        raise MarketResearchQualificationError(
+            "SOURCE_VERIFICATION_ARTIFACT_PAYLOAD_INVALID"
+        ) from error
+    if (
+        payload.organization_id != str(organization_id)
+        or payload.team_run_id != str(team_run.id)
+        or payload.source_verifier_work_item_ref != f"team-work-item:{work_item.id}"
+        or payload.candidate_observation_ref
+        != f"search-candidate-observation:{work_item.subject_id}"
+        or payload.search_run_ref != f"search-run:{run.id}"
+        or work_item.subject_id
+        != _uuid_from_typed_ref(
+            value=payload.candidate_observation_ref,
+            prefix="search-candidate-observation",
+            error_code="SOURCE_VERIFICATION_CANDIDATE_REFERENCE_INVALID",
+        )
+        or artifact.content_hash != canonical_payload_hash(payload)
+        or artifact.model_snapshot != work_item.model_snapshot
+        or artifact.prompt_version != work_item.prompt_version
+        or artifact.toolset_version != work_item.toolset_version
+        or payload.model_bundle_version != work_item.model_snapshot
+        or payload.prompt_bundle_version != work_item.prompt_version
+        or artifact.reason_codes != list(payload.reason_codes)
+        or artifact.evidence_refs != list(payload.evidence_snapshot_refs)
+    ):
+        raise MarketResearchQualificationError(
+            "SOURCE_VERIFICATION_ARTIFACT_PAYLOAD_LINEAGE_INVALID"
+        )
+    candidate_id = _uuid_from_typed_ref(
+        value=payload.candidate_observation_ref,
+        prefix="search-candidate-observation",
+        error_code="SOURCE_VERIFICATION_CANDIDATE_REFERENCE_INVALID",
+    )
+    if not run.candidate_observations.filter(id=candidate_id, resolved_identity=entity).exists():
+        raise MarketResearchScopeError("SOURCE_VERIFICATION_CANDIDATE_SCOPE_MISMATCH")
+
+    if not isinstance(work_item.input_refs, list) or any(
+        not isinstance(value, str) for value in work_item.input_refs
+    ):
+        raise MarketResearchQualificationError("SOURCE_VERIFICATION_WORK_ITEM_INPUT_INVALID")
+    account_item_ids: list[UUID] = []
+    for value in work_item.input_refs:
+        if value.startswith("team-work-item:"):
+            account_item_ids.append(
+                _uuid_from_typed_ref(
+                    value=value,
+                    prefix="team-work-item",
+                    error_code="SOURCE_VERIFICATION_DISCOVERY_WORK_ITEM_REFERENCE_INVALID",
+                )
+            )
+    account_items = list(
+        TeamWorkItem.objects.select_for_update().filter(
+            id__in=account_item_ids,
+            organization_id=organization_id,
+            team_run=team_run,
+            assigned_role=AgentRole.ACCOUNT_RESEARCHER,
+            subject_id=candidate_id,
+        )
+    )
+    if (
+        len(account_item_ids) != len(set(account_item_ids))
+        or len(account_items) != 1
+        or account_items[0].id == work_item.id
+        or account_items[0].execution_mode != ExecutionMode.LIVE
+        or account_items[0].simulation
+        or account_items[0].status != TeamWorkItemStatus.SUCCEEDED
+    ):
+        raise MarketResearchQualificationError(
+            "SOURCE_VERIFICATION_DISCOVERY_WORK_ITEM_LINEAGE_INVALID"
+        )
+    account_work_item_ref = f"team-work-item:{account_items[0].id}"
+    required_input_refs = {
+        payload.candidate_observation_ref,
+        payload.search_run_ref,
+        payload.evidence_index_ref,
+        account_work_item_ref,
+    }
+    required_source_refs = {
+        *required_input_refs,
+        payload.source_verifier_work_item_ref,
+        *payload.source_fetch_attempt_refs,
+    }
+    if (
+        not required_input_refs.issubset(set(work_item.input_refs))
+        or not isinstance(artifact.source_refs, list)
+        or any(not isinstance(value, str) for value in artifact.source_refs)
+        or len(artifact.source_refs) != len(set(artifact.source_refs))
+        or not required_source_refs.issubset(set(artifact.source_refs))
+    ):
+        raise MarketResearchQualificationError(
+            "SOURCE_VERIFICATION_ARTIFACT_SOURCE_LINEAGE_INVALID"
+        )
+
+    attempt_ids = {
+        _uuid_from_typed_ref(
+            value=value,
+            prefix="source-fetch-attempt",
+            error_code="SOURCE_VERIFICATION_FETCH_ATTEMPT_REFERENCE_INVALID",
+        )
+        for value in payload.source_fetch_attempt_refs
+    }
+    evidence_ids = {
+        _uuid_from_typed_ref(
+            value=value,
+            prefix="source-evidence-snapshot",
+            error_code="SOURCE_VERIFICATION_EVIDENCE_REFERENCE_INVALID",
+        )
+        for value in payload.evidence_snapshot_refs
+    }
+    attempts = {
+        item.id: item
+        for item in SourceFetchAttempt.objects.filter(
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            id__in=attempt_ids,
+        )
+    }
+    evidence_records = {
+        item.id: item
+        for item in SourceEvidenceSnapshot.objects.select_related(
+            "candidate_observation",
+            "source_fetch_attempt",
+        ).filter(
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            id__in=evidence_ids,
+        )
+    }
+    if set(attempts) != attempt_ids or set(evidence_records) != evidence_ids:
+        raise MarketResearchScopeError("SOURCE_VERIFICATION_EVIDENCE_SCOPE_MISMATCH")
+
+    proposal_status_outcome = {
+        SourceVerifierProposalStatusV3.SUPPORTED: PredicateOutcome.PASS,
+        SourceVerifierProposalStatusV3.REFUTED: PredicateOutcome.FAIL,
+        SourceVerifierProposalStatusV3.CONFLICTED: PredicateOutcome.UNKNOWN,
+        SourceVerifierProposalStatusV3.UNKNOWN: PredicateOutcome.UNKNOWN,
+    }
+    derived_outcomes: dict[str, str] = {}
+    derived_evidence: dict[str, tuple[UUID, ...]] = {}
+    for proposal in payload.predicate_proposals:
+        code = proposal.predicate.value
+        predicate_ids: list[UUID] = []
+        for attempt_ref, evidence_ref, content_hash in zip(
+            proposal.source_fetch_attempt_refs,
+            proposal.evidence_snapshot_refs,
+            proposal.evidence_content_hashes,
+            strict=True,
+        ):
+            attempt_id = _uuid_from_typed_ref(
+                value=attempt_ref,
+                prefix="source-fetch-attempt",
+                error_code="SOURCE_VERIFICATION_FETCH_ATTEMPT_REFERENCE_INVALID",
+            )
+            evidence_id = _uuid_from_typed_ref(
+                value=evidence_ref,
+                prefix="source-evidence-snapshot",
+                error_code="SOURCE_VERIFICATION_EVIDENCE_REFERENCE_INVALID",
+            )
+            attempt = attempts[attempt_id]
+            evidence = evidence_records[evidence_id]
+            if (
+                attempt.search_run_id != run.id
+                or attempt.candidate_observation_id != candidate_id
+                or attempt.correlation_id != run.correlation_id
+                or attempt.status != SearchAttemptStatus.SUCCEEDED
+                or attempt.operation_key is None
+                or attempt.provider_admission_id is None
+                or attempt.ledger_completed_at is None
+                or not attempt.staged_result_hash
+                or not attempt.provider_receipt_payload_hash
+                or attempt.customer_side_effects
+                or evidence.candidate_observation_id != candidate_id
+                or evidence.candidate_observation.resolved_identity_id != entity.id
+                or evidence.source_fetch_attempt_id != attempt.id
+                or evidence.correlation_id != run.correlation_id
+                or not evidence.fetch_receipt_verified
+                or evidence.personal_data_present
+                or evidence.source_content_hash != f"sha256:{content_hash}"
+                or evidence.evidence_level not in PREDICATE_EVIDENCE_LEVELS[code]
+                or evidence.captured_at > evaluated_at
+                or (evidence.expires_at is not None and evidence.expires_at <= evaluated_at)
+            ):
+                raise MarketResearchQualificationError(
+                    f"SOURCE_VERIFICATION_PREDICATE_EVIDENCE_INVALID:{code}"
+                )
+            predicate_ids.append(evidence_id)
+        derived_outcomes[code] = proposal_status_outcome[proposal.status]
+        derived_evidence[code] = tuple(predicate_ids)
+    return _ValidatedSourceVerificationLineage(
+        artifact=artifact,
+        predicate_outcomes=derived_outcomes,
+        evidence_by_predicate=derived_evidence,
+    )
+
+
+def _schedule_canonical_qualification_journey_after_commit(
+    *,
+    decision: ShadowQualificationDecision,
+) -> None:
+    """Enqueue one rebuildable application only behind the deployment gate."""
+
+    if (
+        not settings.GROWTH_CANONICAL_QUALIFICATION_JOURNEY_ENABLED
+        or decision.search_run.status != SearchRunStatus.COMPLETED
+        or decision.recommendation != "CANARY_CANDIDATE"
+        or decision.qualification_level != "ACTIVE_BUYER_SIGNAL"
+        or not decision.shadow_only
+        or decision.customer_side_effects
+    ):
+        return
+    organization_id = str(decision.organization_id)
+    decision_id = str(decision.id)
+
+    def enqueue() -> None:
+        try:
+            from journeys.tasks import apply_canonical_qualification_task
+
+            apply_canonical_qualification_task.delay(
+                organization_id,
+                decision_id,
+                f"canonical-qualification-commit:{decision_id}",
+            )
+        except Exception:
+            # The periodic DB reconciler owns lost-broker repair; the already
+            # committed canonical decision remains the source of truth.
+            logger.exception(
+                "Failed to enqueue canonical qualification decision %s",
+                decision_id,
+            )
+
+    transaction.on_commit(enqueue)
+
+
+def _schedule_completed_run_qualifications_after_commit(*, run: SearchRun) -> None:
+    if (
+        not settings.GROWTH_CANONICAL_QUALIFICATION_JOURNEY_ENABLED
+        or run.status != SearchRunStatus.COMPLETED
+    ):
+        return
+    batch_size = settings.GROWTH_CANONICAL_QUALIFICATION_COMMIT_BATCH_SIZE
+    if (
+        not isinstance(batch_size, int)
+        or isinstance(batch_size, bool)
+        or not 1 <= batch_size <= 100
+    ):
+        logger.error("Canonical qualification commit batch size is outside 1..100")
+        return
+    eligible = ShadowQualificationDecision.objects.filter(
+        organization_id=run.organization_id,
+        search_run=run,
+        execution_mode=ExecutionMode.LIVE,
+        simulation=False,
+        shadow_only=True,
+        customer_side_effects=False,
+        recommendation="CANARY_CANDIDATE",
+        qualification_level="ACTIVE_BUYER_SIGNAL",
+    )
+    all_run_decisions = ShadowQualificationDecision.objects.filter(
+        organization_id=run.organization_id,
+        search_run=run,
+        execution_mode=ExecutionMode.LIVE,
+        simulation=False,
+    )
+    latest_for_entity = (
+        all_run_decisions.filter(legal_entity_id=OuterRef("legal_entity_id"))
+        .order_by("-decision_version", "-created_at", "-id")
+        .values("id")[:1]
+    )
+    decision_ids = tuple(
+        eligible.filter(id=Subquery(latest_for_entity))
+        .order_by("legal_entity_id", "id")
+        .values_list("id", flat=True)[:batch_size]
+    )
+    if not decision_ids:
+        return
+    organization_id = str(run.organization_id)
+
+    def enqueue() -> None:
+        from journeys.tasks import apply_canonical_qualification_task
+
+        for decision_id in decision_ids:
+            try:
+                decision_ref = str(decision_id)
+                apply_canonical_qualification_task.delay(
+                    organization_id,
+                    decision_ref,
+                    f"canonical-search-run-complete:{decision_ref}",
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to enqueue completed-run qualification %s",
+                    decision_id,
+                )
+
+    transaction.on_commit(enqueue)
+
+
+def _related_qualification_application_document(
+    *,
+    decision: ShadowQualificationDecision,
+    predicate_code: str,
+    descriptor: Any,
+) -> dict[str, object]:
+    return {
+        "schema_version": "showra.growth.qualification-related-entity-evidence-link.v1",
+        "decision_ref": str(decision.id),
+        "decision_hash": decision.decision_hash,
+        "predicate_code": predicate_code,
+        "source_search_run_ref": str(descriptor.source_search_run_id),
+        "source_search_run_query_hash": descriptor.source_search_run_query_hash,
+        "source_search_run_study_scope_hash": (descriptor.source_search_run_study_scope_hash),
+        "source_candidate_observation_ref": str(descriptor.source_candidate_observation_id),
+        "source_candidate_observation_hash": (descriptor.source_candidate_observation_hash),
+        "source_candidate_ref_set_hash": descriptor.source_candidate_ref_set_hash,
+        "target_candidate_observation_ref": str(descriptor.target_candidate_observation_id),
+        "target_candidate_observation_hash": (descriptor.target_candidate_observation_hash),
+        "target_identity_bundle_ref": str(descriptor.target_identity_bundle_id),
+        "target_identity_bundle_hash": descriptor.target_identity_bundle_hash,
+        "evidence_snapshot_ref": str(descriptor.evidence_snapshot_id),
+        "evidence_snapshot_hash": descriptor.evidence_snapshot_hash,
+        "evidence_content_hash": descriptor.evidence_content_hash,
+        "evidence_text_span_set_hash": descriptor.evidence_text_span_set_hash,
+        "related_entity_observation_ref": str(descriptor.related_entity_observation_id),
+        "related_entity_result_hash": descriptor.related_entity_result_hash,
+        "related_entity_target_mention_hash": (descriptor.related_entity_target_mention_hash),
+        "related_target_discovery_attempt_ref": str(descriptor.related_target_discovery_attempt_id),
+        "related_target_discovery_result_hash": (descriptor.related_target_discovery_result_hash),
+        "related_target_discovery_authority_hash": (
+            descriptor.related_target_discovery_authority_hash
+        ),
+        "related_target_discovery_lineage_hash": (descriptor.related_target_discovery_lineage_hash),
+        "target_discovery_receipt_lineage_kind": "RELATED_TARGET_DISCOVERY",
+        "qualification_grant": False,
+        "customer_side_effect_count": 0,
+        "external_write_count": 0,
+    }
+
+
+def _materialize_related_qualification_evidence_link(
+    *,
+    organization_id: UUID | str,
+    run: SearchRun,
+    decision: ShadowQualificationDecision,
+    predicate_code: str,
+    descriptor: Any,
+) -> QualificationRelatedEntityEvidenceLink:
+    try:
+        source_run = SearchRun.objects.select_for_update().get(
+            id=descriptor.source_search_run_id,
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+        )
+        source_candidate = SearchCandidateObservation.objects.select_for_update().get(
+            id=descriptor.source_candidate_observation_id,
+            organization_id=organization_id,
+            search_run=source_run,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+        )
+        target_candidate = SearchCandidateObservation.objects.select_for_update().get(
+            id=descriptor.target_candidate_observation_id,
+            organization_id=organization_id,
+            search_run=run,
+            resolved_identity=decision.legal_entity,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+        )
+        related_observation = RelatedEntityObservationAttempt.objects.select_for_update().get(
+            id=descriptor.related_entity_observation_id,
+            organization_id=organization_id,
+            source_candidate_observation=source_candidate,
+            source_evidence_snapshot_id=descriptor.evidence_snapshot_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+        )
+        identity_bundle = LegalEntityIdentityEvidenceBundle.objects.select_for_update().get(
+            id=descriptor.target_identity_bundle_id,
+            organization_id=organization_id,
+            candidate_observation=target_candidate,
+            legal_entity=decision.legal_entity,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+        )
+    except (
+        SearchRun.DoesNotExist,
+        SearchCandidateObservation.DoesNotExist,
+        RelatedEntityObservationAttempt.DoesNotExist,
+        LegalEntityIdentityEvidenceBundle.DoesNotExist,
+    ) as error:
+        raise MarketResearchScopeError("QUALIFICATION_RELATED_EVIDENCE_SCOPE_MISMATCH") from error
+    application_document = _related_qualification_application_document(
+        decision=decision,
+        predicate_code=predicate_code,
+        descriptor=descriptor,
+    )
+    return _clean_save(
+        QualificationRelatedEntityEvidenceLink(
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            correlation_id=run.correlation_id,
+            decision=decision,
+            predicate_code=predicate_code,
+            source_search_run=source_run,
+            source_candidate_observation=source_candidate,
+            target_candidate_observation=target_candidate,
+            evidence_snapshot_id=descriptor.evidence_snapshot_id,
+            related_entity_observation=related_observation,
+            target_identity_bundle=identity_bundle,
+            source_search_run_query_hash=descriptor.source_search_run_query_hash,
+            source_search_run_study_scope_hash=(descriptor.source_search_run_study_scope_hash),
+            source_candidate_observation_hash=(descriptor.source_candidate_observation_hash),
+            source_candidate_ref_set_hash=descriptor.source_candidate_ref_set_hash,
+            target_candidate_observation_hash=(descriptor.target_candidate_observation_hash),
+            target_identity_bundle_hash=descriptor.target_identity_bundle_hash,
+            evidence_snapshot_hash=descriptor.evidence_snapshot_hash,
+            evidence_content_hash=descriptor.evidence_content_hash,
+            evidence_text_span_set_hash=descriptor.evidence_text_span_set_hash,
+            related_entity_result_hash=descriptor.related_entity_result_hash,
+            related_entity_target_mention_hash=(descriptor.related_entity_target_mention_hash),
+            related_target_discovery_attempt_id=(descriptor.related_target_discovery_attempt_id),
+            related_target_discovery_result_hash=(descriptor.related_target_discovery_result_hash),
+            related_target_discovery_authority_hash=(
+                descriptor.related_target_discovery_authority_hash
+            ),
+            related_target_discovery_lineage_hash=(
+                descriptor.related_target_discovery_lineage_hash
+            ),
+            target_discovery_receipt_lineage_kind="RELATED_TARGET_DISCOVERY",
+            application_document=application_document,
+            application_hash=canonical_sha256(application_document),
+            customer_side_effects=False,
+            customer_write_operations=False,
+        )
+    )
+
+
+def _related_qualification_link_matches_descriptor(
+    *,
+    link: QualificationRelatedEntityEvidenceLink,
+    descriptor: Any,
+) -> bool:
+    try:
+        link.full_clean()
+    except ValidationError:
+        return False
+    return (
+        link.source_search_run_id == descriptor.source_search_run_id
+        and link.source_search_run_query_hash == descriptor.source_search_run_query_hash
+        and link.source_search_run_study_scope_hash == descriptor.source_search_run_study_scope_hash
+        and link.source_candidate_observation_id == descriptor.source_candidate_observation_id
+        and link.source_candidate_observation_hash == descriptor.source_candidate_observation_hash
+        and link.source_candidate_ref_set_hash == descriptor.source_candidate_ref_set_hash
+        and link.target_candidate_observation_id == descriptor.target_candidate_observation_id
+        and link.target_candidate_observation_hash == descriptor.target_candidate_observation_hash
+        and link.target_identity_bundle_id == descriptor.target_identity_bundle_id
+        and link.target_identity_bundle_hash == descriptor.target_identity_bundle_hash
+        and link.evidence_snapshot_id == descriptor.evidence_snapshot_id
+        and link.evidence_snapshot_hash == descriptor.evidence_snapshot_hash
+        and link.evidence_content_hash == descriptor.evidence_content_hash
+        and link.evidence_text_span_set_hash == descriptor.evidence_text_span_set_hash
+        and link.related_entity_observation_id == descriptor.related_entity_observation_id
+        and link.related_entity_result_hash == descriptor.related_entity_result_hash
+        and link.related_entity_target_mention_hash == descriptor.related_entity_target_mention_hash
+        and link.related_target_discovery_attempt_id
+        == descriptor.related_target_discovery_attempt_id
+        and link.related_target_discovery_result_hash
+        == descriptor.related_target_discovery_result_hash
+        and link.related_target_discovery_authority_hash
+        == descriptor.related_target_discovery_authority_hash
+        and link.related_target_discovery_lineage_hash
+        == descriptor.related_target_discovery_lineage_hash
+        and link.target_discovery_receipt_lineage_kind == "RELATED_TARGET_DISCOVERY"
+    )
+
+
 @transaction.atomic
 def evaluate_shadow_qualification(
     *,
@@ -4084,7 +5255,11 @@ def evaluate_shadow_qualification(
     rule_version: str,
     evaluated_at: datetime,
     buyer_signal_id: UUID | str | None = None,
+    source_verification_artifact_id: UUID | str | None = None,
 ) -> ShadowQualificationDecision:
+    if evaluated_at.tzinfo is None:
+        raise MarketResearchQualificationError("QUALIFICATION_EVALUATION_TIME_MUST_BE_AWARE")
+    evaluated_at = evaluated_at.astimezone(UTC)
     expected_predicates = set(QualificationPredicate.values)
     if set(predicate_outcomes) != expected_predicates:
         raise MarketResearchQualificationError("PREDICATE_SET_MUST_BE_EXACT")
@@ -4107,6 +5282,8 @@ def evaluate_shadow_qualification(
         organization_id=organization_id,
         object_id=legal_entity_id,
     )
+    if not run.candidate_observations.filter(resolved_identity=entity).exists():
+        raise MarketResearchScopeError("QUALIFICATION_ENTITY_OUTSIDE_RUN")
     buyer_signal = None
     if buyer_signal_id is not None:
         buyer_signal = _get_scoped(
@@ -4155,6 +5332,16 @@ def evaluate_shadow_qualification(
         if predicate_outcomes[code] == PredicateOutcome.PASS and not ids:
             raise MarketResearchQualificationError(f"PASS_REQUIRES_EVIDENCE:{code}")
         evidence_ids_by_predicate[code] = ids
+    if buyer_signal is not None:
+        for code in (
+            QualificationPredicate.ACTIVE_BUYER_SIGNAL,
+            QualificationPredicate.SIGNAL_FRESHNESS,
+        ):
+            if (
+                predicate_outcomes[code] == PredicateOutcome.PASS
+                and buyer_signal.source_evidence_id not in evidence_ids_by_predicate[code]
+            ):
+                raise MarketResearchQualificationError(f"BUYER_SIGNAL_EVIDENCE_MISMATCH:{code}")
     all_evidence_ids = set().union(*evidence_ids_by_predicate.values())
     evidence_records = {
         item.id: item
@@ -4167,6 +5354,10 @@ def evaluate_shadow_qualification(
     }
     if set(evidence_records) != all_evidence_ids:
         raise MarketResearchScopeError("QUALIFICATION_EVIDENCE_SCOPE_MISMATCH")
+    # Reject intrinsically invalid source rows before considering an Agent
+    # application.  Artifact authority can map a valid origin snapshot to a
+    # related target, but it can never repair a missing receipt, an unsupported
+    # evidence level, or stale evidence.
     for code, ids in evidence_ids_by_predicate.items():
         if predicate_outcomes[code] != PredicateOutcome.PASS:
             continue
@@ -4176,7 +5367,10 @@ def evaluate_shadow_qualification(
                 raise MarketResearchQualificationError(
                     f"EVIDENCE_LEVEL_NOT_ALLOWED_FOR_PREDICATE:{code}"
                 )
-            if evidence.candidate_observation.resolved_identity_id != entity.id:
+            if (
+                code not in _SOURCE_VERIFIER_RELATED_ENTITY_PREDICATES
+                and evidence.candidate_observation.resolved_identity_id != entity.id
+            ):
                 raise MarketResearchScopeError("QUALIFICATION_EVIDENCE_ENTITY_MISMATCH")
             if evidence.captured_at > evaluated_at or (
                 evidence.expires_at is not None and evidence.expires_at <= evaluated_at
@@ -4184,6 +5378,54 @@ def evaluate_shadow_qualification(
                 raise MarketResearchQualificationError("STALE_EVIDENCE_CANNOT_PASS")
             if not evidence.fetch_receipt_verified:
                 raise MarketResearchQualificationError(f"SOURCE_EVIDENCE_NO_FETCH_RECEIPT:{code}")
+    source_verification_lineage: _ValidatedSourceVerificationLineage | None = None
+    if source_verification_artifact_id is not None:
+        source_verification_lineage = _validated_source_verification_artifact_lineage(
+            organization_id=organization_id,
+            run=run,
+            entity=entity,
+            artifact_id=source_verification_artifact_id,
+            evaluated_at=evaluated_at,
+        )
+        if source_verification_lineage.predicate_outcomes != dict(predicate_outcomes):
+            raise MarketResearchQualificationError("SOURCE_VERIFICATION_PREDICATE_OUTCOME_MISMATCH")
+        if source_verification_lineage.evidence_by_predicate != evidence_ids_by_predicate:
+            raise MarketResearchQualificationError(
+                "SOURCE_VERIFICATION_PREDICATE_EVIDENCE_MISMATCH"
+            )
+        # Persist only the deterministic projection rebuilt from the accepted
+        # Artifact.  Caller-supplied values have been reduced to an equality
+        # assertion and cannot become the decision source of truth.
+        predicate_outcomes = source_verification_lineage.predicate_outcomes
+        evidence_ids_by_predicate = source_verification_lineage.evidence_by_predicate
+        level, recommendation = derive_qualification(predicate_outcomes)
+    elif any(
+        predicate_outcomes[code] == PredicateOutcome.PASS
+        for code in _SOURCE_VERIFIER_LINEAGE_REQUIRED_PREDICATES
+    ):
+        raise MarketResearchQualificationError("SOURCE_VERIFICATION_ARTIFACT_REQUIRED")
+
+    for code, ids in evidence_ids_by_predicate.items():
+        if predicate_outcomes[code] != PredicateOutcome.PASS:
+            continue
+        related_descriptor = (
+            source_verification_lineage.related_evidence_by_predicate.get(code)
+            if source_verification_lineage is not None
+            else None
+        )
+        for evidence_id in ids:
+            evidence = evidence_records[evidence_id]
+            is_exact_related_evidence = (
+                related_descriptor is not None
+                and evidence_id == related_descriptor.evidence_snapshot_id
+                and ids == (related_descriptor.evidence_snapshot_id,)
+            )
+            if (
+                evidence.candidate_observation.resolved_identity_id != entity.id
+                and not is_exact_related_evidence
+            ):
+                raise MarketResearchScopeError("QUALIFICATION_EVIDENCE_ENTITY_MISMATCH")
+
     LegalEntityIdentity.objects.select_for_update().get(id=entity.id)
     latest_version = (
         ShadowQualificationDecision.objects.filter(
@@ -4208,6 +5450,16 @@ def evaluate_shadow_qualification(
         "predicate_outcomes": dict(sorted(predicate_outcomes.items())),
         "rule_version": rule_version,
         "search_run_id": str(run.id),
+        "source_verification_artifact_content_hash": (
+            source_verification_lineage.artifact.content_hash
+            if source_verification_lineage is not None
+            else None
+        ),
+        "source_verification_artifact_id": (
+            str(source_verification_lineage.artifact.id)
+            if source_verification_lineage is not None
+            else None
+        ),
     }
     decision_input_hash = canonical_sha256(decision_input_document)
     decision_document = {
@@ -4244,18 +5496,154 @@ def evaluate_shadow_qualification(
     _clean_save(decision)
     for code, ids in evidence_ids_by_predicate.items():
         for evidence_id in ids:
-            _clean_save(
-                QualificationEvidenceLink(
+            related_descriptor = (
+                source_verification_lineage.related_evidence_by_predicate.get(code)
+                if source_verification_lineage is not None
+                else None
+            )
+            if (
+                related_descriptor is not None
+                and related_descriptor.evidence_snapshot_id == evidence_id
+            ):
+                _materialize_related_qualification_evidence_link(
                     organization_id=organization_id,
-                    execution_mode=ExecutionMode.LIVE,
-                    simulation=False,
-                    correlation_id=run.correlation_id,
+                    run=run,
                     decision=decision,
                     predicate_code=code,
-                    evidence_snapshot=evidence_records[evidence_id],
+                    descriptor=related_descriptor,
                 )
+            else:
+                _clean_save(
+                    QualificationEvidenceLink(
+                        organization_id=organization_id,
+                        execution_mode=ExecutionMode.LIVE,
+                        simulation=False,
+                        correlation_id=run.correlation_id,
+                        decision=decision,
+                        predicate_code=code,
+                        evidence_snapshot=evidence_records[evidence_id],
+                    )
+                )
+    if source_verification_lineage is not None:
+        from team_runtime.models import ArtifactApplication
+
+        _clean_save(
+            ArtifactApplication(
+                organization_id=organization_id,
+                execution_mode=ExecutionMode.LIVE,
+                simulation=False,
+                scenario_id=None,
+                correlation_id=run.correlation_id,
+                artifact=source_verification_lineage.artifact,
+                application_type=SOURCE_VERIFICATION_QUALIFICATION_APPLICATION,
+                target_entity_type=SOURCE_VERIFICATION_QUALIFICATION_TARGET,
+                target_entity_id=decision.id,
+                target_version=decision.decision_version,
+                application_service_version=(SOURCE_VERIFICATION_QUALIFICATION_SERVICE_VERSION),
+                policy_version=SOURCE_VERIFICATION_QUALIFICATION_POLICY_VERSION,
             )
+        )
+    _schedule_canonical_qualification_journey_after_commit(decision=decision)
     return decision
+
+
+@transaction.atomic
+def validate_source_verification_application_for_decision(
+    *,
+    decision: ShadowQualificationDecision,
+) -> Any:
+    """Revalidate the immutable ArtifactApplication consumed by admission.
+
+    ``ArtifactApplication`` has a generic target by design, so Journey
+    admission cannot treat the row's mere existence as proof.  It rebuilds
+    the Artifact/evidence projection and requires it to equal the frozen
+    decision and every ``QualificationEvidenceLink``.
+    """
+
+    from team_runtime.models import ArtifactApplication
+
+    applications = list(
+        ArtifactApplication.objects.select_related("artifact")
+        .select_for_update()
+        .filter(
+            organization_id=decision.organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            application_type=SOURCE_VERIFICATION_QUALIFICATION_APPLICATION,
+            target_entity_type=SOURCE_VERIFICATION_QUALIFICATION_TARGET,
+            target_entity_id=decision.id,
+            target_version=decision.decision_version,
+        )
+    )
+    if not applications:
+        raise MarketResearchQualificationError("SOURCE_VERIFICATION_APPLICATION_REQUIRED")
+    if len(applications) != 1:
+        raise MarketResearchQualificationError("SOURCE_VERIFICATION_APPLICATION_AMBIGUOUS")
+    application = applications[0]
+    if (
+        application.application_service_version != SOURCE_VERIFICATION_QUALIFICATION_SERVICE_VERSION
+        or application.policy_version != SOURCE_VERIFICATION_QUALIFICATION_POLICY_VERSION
+        or application.correlation_id != decision.correlation_id
+        or application.artifact.correlation_id != decision.correlation_id
+        or application.applied_at < application.artifact.created_at
+        or application.applied_at < decision.created_at
+    ):
+        raise MarketResearchQualificationError("SOURCE_VERIFICATION_APPLICATION_INVALID")
+
+    lineage = _validated_source_verification_artifact_lineage(
+        organization_id=decision.organization_id,
+        run=decision.search_run,
+        entity=decision.legal_entity,
+        artifact_id=application.artifact_id,
+        evaluated_at=decision.evaluated_at,
+    )
+    actual_evidence: dict[str, set[UUID]] = {code: set() for code in QualificationPredicate.values}
+    for code, evidence_snapshot_id in QualificationEvidenceLink.objects.filter(
+        decision=decision
+    ).values_list("predicate_code", "evidence_snapshot_id"):
+        if code in lineage.related_evidence_by_predicate:
+            raise MarketResearchQualificationError(
+                "SOURCE_VERIFICATION_RELATED_EVIDENCE_WRONG_LEDGER"
+            )
+        actual_evidence[code].add(evidence_snapshot_id)
+    actual_related_codes: set[str] = set()
+    related_links = list(
+        QualificationRelatedEntityEvidenceLink.objects.select_for_update()
+        .select_related(
+            "decision__search_run",
+            "decision__legal_entity",
+            "source_search_run__study",
+            "source_candidate_observation__search_run",
+            "target_candidate_observation__search_run",
+            "evidence_snapshot",
+            "related_entity_observation",
+            "target_identity_bundle__issuer_profile_attempt",
+        )
+        .filter(decision=decision)
+    )
+    for link in related_links:
+        descriptor = lineage.related_evidence_by_predicate.get(link.predicate_code)
+        if (
+            descriptor is None
+            or link.predicate_code in actual_related_codes
+            or not _related_qualification_link_matches_descriptor(
+                link=link,
+                descriptor=descriptor,
+            )
+        ):
+            raise MarketResearchQualificationError("SOURCE_VERIFICATION_RELATED_EVIDENCE_DRIFT")
+        actual_related_codes.add(link.predicate_code)
+        actual_evidence[link.predicate_code].add(link.evidence_snapshot_id)
+    expected_evidence = {
+        code: set(values) for code, values in lineage.evidence_by_predicate.items()
+    }
+    if (
+        lineage.predicate_outcomes != decision.predicate_outcomes
+        or actual_related_codes != set(lineage.related_evidence_by_predicate)
+        or expected_evidence != actual_evidence
+    ):
+        raise MarketResearchQualificationError("SOURCE_VERIFICATION_APPLICATION_DECISION_DRIFT")
+    return application
 
 
 @transaction.atomic
@@ -4271,12 +5659,18 @@ def derive_shadow_qualification(
 
     Predicate outcomes are derived only from ledger facts that carry their
     own verification:
-    * the legal group (legal entity status / registration identity / official
-      domain ownership) from ``LegalEntityIdentity.verification_evidence``,
-      which must be a fetch-verified ``OFFICIAL_REGISTRY_RECORD``;
-    * the direct-account group (direct account role / one-hop downstream /
-      make-or-buy) and the active-buyer-signal group from the entity's most
-      recent buyer signal whose origin snapshot is fetch-verified.
+    * legal entity status and registration identity from
+      ``LegalEntityIdentity.verification_evidence``, which must be a
+      fetch-verified ``OFFICIAL_REGISTRY_RECORD``;
+    * the active-buyer-signal group from the entity's most recent buyer signal
+      whose origin snapshot is fetch-verified.
+
+    A registry identity does **not** prove official-domain ownership, and a
+    buyer signal does **not** prove that the candidate is the direct account,
+    is one hop downstream, or buys rather than makes the scoped component.
+    Those four predicates require independent SourceVerifier Artifact
+    lineage.  Until that lineage is applied, this legacy derivation path
+    deliberately leaves them UNKNOWN.
 
     Missing or unverified facts never fabricate a PASS — they resolve to
     UNKNOWN (the recommendation becomes REVIEW, fail closed) and verified
@@ -4319,9 +5713,9 @@ def derive_shadow_qualification(
         registration_outcome = (
             PredicateOutcome.PASS if entity.registration_identifier else PredicateOutcome.UNKNOWN
         )
-        domain_outcome = (
-            PredicateOutcome.PASS if entity.official_domain else PredicateOutcome.UNKNOWN
-        )
+        # An asserted/normalized domain on LegalEntityIdentity is an identity
+        # field, not proof that the legal entity controls that domain.
+        domain_outcome = PredicateOutcome.UNKNOWN
 
     signal = (
         BuyerSignalObservation.objects.select_related("source_evidence")
@@ -4349,9 +5743,9 @@ def derive_shadow_qualification(
         active_signal_outcome = PredicateOutcome.UNKNOWN
         signal_freshness_outcome = PredicateOutcome.UNKNOWN
     else:
-        direct_role_outcome = PredicateOutcome.PASS
-        one_hop_outcome = PredicateOutcome.PASS
-        make_or_buy_outcome = PredicateOutcome.PASS
+        direct_role_outcome = PredicateOutcome.UNKNOWN
+        one_hop_outcome = PredicateOutcome.UNKNOWN
+        make_or_buy_outcome = PredicateOutcome.UNKNOWN
         active_signal_outcome = PredicateOutcome.PASS
         if signal.published_at is None:
             signal_freshness_outcome = PredicateOutcome.UNKNOWN
@@ -4567,6 +5961,11 @@ def complete_search_run(
         status__in=[SearchAttemptStatus.RESERVED, SearchAttemptStatus.RUNNING],
     ).exists():
         raise MarketResearchConflict("SEARCH_RUN_HAS_ACTIVE_ATTEMPT")
+    if SourceFetchAttempt.objects.filter(
+        search_run=run,
+        status__in=[SearchAttemptStatus.RESERVED, SearchAttemptStatus.RUNNING],
+    ).exists():
+        raise MarketResearchConflict("SEARCH_RUN_HAS_ACTIVE_SOURCE_FETCH")
     for receipt in SearchPageReceipt.objects.filter(search_run=run).only(
         "id",
         "accepted_hit_count",
@@ -4582,6 +5981,7 @@ def complete_search_run(
     run.completed_at = completed_at or timezone.now()
     run.full_clean()
     run.save(update_fields=["status", "error_code", "completed_at", "updated_at"])
+    _schedule_completed_run_qualifications_after_commit(run=run)
     return run
 
 
@@ -4757,6 +6157,14 @@ def start_production_search_run(
     )
     scope = study.research_scope_document
     page_size = min(20, study.search_provider_binding.source_policy_document["max_page_size"])
+    if scope.get("schema_version") == "live-shadow-research-scope-v2":
+        published_after = scope["published_after"]
+        published_before = scope["published_before"]
+    else:
+        # V1/V2 replay compatibility: legacy Studies intentionally retain the
+        # historical DB-clock-derived 30-day execution window.
+        published_after = (now - timedelta(days=30)).isoformat()
+        published_before = now.isoformat()
     query_document = {
         "contract_version": "live-search-contract-v1",
         "query_id": canonical_production_search_query_id(
@@ -4771,8 +6179,8 @@ def start_production_search_run(
         "product_terms": scope["product_terms"],
         "application_terms": scope["application_terms"],
         "target_account_type_hypothesis": scope["target_account_type"],
-        "published_after": (now - timedelta(days=30)).isoformat(),
-        "published_before": now.isoformat(),
+        "published_after": published_after,
+        "published_before": published_before,
         "page_size": page_size,
         "cursor": None,
     }
@@ -4916,6 +6324,8 @@ def _reserve_production_search_attempt(
         )
     except SearchRun.DoesNotExist as error:
         raise MarketResearchScopeError("SearchRun is outside LIVE organization scope") from error
+    if preliminary_run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+        raise MarketResearchConflict("ACCOUNT_DISCOVERY_V2_PRODUCTION_DISPATCH_NOT_ADMITTED")
     # The frozen V1 research scope is the run-level query for both operation
     # kinds; the operation discriminator lives on the attempt (operation_kind,
     # operation key prefix, execution contract, trigger) so a run never
@@ -5096,14 +6506,9 @@ def _reserve_production_search_attempt(
     attempt.request_nonce = request_nonce
     attempt.reservation_document = {**projection, "request_nonce": request_nonce}
     attempt.reservation_hash = canonical_sha256(attempt.reservation_document)
-    frozen_query = LiveBuyerEvidenceSearchQueryV1.model_validate_json(
-        json.dumps(
-            run.query_document,
-            ensure_ascii=False,
-            allow_nan=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
+    frozen_query = _validated_buyer_evidence_execution_query(
+        query_document=run.query_document,
+        query_contract_version=run.query_contract_version,
     )
     if operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
         execution_request = LiveAccountDiscoveryExecutionRequestV1(

@@ -30,18 +30,27 @@ if [ "$attempt" -gt "$max_attempts" ]; then
   exit 1
 fi
 
-if ! temporal_cli operator namespace describe \
-  --namespace "$GROWTH_TEMPORAL_NAMESPACE" >/dev/null 2>&1; then
-  temporal_cli operator namespace create \
-    --namespace "$GROWTH_TEMPORAL_NAMESPACE" \
-    --retention "$GROWTH_TEMPORAL_NAMESPACE_RETENTION" >/dev/null
-else
-  temporal_cli operator namespace update \
-    --namespace "$GROWTH_TEMPORAL_NAMESPACE" \
-    --retention "$GROWTH_TEMPORAL_NAMESPACE_RETENTION" >/dev/null
-fi
-
-temporal_cli operator namespace describe \
-  --namespace "$GROWTH_TEMPORAL_NAMESPACE" >/dev/null
-
-echo "✓ Temporal namespace：$GROWTH_TEMPORAL_NAMESPACE"
+temporal_namespaces=(
+  "$GROWTH_TEMPORAL_NAMESPACE"
+  "$GROWTH_LIVE_RESEARCH_TEMPORAL_NAMESPACE"
+)
+initialized_namespaces=""
+for temporal_namespace in "${temporal_namespaces[@]}"; do
+  if [[ " $initialized_namespaces " == *" $temporal_namespace "* ]]; then
+    continue
+  fi
+  if ! temporal_cli operator namespace describe \
+    --namespace "$temporal_namespace" >/dev/null 2>&1; then
+    temporal_cli operator namespace create \
+      --namespace "$temporal_namespace" \
+      --retention "$GROWTH_TEMPORAL_NAMESPACE_RETENTION" >/dev/null
+  else
+    temporal_cli operator namespace update \
+      --namespace "$temporal_namespace" \
+      --retention "$GROWTH_TEMPORAL_NAMESPACE_RETENTION" >/dev/null
+  fi
+  temporal_cli operator namespace describe \
+    --namespace "$temporal_namespace" >/dev/null
+  initialized_namespaces="${initialized_namespaces:+$initialized_namespaces }$temporal_namespace"
+  echo "✓ Temporal namespace：$temporal_namespace"
+done

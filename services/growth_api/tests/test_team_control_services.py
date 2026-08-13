@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -659,6 +660,52 @@ def test_paused_mandate_cannot_be_bypassed_by_direct_team_resume(actor):
             idempotency_key="forbidden-direct-resume",
         )
     assert blocked.value.get_codes() == "active_mandate_required"
+
+
+def test_pause_and_stop_close_private_preview_eligibility_before_control(actor) -> None:
+    organization = _create_organization(actor=actor, slug="private-preview-control-fence")
+    mandate = _create_mandate(
+        organization=organization,
+        actor=actor,
+        status=MandateStatus.ACTIVE,
+    )
+    start = start_team(
+        organization=organization,
+        mandate_id=mandate.id,
+        actor=actor,
+        idempotency_key="private-preview-control-start",
+    )
+    start.runtime_binding.observed_state = RuntimeObservedState.RUNNING
+    start.runtime_binding.save(update_fields=["observed_state", "updated_at"])
+
+    with patch(
+        "teams.services._close_controlled_private_pages_for_control_transition"
+    ) as close_pages:
+        set_growth_mandate_status(
+            organization=organization,
+            mandate_id=mandate.id,
+            actor=actor,
+            target_status=MandateStatus.PAUSED,
+            idempotency_key="private-preview-mandate-pause",
+        )
+        close_pages.assert_called_once_with(
+            organization_id=organization.id,
+            mandate_id=mandate.id,
+            reason_code="MANDATE_PAUSED",
+        )
+        close_pages.reset_mock()
+
+        control_team(
+            organization=organization,
+            actor=actor,
+            command_type=RuntimeCommandType.STOP,
+            idempotency_key="private-preview-runtime-stop",
+        )
+        close_pages.assert_called_once_with(
+            organization_id=organization.id,
+            mandate_id=mandate.id,
+            reason_code="RUNTIME_STOPPED",
+        )
 
 
 def test_status_change_does_not_control_a_binding_pinned_to_another_mandate(actor):

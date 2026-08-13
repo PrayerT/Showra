@@ -48,6 +48,7 @@ from .pii_safety import (
 )
 
 LIVE_SEARCH_CONTRACT_VERSION = "live-search-contract-v1"
+LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1 = "live-related-target-search-query-v1"
 LIVE_SEARCH_METADATA_NOTICE_TITLE = "Public corporate procurement metadata"
 
 _CANONICAL_PRODUCTION_SEARCH_QUERY_ID_PATTERN = re.compile(
@@ -373,6 +374,16 @@ class LiveBuyerEvidenceSearchQueryV1(StrictProviderDTO):
             _reject_direct_contact_text(value)
         return values
 
+    @field_validator("application_terms")
+    @classmethod
+    def application_terms_are_not_legal_entity_names(
+        cls,
+        values: tuple[str, ...],
+    ) -> tuple[str, ...]:
+        if any(_has_corporate_legal_entity_designator(value) for value in values):
+            raise ValueError("application_terms cannot carry a corporate legal-entity name")
+        return values
+
     @model_validator(mode="after")
     def valid_window_and_sources(self) -> LiveBuyerEvidenceSearchQueryV1:
         if self.published_after >= self.published_before:
@@ -393,6 +404,61 @@ class LiveBuyerEvidenceSearchQueryV1(StrictProviderDTO):
         return self
 
 
+class LiveRelatedTargetSearchQueryV1(StrictProviderDTO):
+    """One observation-bound corporate-entity lookup query.
+
+    This is deliberately not an application-fit query.  The target company
+    name has its own field and is hash-bound to a committed related-entity
+    observation so it cannot be smuggled through ``application_terms``.
+    """
+
+    contract_version: Literal["live-related-target-search-query-v1"] = (
+        LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1
+    )
+    query_id: Identifier
+    execution_mode: Literal[ExecutionMode.LIVE] = ExecutionMode.LIVE
+    scenario_id: Literal[None] = None
+    source_ids: tuple[Identifier, ...] = Field(min_length=1, max_length=8)
+    geographic_regions: tuple[Identifier, ...] = Field(min_length=1, max_length=16)
+    product_snapshot_ref: Identifier
+    product_terms: tuple[NonEmptyText, ...] = Field(min_length=1, max_length=7)
+    target_entity_terms: tuple[NonEmptyText] = Field(min_length=1, max_length=1)
+    related_entity_observation_ref: Identifier
+    related_entity_observation_result_hash: ContentHash
+    published_after: AwareDatetime
+    published_before: AwareDatetime
+    page_size: StrictInt = Field(ge=1, le=100)
+    cursor: Identifier | None = None
+
+    @field_validator("product_terms", "target_entity_terms")
+    @classmethod
+    def unique_non_contact_terms(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        if len(values) != len(set(values)):
+            raise ValueError("search terms must be unique")
+        for value in values:
+            _reject_direct_contact_text(value)
+        return values
+
+    @model_validator(mode="after")
+    def exact_observation_bound_scope(self) -> LiveRelatedTargetSearchQueryV1:
+        if self.published_after >= self.published_before:
+            raise ValueError("published_after must be before published_before")
+        if len(self.source_ids) != len(set(self.source_ids)):
+            raise ValueError("source_ids must contain unique values")
+        if len(self.geographic_regions) != len(set(self.geographic_regions)):
+            raise ValueError("geographic_regions must contain unique values")
+        _reject_query_id_personal_data(self.query_id)
+        for value in (
+            *self.source_ids,
+            *self.geographic_regions,
+            self.product_snapshot_ref,
+            self.related_entity_observation_ref,
+            self.cursor or "cursor-none",
+        ):
+            _reject_identifier_personal_data(value)
+        return self
+
+
 class LiveSearchExecutionRequestV1(StrictProviderDTO):
     contract_version: Literal["live-search-execution-v1"] = "live-search-execution-v1"
     search_attempt_ref: Identifier
@@ -400,7 +466,7 @@ class LiveSearchExecutionRequestV1(StrictProviderDTO):
     request_nonce: ContentHash
     provider_capabilities_hash: ContentHash
     query_hash: ContentHash
-    query: LiveBuyerEvidenceSearchQueryV1
+    query: LiveBuyerEvidenceSearchQueryV1 | LiveRelatedTargetSearchQueryV1
 
     @model_validator(mode="after")
     def exact_live_attempt_boundary(self) -> LiveSearchExecutionRequestV1:

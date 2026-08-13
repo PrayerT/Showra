@@ -14,6 +14,12 @@ from rest_framework.exceptions import PermissionDenied
 from audit.models import ActorType, AuditEvent
 from common.exceptions import GrowthConflict
 from common.idempotency import IDEMPOTENCY_KEY_PATTERN, canonical_request_hash
+from growth_runtime.live_research_official_document_authority import (
+    assert_controlled_private_page_mandate_limits_v1,
+    build_live_research_official_cycle_scope_v1,
+    resolve_controlled_private_page_authority_v1,
+    resolve_live_research_official_authorities_v1,
+)
 from growth_runtime.live_shadow_names import (
     LIVE_SHADOW_NAMESPACE_V1,
     LIVE_SHADOW_WORKFLOW_TASK_QUEUE_V1,
@@ -50,6 +56,7 @@ LIVE_SHADOW_RESEARCH_SCOPE = {
     "source_fetch": False,
     "page_publish": False,
 }
+LIVE_RESEARCH_TEAM_SCOPE_V2 = build_live_research_official_cycle_scope_v1()
 
 _ZERO_LIMIT_FIELDS = (
     "daily_delivery_limit",
@@ -62,6 +69,24 @@ _ZERO_LIMIT_FIELDS = (
     "max_active_experiments",
     "max_active_programs",
 )
+
+
+def is_live_shadow_research_only_scope(portfolio_scope: object) -> bool:
+    """Return whether a closed Mandate scope grants research and no side effects.
+
+    The original LIVE Shadow scope and the newer bounded CNInfo cycle are both
+    research-only.  Keeping this check in the control-plane module avoids
+    teaching Portfolio services about Growth runtime DTOs while still using
+    the official-cycle closed-schema validator rather than a loose key check.
+    """
+
+    if portfolio_scope == LIVE_SHADOW_RESEARCH_SCOPE:
+        return True
+    try:
+        _document, cycle = resolve_live_research_official_authorities_v1(portfolio_scope)
+    except ValueError:
+        return False
+    return cycle is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,7 +406,12 @@ def _validate_replay_binding(
         )
 
 
-def _validate_new_authorization(*, mandate: GrowthMandate) -> None:
+def _validate_new_authorization(
+    *,
+    mandate: GrowthMandate,
+    portfolio_scope: Mapping[str, Any] = LIVE_SHADOW_RESEARCH_SCOPE,
+    allowed_current_mandate_id: uuid.UUID | None = None,
+) -> None:
     if mandate.status != MandateStatus.DRAFT:
         raise GrowthConflict(
             "只有 DRAFT Mandate 可以进行首次 LIVE Shadow research 授权。",
@@ -412,7 +442,7 @@ def _validate_new_authorization(*, mandate: GrowthMandate) -> None:
             "只能授权最新版本的 LIVE Mandate。",
             code="live_shadow_research_latest_mandate_required",
         )
-    if (
+    current_mandates = (
         GrowthMandate.objects.select_for_update()
         .filter(
             company_growth_team=mandate.company_growth_team,
@@ -420,24 +450,38 @@ def _validate_new_authorization(*, mandate: GrowthMandate) -> None:
             status__in=[MandateStatus.ACTIVE, MandateStatus.PAUSED],
         )
         .exclude(pk=mandate.pk)
-        .exists()
-    ):
+    )
+    if allowed_current_mandate_id is not None:
+        current_mandates = current_mandates.exclude(pk=allowed_current_mandate_id)
+    if current_mandates.exists():
         raise GrowthConflict(
             "团队已有当前 LIVE Mandate。",
             code="live_shadow_research_current_mandate_exists",
         )
-    _validate_research_shape(mandate)
+    _validate_research_shape(mandate, portfolio_scope=portfolio_scope)
 
 
-def _validate_research_shape(mandate: GrowthMandate) -> None:
-    if not isinstance(mandate.portfolio_scope, Mapping) or dict(mandate.portfolio_scope) != (
-        LIVE_SHADOW_RESEARCH_SCOPE
-    ):
+def _validate_research_shape(
+    mandate: GrowthMandate,
+    *,
+    portfolio_scope: Mapping[str, Any] = LIVE_SHADOW_RESEARCH_SCOPE,
+) -> None:
+    private_page_authority = None
+    if not isinstance(mandate.portfolio_scope, Mapping):
         _shape_error("portfolio_scope")
-    if any(
-        mandate.portfolio_scope.get(key) is not expected
-        for key, expected in LIVE_SHADOW_RESEARCH_SCOPE.items()
-    ):
+    if dict(portfolio_scope) == LIVE_RESEARCH_TEAM_SCOPE_V2:
+        try:
+            _document, cycle = resolve_live_research_official_authorities_v1(
+                mandate.portfolio_scope
+            )
+            private_page_authority = resolve_controlled_private_page_authority_v1(
+                mandate.portfolio_scope
+            )
+        except ValueError:
+            _shape_error("portfolio_scope")
+        if cycle is None:
+            _shape_error("portfolio_scope")
+    elif dict(mandate.portfolio_scope) != dict(portfolio_scope):
         _shape_error("portfolio_scope")
 
     _validate_product_ids(mandate.allowed_product_ids)
@@ -449,14 +493,35 @@ def _validate_research_shape(mandate: GrowthMandate) -> None:
     if not isinstance(mandate.allowed_channels, list) or mandate.allowed_channels:
         _shape_error("allowed_channels")
 
-    for field in _ZERO_LIMIT_FIELDS:
-        value = getattr(mandate, field)
-        if value != 0 and value != Decimal("0"):
-            _shape_error(field)
-    if mandate.allow_auto_create_experiment is not False:
-        _shape_error("allow_auto_create_experiment")
-    if mandate.allow_auto_promote is not False:
-        _shape_error("allow_auto_promote")
+    if private_page_authority is not None:
+        try:
+            assert_controlled_private_page_mandate_limits_v1(
+                private_page_authority,
+                allowed_regions=mandate.allowed_regions,
+                allowed_account_types=mandate.allowed_account_types,
+                allowed_channels=mandate.allowed_channels,
+                daily_delivery_limit=mandate.daily_delivery_limit,
+                total_budget=mandate.total_budget,
+                max_followups=mandate.max_followups,
+                allowed_claim_policy=mandate.allowed_claim_policy,
+                allow_auto_create_experiment=mandate.allow_auto_create_experiment,
+                allow_auto_promote=mandate.allow_auto_promote,
+                max_active_experiments=mandate.max_active_experiments,
+                max_active_programs=mandate.max_active_programs,
+                experiment_budget_cap=mandate.experiment_budget_cap,
+                program_budget_cap=mandate.program_budget_cap,
+            )
+        except ValueError:
+            _shape_error("controlled_private_page")
+    else:
+        for field in _ZERO_LIMIT_FIELDS:
+            value = getattr(mandate, field)
+            if value != 0 and value != Decimal("0"):
+                _shape_error(field)
+        if mandate.allow_auto_create_experiment is not False:
+            _shape_error("allow_auto_create_experiment")
+        if mandate.allow_auto_promote is not False:
+            _shape_error("allow_auto_promote")
 
 
 def _validate_product_ids(value: Any) -> None:

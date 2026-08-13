@@ -21,8 +21,11 @@ from providers.catalog_showra_page import (
     DjangoSigningCatalogGrowthPageTokenProvider,
 )
 from providers.contracts import (
+    ControlledPrivatePageCreateRequestV1,
+    ControlledPrivatePageProvider,
     ExecutionMode,
     PageCreateRequest,
+    PageCtaIntent,
     PageModule,
     PageStatus,
     PageWebhookEnvelope,
@@ -42,6 +45,8 @@ OTHER_CONTENT_HASH = f"sha256:{'b' * 64}"
 PREVIEW_REF = f"/s/{'A' * 24}"
 OTHER_PREVIEW_REF = f"/s/{'B' * 24}"
 SIGNING_KEY = "catalog-page-provider-test-signing-key-32-bytes"
+CONTROLLED_PLAN_ARTIFACT_ID = "42345678-1234-4234-9234-1234567890ab"
+CONTROLLED_PLAN_APPLICATION_ID = "52345678-1234-4234-9234-1234567890ab"
 
 
 class _TokenProvider:
@@ -54,7 +59,11 @@ class _TokenProvider:
         return self.token
 
 
-def _request(*, mode: ExecutionMode = ExecutionMode.LIVE) -> PageCreateRequest:
+def _request(
+    *,
+    mode: ExecutionMode = ExecutionMode.LIVE,
+    cta_intent: PageCtaIntent | None = None,
+) -> PageCreateRequest:
     return PageCreateRequest(
         execution_mode=mode,
         scenario_id="sandbox-scenario-1" if mode is ExecutionMode.SANDBOX else None,
@@ -78,7 +87,47 @@ def _request(*, mode: ExecutionMode = ExecutionMode.LIVE) -> PageCreateRequest:
         recipient_name="江苏真实工具制造有限公司",
         recipient_label="电动工具 OEM",
         language="zh-CN",
+        cta_intent=cta_intent,
         expires_at=NOW + timedelta(days=14),
+    )
+
+
+def _controlled_private_request() -> ControlledPrivatePageCreateRequestV1:
+    return ControlledPrivatePageCreateRequestV1(
+        organization_id="growth-organization-1",
+        subject_id="controlled-private-page-case-1",
+        subject_version=1,
+        subject_content_hash=f"sha256:{'c' * 64}",
+        authority_ref="controlled-private-page-authority:authority-1",
+        authority_hash=f"sha256:{'d' * 64}",
+        study_ref="study-1",
+        study_research_scope_hash=f"sha256:{'e' * 64}",
+        qualification_supplement_ref="supplement-1",
+        qualification_supplement_hash=f"sha256:{'f' * 64}",
+        content_plan_artifact_ref=f"agent-artifact:{CONTROLLED_PLAN_ARTIFACT_ID}",
+        content_plan_artifact_hash=f"sha256:{'1' * 64}",
+        content_plan_application_ref=(f"artifact-application:{CONTROLLED_PLAN_APPLICATION_ID}"),
+        content_plan_application_hash=f"sha256:{'2' * 64}",
+        admission_class="RESEARCH_REVIEW",
+        review_intent="DRAWING_REVIEW",
+        application_fit_gate_outcome="UNKNOWN",
+        product_snapshot_id=PRODUCT_SNAPSHOT_ID,
+        template_version=CATALOG_GROWTH_PAGE_TEMPLATE,
+        approved_claim_refs=("claim-density-v1",),
+        modules=(
+            PageModule(
+                module_key="controlled-private-fit",
+                heading="内部适配预览",
+                body="仅供内部研究，不授予联系许可。",
+                evidence_refs=("evidence-density-v1",),
+            ),
+        ),
+        logical_operation_id="controlled-private-page-operation-1",
+        action_version=1,
+        idempotency_key="controlled-private-page-idempotency-1",
+        recipient_name="江苏真实工具制造有限公司",
+        recipient_label="",
+        expires_at=NOW + timedelta(days=7),
     )
 
 
@@ -104,6 +153,44 @@ def _create_result(
         "simulation": simulation,
         "created_at": NOW.isoformat(),
     }
+
+
+def _controlled_private_create_result(**overrides) -> dict[str, object]:
+    request = _controlled_private_request()
+    result = {
+        "page_version_id": PAGE_VERSION_ID,
+        "provider_id": CATALOG_GROWTH_PAGE_PROVIDER_ID,
+        "catalog_organization_id": CATALOG_ORGANIZATION_ID,
+        "execution_mode": ExecutionMode.LIVE.value,
+        "subject_type": request.subject_type,
+        "subject_id": request.subject_id,
+        "subject_version": request.subject_version,
+        "subject_content_hash": request.subject_content_hash,
+        "authority_hash": request.authority_hash,
+        "study_research_scope_hash": request.study_research_scope_hash,
+        "qualification_supplement_hash": request.qualification_supplement_hash,
+        "content_plan_artifact_ref": request.content_plan_artifact_ref,
+        "content_plan_artifact_hash": request.content_plan_artifact_hash,
+        "content_plan_application_ref": request.content_plan_application_ref,
+        "content_plan_application_hash": request.content_plan_application_hash,
+        "admission_class": request.admission_class,
+        "unknown_gate_codes": list(request.unknown_gate_codes),
+        "review_intent": request.review_intent,
+        "application_fit_gate_outcome": request.application_fit_gate_outcome,
+        "status": PageStatus.GENERATED.value,
+        "template_version": CATALOG_GROWTH_PAGE_TEMPLATE,
+        "content_hash": CONTENT_HASH,
+        "public_access": False,
+        "controlled_preview_ref": PREVIEW_REF,
+        "delivery_authorization": "NONE",
+        "buyer_label_authorization": "NONE",
+        "customer_side_effects": False,
+        "interaction_authorization": "NONE",
+        "simulation": False,
+        "created_at": NOW.isoformat(),
+    }
+    result.update(overrides)
+    return result
 
 
 def _publish_result(
@@ -271,11 +358,101 @@ def test_create_publish_validate_disable_preserve_exact_lineage_and_http_contrac
     assert create_payload["recipient_label"] == "电动工具 OEM"
     assert create_payload["execution_mode"] == "LIVE"
     assert create_payload["scenario_id"] is None
+    assert "cta_intent" not in create_payload
     for operation_request in seen[1:]:
         operation_payload = json.loads(operation_request.content)
         assert operation_payload["catalog_organization_id"] == CATALOG_ORGANIZATION_ID
         assert operation_payload["execution_mode"] == "LIVE"
     assert json.loads(seen[-1].content)["reason"] == "campaign stopped"
+
+
+def test_controlled_private_page_contract_has_explicit_case_subject_and_no_send_identity() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return _json_response(201, _controlled_private_create_result())
+
+    request = _controlled_private_request()
+    with _provider(handler) as provider:
+        assert isinstance(provider, ControlledPrivatePageProvider)
+        created = provider.create_controlled_private_page(request)
+
+    assert created.subject_id == request.subject_id
+    assert created.subject_content_hash == request.subject_content_hash
+    assert created.authority_hash == request.authority_hash
+    assert created.delivery_authorization == "NONE"
+    assert created.buyer_label_authorization == "NONE"
+    assert created.customer_side_effects is False
+    payload = json.loads(seen[0].content)
+    assert payload["contract_version"] == "2.0"
+    assert payload["subject_type"] == "CONTROLLED_PRIVATE_PAGE_CASE"
+    assert payload["public_access"] is False
+    assert payload["delivery_authorization"] == "NONE"
+    assert payload["buyer_label_authorization"] == "NONE"
+    assert payload["unknown_gate_codes"] == ["APPLICATION_TECHNICAL_FIT"]
+    assert payload["customer_side_effects"] is False
+    assert "journey_id" not in payload
+    assert "campaign_id" not in payload
+
+
+def test_controlled_private_page_contract_accepts_exact_evidence_review_unknowns() -> None:
+    values = _controlled_private_request().model_dump()
+    values.update(
+        {
+            "admission_class": "EVIDENCE_REVIEW",
+            "unknown_gate_codes": (
+                "ACCOUNT_TYPE",
+                "APPLICATION_TECHNICAL_FIT",
+                "EXCLUSION",
+            ),
+        }
+    )
+    request = ControlledPrivatePageCreateRequestV1.model_validate(values)
+    response = _controlled_private_create_result(
+        admission_class="EVIDENCE_REVIEW",
+        unknown_gate_codes=list(request.unknown_gate_codes),
+    )
+    seen: list[httpx.Request] = []
+
+    def handler(http_request: httpx.Request) -> httpx.Response:
+        seen.append(http_request)
+        return _json_response(201, response)
+
+    with _provider(handler) as provider:
+        created = provider.create_controlled_private_page(request)
+
+    assert created.admission_class == "EVIDENCE_REVIEW"
+    assert created.unknown_gate_codes == request.unknown_gate_codes
+    payload = json.loads(seen[0].content)
+    assert payload["unknown_gate_codes"] == list(request.unknown_gate_codes)
+    assert payload["recipient_label"] == ""
+    assert payload["interaction_authorization"] == "NONE"
+
+
+@pytest.mark.parametrize(
+    "response_update",
+    (
+        {"subject_id": "another-case"},
+        {"subject_content_hash": OTHER_CONTENT_HASH},
+        {"authority_hash": OTHER_CONTENT_HASH},
+        {"study_research_scope_hash": OTHER_CONTENT_HASH},
+        {"qualification_supplement_hash": OTHER_CONTENT_HASH},
+    ),
+)
+def test_controlled_private_page_response_lineage_drift_fails_closed(response_update) -> None:
+    with (
+        _provider(
+            lambda _request: _json_response(
+                201,
+                _controlled_private_create_result(**response_update),
+            )
+        ) as provider,
+        pytest.raises(LiveProviderError) as caught,
+    ):
+        provider.create_controlled_private_page(_controlled_private_request())
+
+    assert caught.value.code == "CONTROLLED_PRIVATE_PAGE_CREATE_LINEAGE_MISMATCH"
 
 
 def test_provider_never_retries_transport_failures_internally() -> None:
@@ -447,6 +624,24 @@ def test_recipient_fields_are_bounded_for_catalog_contract() -> None:
 
     with pytest.raises(ValidationError):
         PageCreateRequest.model_validate({**values, "recipient_name": "企" * 256})
+
+    with pytest.raises(ValidationError):
+        PageCreateRequest.model_validate_json(
+            json.dumps({**_request().model_dump(mode="json"), "cta_intent": "AUTO_QUOTE"})
+        )
+
+
+def test_provider_forwards_explicit_cta_intent_to_catalog() -> None:
+    seen_payload: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_payload.update(json.loads(request.content))
+        return _json_response(201, _create_result())
+
+    with _provider(handler) as provider:
+        provider.create(_request(cta_intent=PageCtaIntent.DRAWING_REVIEW))
+
+    assert seen_payload["cta_intent"] == "DRAWING_REVIEW"
 
 
 @pytest.mark.parametrize(

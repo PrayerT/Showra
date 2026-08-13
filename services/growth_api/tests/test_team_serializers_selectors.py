@@ -3,6 +3,9 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
+from growth_runtime.live_research_official_document_authority import (
+    build_live_research_official_document_scope_v1,
+)
 from organizations.models import Organization
 from teams.models import CompanyGrowthTeam, ExecutionMode, GrowthMandate, MandateStatus, TeamStatus
 from teams.selectors import (
@@ -142,6 +145,30 @@ def test_mandate_create_serializer_accepts_only_business_configuration():
         "allow_auto_create_experiment",
         "allow_auto_promote",
     }
+
+
+def test_mandate_serializer_accepts_only_closed_official_document_scope() -> None:
+    scope = build_live_research_official_document_scope_v1()
+    serializer = GrowthMandateCreateSerializer(
+        data={
+            "execution_mode": ExecutionMode.LIVE,
+            "portfolio_scope": scope,
+            "budget_period": "RESEARCH_ONLY",
+        }
+    )
+    assert serializer.is_valid(), serializer.errors
+
+    widened = build_live_research_official_document_scope_v1()
+    widened["official_public_document_fetch"]["extra"] = False
+    invalid = GrowthMandateCreateSerializer(
+        data={
+            "execution_mode": ExecutionMode.LIVE,
+            "portfolio_scope": widened,
+            "budget_period": "RESEARCH_ONLY",
+        }
+    )
+    assert not invalid.is_valid()
+    assert "portfolio_scope" in invalid.errors
 
 
 def test_mandate_update_serializer_is_partial_and_validates_expiry(teams):

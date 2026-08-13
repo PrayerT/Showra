@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -48,6 +49,8 @@ from .models import (
     MandateStatus,
     TeamStatus,
 )
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_AGENT_ROSTER_VERSION = "showra-growth-team-roster-v1"
 RUNTIME_PROBE_SCHEMA = "showra.growth.runtime-probe-artifact.v1"
@@ -104,6 +107,25 @@ class RuntimeStartContext:
     scenario_content_hash: str
     temporal_namespace: str
     task_queue: str
+
+
+def _close_controlled_private_pages_for_control_transition(
+    *,
+    organization_id: uuid.UUID,
+    mandate_id: uuid.UUID,
+    reason_code: str,
+) -> None:
+    """Close local preview eligibility inside the control-plane transaction."""
+
+    from journeys.controlled_private_page_services import (
+        close_controlled_private_page_previews_for_mandate,
+    )
+
+    close_controlled_private_page_previews_for_mandate(
+        organization_id=organization_id,
+        mandate_id=mandate_id,
+        reason_code=reason_code,
+    )
 
 
 def _lock_organization_control_plane(organization: Organization) -> None:
@@ -527,6 +549,14 @@ def set_growth_mandate_status(
     if state_changed:
         mandate.status = target_status
         mandate.save(update_fields=["status", "updated_at"])
+    if target_status in {MandateStatus.PAUSED, MandateStatus.REVOKED}:
+        _close_controlled_private_pages_for_control_transition(
+            organization_id=organization.id,
+            mandate_id=mandate.id,
+            reason_code=(
+                "MANDATE_PAUSED" if target_status == MandateStatus.PAUSED else "MANDATE_REVOKED"
+            ),
+        )
 
     binding = (
         TeamRuntimeBinding.objects.select_for_update()
@@ -949,11 +979,49 @@ def control_team(
         team.pause_reason = "STOP_REQUESTED"
         expected_state = RuntimeObservedState.STOPPED
     else:
-        if binding.desired_state != RuntimeDesiredState.RUNNING or binding.observed_state not in {
+        agent_led_live_lane = False
+        if binding.execution_profile == ExecutionProfile.LIVE_SHADOW:
+            # Keep the import lazy because the Agent-led control-plane module
+            # reuses helpers from this module during its START transaction.
+            from growth_runtime.live_research_supervisor_contracts import (
+                LiveResearchRecoveryWakeFenceV1,
+            )
+            from growth_runtime.live_research_supervisor_names import (
+                LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1,
+            )
+            from teams.live_research_team_services import (
+                LIVE_RESEARCH_TEAM_RUNTIME_LANE_V2,
+                build_live_research_team_run_input,
+            )
+            from teams.roster import COMPANY_GROWTH_ROSTER_VERSION_V2
+
+            agent_led_live_lane = (
+                binding.task_queue == LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1
+                and team.agent_roster_version == COMPANY_GROWTH_ROSTER_VERSION_V2
+            )
+        wakeable_observed_states = {
             RuntimeObservedState.RUNNING,
             RuntimeObservedState.STARTING,
-        }:
+        }
+        if agent_led_live_lane:
+            # A bounded child failure deliberately leaves the durable root in
+            # DEGRADED while it waits for a newly fenced WAKE.  The active
+            # Mandate, desired RUNNING state, binding generation and open-run
+            # backpressure below remain mandatory.
+            wakeable_observed_states.add(RuntimeObservedState.DEGRADED)
+        if (
+            binding.desired_state != RuntimeDesiredState.RUNNING
+            or binding.observed_state not in wakeable_observed_states
+        ):
             raise GrowthConflict("只有运行中的团队可以唤醒。", code="growth_team_not_running")
+        if (
+            binding.observed_state == RuntimeObservedState.DEGRADED
+            and team.status != TeamStatus.DEGRADED
+        ):
+            raise GrowthConflict(
+                "运行时降级投影尚未闭合，不能创建恢复唤醒。",
+                code="live_research_recovery_projection_mismatch",
+            )
         if TeamRun.objects.filter(
             runtime_binding=binding,
             status__in=[TeamRunStatus.QUEUED, TeamRunStatus.RUNNING],
@@ -962,6 +1030,22 @@ def control_team(
                 "当前已有待执行或执行中的 TeamRun。",
                 code="growth_team_run_backpressure",
             )
+        if agent_led_live_lane:
+            # The completed source TeamRun and this binding are locked in the
+            # same control-plane order as the automatic materializer.  A
+            # manual full-team WAKE cannot overtake a reducer-owned next round.
+            from growth_runtime.live_research_round_scheduler import (
+                has_pending_live_research_round_intent_v2,
+                has_unsettled_live_research_wake_command_v2,
+            )
+
+            if has_pending_live_research_round_intent_v2(
+                binding_id=binding.id
+            ) or has_unsettled_live_research_wake_command_v2(binding_id=binding.id):
+                raise GrowthConflict(
+                    "发现流程已有一轮正在排队，请等待其进入终态。",
+                    code="live_research_auto_round_pending",
+                )
         assert pinned_mandate is not None
         mandate = pinned_mandate
         if binding.execution_profile == ExecutionProfile.RUNTIME_PROBE:
@@ -977,11 +1061,52 @@ def control_team(
         elif binding.execution_profile == ExecutionProfile.OFFLINE_REPLAY:
             payload = {"wake_kind": "MANUAL"}
             expected_state = "WAKE_ACCEPTED"
+        elif binding.execution_profile == ExecutionProfile.LIVE_SHADOW:
+            if not agent_led_live_lane:
+                raise GrowthConflict(
+                    "旧版 LIVE Shadow 运行时不能进入 Agent-led TeamRun。",
+                    code="legacy_live_shadow_runtime_blocked",
+                )
+            run_input = build_live_research_team_run_input(
+                mandate=mandate,
+                runtime_binding=binding,
+            )
+            payload = {
+                "runtime_lane": LIVE_RESEARCH_TEAM_RUNTIME_LANE_V2,
+                "wake_ref": f"manual-wake:{run_input.team_run_id.removeprefix('team-run:')}",
+                "live_research_run_input": run_input.model_dump(mode="json"),
+            }
+            expected_state = "WAKE_ACCEPTED"
+            if binding.observed_state == RuntimeObservedState.DEGRADED:
+                # Freeze the exact recovery capability while the Binding row is
+                # locked.  DEGRADED remains the observed/runtime truth until a
+                # healthy Supervisor snapshot says otherwise.  The exact
+                # current command/revision is the durable recovery authority.
+                recovery_fence = LiveResearchRecoveryWakeFenceV1(
+                    organization_id=f"organization:{organization.id}",
+                    team_id=f"company-growth-team:{team.id}",
+                    runtime_binding_id=f"runtime-binding:{binding.id}",
+                    activation_epoch=binding.activation_epoch,
+                    binding_generation=binding.generation,
+                    domain_revision=binding.last_domain_revision + 1,
+                    team_run_id=run_input.team_run_id,
+                    wake_ref=payload["wake_ref"],
+                )
+                payload["recovery_fence"] = recovery_fence.model_dump(mode="json")
         else:
             raise GrowthConflict(
                 "当前 execution profile 尚不支持手动唤醒。",
                 code="runtime_execution_profile_unsupported",
             )
+
+    if command_type in {RuntimeCommandType.PAUSE, RuntimeCommandType.STOP}:
+        _close_controlled_private_pages_for_control_transition(
+            organization_id=organization.id,
+            mandate_id=binding.mandate_id,
+            reason_code=(
+                "MANDATE_PAUSED" if command_type == RuntimeCommandType.PAUSE else "RUNTIME_STOPPED"
+            ),
+        )
 
     binding.last_domain_revision += 1
     binding.save(update_fields=["desired_state", "last_domain_revision", "updated_at"])
@@ -1659,9 +1784,15 @@ def _schedule_outbox(outbox_id: uuid.UUID) -> None:
     def enqueue() -> None:
         from team_runtime.tasks import dispatch_runtime_outbox_message
 
-        dispatch_runtime_outbox_message.delay(str(outbox_id))
+        try:
+            dispatch_runtime_outbox_message.delay(str(outbox_id))
+        except Exception:
+            logger.exception(
+                "Runtime outbox enqueue failed; periodic dispatcher will retry outbox_id=%s",
+                outbox_id,
+            )
 
-    transaction.on_commit(enqueue)
+    transaction.on_commit(enqueue, robust=True)
 
 
 def _audit(

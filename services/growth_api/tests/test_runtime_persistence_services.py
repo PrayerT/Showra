@@ -21,6 +21,7 @@ from organizations.models import Organization, OrganizationType
 from team_runtime.models import (
     AgentArtifact,
     RuntimeCommandStatus,
+    RuntimeCommandType,
     RuntimeDesiredState,
     RuntimeObservedState,
     TeamRunOutcome,
@@ -230,15 +231,15 @@ def test_activity_started_and_result_persistence_are_retry_idempotent():
     apply_supervisor_snapshot(
         binding_id=binding.id,
         snapshot=SupervisorSnapshotV1(
-            organization_id=run_input.organization_id,
-            team_id=run_input.team_id,
-            runtime_binding_id=run_input.runtime_binding_id,
+            organization_id=f"organization:{run_input.organization_id}",
+            team_id=f"company-growth-team:{run_input.team_id}",
+            runtime_binding_id=f"runtime-binding:{run_input.runtime_binding_id}",
             activation_epoch=run_input.activation_epoch,
             binding_generation=run_input.binding_generation,
             status=SupervisorStatus.RUNNING,
             continuation_count=0,
             completed_team_runs=1,
-            last_team_run_id=str(team_run.id),
+            last_team_run_id=f"team-run:{team_run.id}",
             last_artifact_status="READY",
             pause_requested=False,
             stop_requested=False,
@@ -258,6 +259,79 @@ def test_activity_started_and_result_persistence_are_retry_idempotent():
     mismatched.correlation_id = uuid4()
     with pytest.raises(ValidationError, match="execution context"):
         mismatched.full_clean()
+
+
+def test_causally_applied_wake_command_does_not_wait_for_a_fake_observed_state():
+    _, command, binding, _, _, run_input = _runtime_graph(slug="runtime-wake-causal-ack")
+    command.command_type = RuntimeCommandType.WAKE
+    command.expected_state = "WAKE_ACCEPTED"
+    command.status = RuntimeCommandStatus.DELIVERED
+    command.domain_revision = binding.last_domain_revision
+    command.save(
+        update_fields=[
+            "command_type",
+            "expected_state",
+            "status",
+            "domain_revision",
+            "updated_at",
+        ]
+    )
+
+    apply_supervisor_snapshot(
+        binding_id=binding.id,
+        snapshot=SupervisorSnapshotV1(
+            organization_id=run_input.organization_id,
+            team_id=run_input.team_id,
+            runtime_binding_id=run_input.runtime_binding_id,
+            activation_epoch=run_input.activation_epoch,
+            binding_generation=run_input.binding_generation,
+            status=SupervisorStatus.RUNNING,
+            continuation_count=0,
+            completed_team_runs=0,
+            pause_requested=False,
+            stop_requested=False,
+            duplicate_command_count=0,
+            rejected_command_count=0,
+            last_applied_revision=command.domain_revision,
+            causal_ordering_enabled=True,
+        ),
+    )
+
+    command.refresh_from_db()
+    assert command.status == RuntimeCommandStatus.APPLIED
+    assert command.applied_at is not None
+
+
+@pytest.mark.parametrize(
+    ("field", "prefix"),
+    [
+        ("organization_id", "organization-wrong"),
+        ("team_id", "team-wrong"),
+        ("runtime_binding_id", "binding-wrong"),
+    ],
+)
+def test_supervisor_snapshot_rejects_wrong_scope_ref_prefix(field: str, prefix: str):
+    _, _, binding, _, _, run_input = _runtime_graph(
+        slug=f"runtime-snapshot-wrong-ref-{field.replace('_', '-')}"
+    )
+    snapshot = SupervisorSnapshotV1(
+        organization_id=run_input.organization_id,
+        team_id=run_input.team_id,
+        runtime_binding_id=run_input.runtime_binding_id,
+        activation_epoch=run_input.activation_epoch,
+        binding_generation=run_input.binding_generation,
+        status=SupervisorStatus.RUNNING,
+        continuation_count=0,
+        completed_team_runs=0,
+        pause_requested=False,
+        stop_requested=False,
+        duplicate_command_count=0,
+        rejected_command_count=0,
+    ).model_dump(mode="json")
+    snapshot[field] = f"{prefix}:{snapshot[field]}"
+
+    with pytest.raises(RuntimePersistenceConflict, match=f"invalid {field}"):
+        apply_supervisor_snapshot(binding_id=binding.id, snapshot=snapshot)
 
 
 def test_started_and_result_callbacks_reject_organization_and_generation_fence_mismatch():

@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import re
 import uuid
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.core.validators import RegexValidator
 from django.db import connection, models
 from django.db.models import Q
+from django.utils.dateparse import parse_datetime
 
 from common.models import TimeStampedUUIDModel
 from portfolio.readiness import ReadinessRuleBundle
@@ -45,6 +49,14 @@ dispatch_envelope_ref_validator = RegexValidator(
 transfer_object_ref_validator = RegexValidator(
     regex=r"^transfer-object:[0-9a-f]{64}$",
     message="Expected one canonical immutable transfer object ref.",
+)
+source_locator_ref_validator = RegexValidator(
+    regex=r"^source-locator:[A-Za-z0-9_-]{32}$",
+    message="Expected one opaque encrypted source locator ref.",
+)
+source_locator_redemption_ref_validator = RegexValidator(
+    regex=r"^source-locator-redemption:[A-Za-z0-9_-]{32}$",
+    message="Expected one opaque source locator redemption ref.",
 )
 ledger_identifier_validator = RegexValidator(
     regex=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
@@ -147,6 +159,12 @@ class SearchAttemptStatus(models.TextChoices):
     FAILED_TERMINAL = "FAILED_TERMINAL", "Failed terminal"
     AMBIGUOUS = "AMBIGUOUS", "Ambiguous"
     CANCELLED = "CANCELLED", "Cancelled"
+
+
+class SourceLocatorRedemptionTerminalReason(models.TextChoices):
+    REDEEMED = "REDEEMED", "Redeemed"
+    EXPIRED = "EXPIRED", "Expired"
+    REVOKED = "REVOKED", "Revoked"
 
 
 class SearchOperationKind(models.TextChoices):
@@ -277,6 +295,45 @@ class EvidenceLevel(models.TextChoices):
     OFFICIAL_REGISTRY_RECORD = (
         "OFFICIAL_REGISTRY_RECORD",
         "Official registry record",
+    )
+
+
+class EvidenceReceiptLineageKind(models.TextChoices):
+    NONE = "NONE", "No verified receipt"
+    SOURCE_FETCH = "SOURCE_FETCH", "Canonical source fetch"
+    JIANGSU_OFFICIAL_REGISTRY = (
+        "JIANGSU_OFFICIAL_REGISTRY",
+        "Jiangsu official registry exact operation",
+    )
+
+
+class RelatedEntityRelationType(models.TextChoices):
+    DIRECT_CUSTOMER = "DIRECT_CUSTOMER", "Direct customer"
+
+
+class RelatedEntityNameKind(models.TextChoices):
+    FULL_LEGAL_NAME = "FULL_LEGAL_NAME", "Full legal name"
+    DISCLOSED_NAME = "DISCLOSED_NAME", "Disclosed name"
+
+
+class RelatedEntityShortNameValidationStatus(models.TextChoices):
+    RESERVED = "RESERVED", "Reserved"
+    RUNNING = "RUNNING", "Running"
+    PROFILE_VERIFIED = "PROFILE_VERIFIED", "Profile verified"
+    SUCCEEDED = "SUCCEEDED", "Succeeded"
+    FAILED_TERMINAL = "FAILED_TERMINAL", "Failed terminal"
+    AMBIGUOUS = "AMBIGUOUS", "Ambiguous"
+    CANCELLED = "CANCELLED", "Cancelled"
+
+
+class RelatedTargetLookupMode(models.TextChoices):
+    CNINFO_EXACT_LEGAL_NAME = (
+        "CNINFO_EXACT_LEGAL_NAME",
+        "CNInfo exact legal-name lookup",
+    )
+    CNINFO_DISCLOSED_NAME_SEARCH = (
+        "CNINFO_DISCLOSED_NAME_SEARCH",
+        "CNInfo disclosed-name search",
     )
 
 
@@ -1357,6 +1414,12 @@ class LiveShadowStudy(LiveShadowLedgerModel):
     planned_round_count = models.PositiveSmallIntegerField(default=3)
     schedule_document = models.JSONField()
     schedule_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    multiround_authority_document = models.JSONField(default=dict, blank=True)
+    multiround_authority_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
     initial_query_strategy_hash = models.CharField(
         max_length=71,
         validators=[sha256_validator],
@@ -1472,6 +1535,8 @@ class LiveShadowStudy(LiveShadowLedgerModel):
                     "planned_round_count",
                     "schedule_document",
                     "schedule_hash",
+                    "multiround_authority_document",
+                    "multiround_authority_hash",
                     "initial_query_strategy_hash",
                     "budget_limit_micros",
                     "admitted_at",
@@ -1506,6 +1571,14 @@ class LiveShadowStudy(LiveShadowLedgerModel):
             errors["runtime_binding"] = "Study runtime lineage is not an exact LIVE Shadow binding."
         if canonical_sha256(self.schedule_document) != self.schedule_hash:
             errors["schedule_hash"] = "Schedule hash does not match its frozen document."
+        if bool(self.multiround_authority_document) != bool(self.multiround_authority_hash) or (
+            self.multiround_authority_document
+            and canonical_sha256(self.multiround_authority_document)
+            != self.multiround_authority_hash
+        ):
+            errors["multiround_authority_hash"] = (
+                "Multiround authority document/hash must be absent together or exact."
+            )
         if self.expires_at <= self.admitted_at:
             errors["expires_at"] = "Study expiry must be after admission."
         if self.reserved_cost_micros + self.charged_cost_micros > self.budget_limit_micros:
@@ -1643,7 +1716,7 @@ class LiveShadowStudy(LiveShadowLedgerModel):
             errors["search_provider_binding"] = (
                 "Provider and source-policy admission must cover the entire study."
             )
-        required_scope_keys = {
+        v1_scope_keys = {
             "schema_version",
             "hypothesis_ref",
             "product_snapshot_ref",
@@ -1655,11 +1728,15 @@ class LiveShadowStudy(LiveShadowLedgerModel):
             "product_terms",
             "application_terms",
         }
+        v2_scope_keys = v1_scope_keys | {
+            "query_plan_ref",
+            "query_plan_hash",
+            "published_after",
+            "published_before",
+        }
         scope = self.research_scope_document
-        if (
+        common_scope_invalid = (
             not isinstance(scope, dict)
-            or set(scope) != required_scope_keys
-            or scope.get("schema_version") != "live-shadow-research-scope-v1"
             or scope.get("hypothesis_ref") != str(hypothesis.id)
             or scope.get("product_snapshot_ref") != str(self.product_snapshot_id)
             or scope.get("application_scenario") != hypothesis.application_scenario
@@ -1682,12 +1759,73 @@ class LiveShadowStudy(LiveShadowLedgerModel):
                 hypothesis.geographic_region,
                 provider.source_policy_document["regions"],
             )
-            or scope.get("product_terms") != [self.product_snapshot.product_name]
-            or scope.get("application_terms") != [hypothesis.application_scenario]
-        ):
+        )
+        scope_version = scope.get("schema_version") if isinstance(scope, dict) else None
+        if scope_version == "live-shadow-research-scope-v1":
+            versioned_scope_invalid = (
+                set(scope) != v1_scope_keys
+                or scope.get("product_terms") != [self.product_snapshot.product_name]
+                or scope.get("application_terms") != [hypothesis.application_scenario]
+            )
+        elif scope_version == "live-shadow-research-scope-v2":
+            published_after = parse_datetime(scope.get("published_after", ""))
+            published_before = parse_datetime(scope.get("published_before", ""))
+            rounds = self.schedule_document.get("rounds", [])
+            scheduled_times = [
+                parse_datetime(item.get("scheduled_for", ""))
+                for item in rounds
+                if isinstance(item, dict)
+            ]
+            term_groups = (scope.get("product_terms"), scope.get("application_terms"))
+            authority = self.multiround_authority_document
+            frozen_query_scope = {
+                field_name: scope.get(field_name)
+                for field_name in (
+                    "query_plan_ref",
+                    "query_plan_hash",
+                    "product_terms",
+                    "application_terms",
+                    "published_after",
+                    "published_before",
+                )
+            }
+            versioned_scope_invalid = (
+                set(scope) != v2_scope_keys
+                or any(
+                    not isinstance(terms, list)
+                    or not 1 <= len(terms) <= 8
+                    or len(terms) != len(set(terms))
+                    or any(
+                        not isinstance(term, str) or not term or term != term.strip()
+                        for term in terms
+                    )
+                    for terms in term_groups
+                )
+                or not isinstance(scope.get("query_plan_ref"), str)
+                or not scope["query_plan_ref"]
+                or len(scope["query_plan_ref"]) > 256
+                or not isinstance(scope.get("query_plan_hash"), str)
+                or re.fullmatch(r"[a-f0-9]{64}", scope["query_plan_hash"]) is None
+                or published_after is None
+                or published_after.tzinfo is None
+                or published_before is None
+                or published_before.tzinfo is None
+                or published_after >= published_before
+                or not scheduled_times
+                or any(value is None or value.tzinfo is None for value in scheduled_times)
+                or published_before > min(scheduled_times)
+                or not isinstance(authority, dict)
+                or authority.get("schema_version")
+                != "showra.growth.live-research-study-schedule-extension.v2"
+                or authority.get("approved_query_plan_scope_document") != frozen_query_scope
+                or authority.get("approved_query_plan_scope_hash")
+                != canonical_sha256(frozen_query_scope)
+            )
+        else:
+            versioned_scope_invalid = True
+        if common_scope_invalid or versioned_scope_invalid:
             errors["research_scope_document"] = (
-                "Research scope must freeze the selected hypothesis, product, account, "
-                "regions, source, and purpose."
+                "Research scope must freeze its selected lineage and versioned QueryPlan semantics."
             )
         elif canonical_sha256(scope) != self.research_scope_hash:
             errors["research_scope_hash"] = "Research scope hash mismatch."
@@ -1893,20 +2031,152 @@ class SearchRun(LiveShadowLedgerModel):
             )
         ):
             errors["started_at"] = "Search run must start inside provider admission."
+        parsed_query = None
         if not isinstance(self.query_document, dict) or not self.query_document:
             errors["query_document"] = "Query must be a non-empty JSON object."
-        elif canonical_sha256(self.query_document) != self.query_hash:
-            errors["query_hash"] = "Query hash does not match its frozen document."
-        if self.query_document.get("execution_mode") != ExecutionMode.LIVE:
-            errors["query_document"] = "Frozen query must explicitly use LIVE mode."
-        if self.query_document.get("scenario_id") is not None:
-            errors["query_document"] = "LIVE Shadow queries cannot reference simulation scenarios."
-        if self.query_document.get("source_ids") != [self.source_id]:
-            errors["query_document"] = "Query must use exactly the bound source."
-        if self.query_document.get("product_snapshot_ref") != str(self.product_snapshot_id):
-            errors["query_document"] = "Query must pin the study ProductSnapshot."
-        if self.query_document.get("cursor") != self.initial_cursor:
-            errors["initial_cursor"] = "Run cursor must match the frozen query."
+        else:
+            try:
+                from providers.live_account_discovery_contracts import (
+                    LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2,
+                    LiveAccountDiscoveryQueryV2,
+                )
+                from providers.live_search_contracts import (
+                    LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1,
+                    LIVE_SEARCH_CONTRACT_VERSION,
+                    LiveBuyerEvidenceSearchQueryV1,
+                    LiveRelatedTargetSearchQueryV1,
+                )
+
+                if self.query_contract_version == LIVE_SEARCH_CONTRACT_VERSION:
+                    query_model = LiveBuyerEvidenceSearchQueryV1
+                elif self.query_contract_version == LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1:
+                    query_model = LiveRelatedTargetSearchQueryV1
+                elif self.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+                    query_model = LiveAccountDiscoveryQueryV2
+                else:
+                    raise ValueError("unsupported SearchRun query contract")
+                parsed_query = query_model.model_validate_json(
+                    json.dumps(
+                        self.query_document,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                )
+            except (TypeError, ValueError):
+                errors["query_document"] = (
+                    "Query does not satisfy its explicit frozen contract version."
+                )
+            else:
+                if parsed_query.model_dump(mode="json") != self.query_document:
+                    errors["query_document"] = (
+                        "Query document must be the canonical frozen DTO projection."
+                    )
+                if canonical_sha256(self.query_document) != self.query_hash:
+                    errors["query_hash"] = "Query hash does not match its frozen document."
+                if parsed_query.execution_mode.value != ExecutionMode.LIVE:
+                    errors["query_document"] = "Frozen query must explicitly use LIVE mode."
+                if parsed_query.scenario_id is not None:
+                    errors["query_document"] = (
+                        "LIVE Shadow queries cannot reference simulation scenarios."
+                    )
+                if parsed_query.source_ids != (self.source_id,):
+                    errors["query_document"] = "Query must use exactly the bound source."
+                if parsed_query.product_snapshot_ref != str(self.product_snapshot_id):
+                    errors["query_document"] = "Query must pin the study ProductSnapshot."
+                if parsed_query.cursor != self.initial_cursor:
+                    errors["initial_cursor"] = "Run cursor must match the frozen query."
+                scope = study.research_scope_document
+                if self.query_contract_version in {
+                    LIVE_SEARCH_CONTRACT_VERSION,
+                    LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1,
+                }:
+                    frozen_query = parsed_query.model_dump(mode="json")
+                    if tuple(parsed_query.product_terms) != tuple(scope.get("product_terms", ())):
+                        errors["query_document"] = (
+                            "Buyer-evidence query product terms must match the Study scope."
+                        )
+                    if self.query_contract_version == LIVE_SEARCH_CONTRACT_VERSION and tuple(
+                        parsed_query.application_terms
+                    ) != tuple(scope.get("application_terms", ())):
+                        errors["query_document"] = (
+                            "Buyer-evidence query application terms must match the Study scope."
+                        )
+                    if scope.get("schema_version") == "live-shadow-research-scope-v2" and (
+                        frozen_query.get("published_after") != scope.get("published_after")
+                        or frozen_query.get("published_before") != scope.get("published_before")
+                    ):
+                        errors["query_document"] = (
+                            "Buyer-evidence query publication window must match the Study scope."
+                        )
+                if (
+                    self.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2
+                    and parsed_query.product_snapshot_hash
+                    != self.product_snapshot_hash.removeprefix("sha256:")
+                ):
+                    errors["query_document"] = (
+                        "V2 query must pin the bound ProductSnapshot content hash."
+                    )
+                if self.query_contract_version == LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1:
+                    preclaim = RelatedTargetDiscoveryAttempt.objects.filter(
+                        organization_id=self.organization_id,
+                        study_id=self.study_id,
+                        target_round_number=self.round_number,
+                        target_run_key=self.run_key,
+                        target_query_hash=self.query_hash,
+                        target_query_strategy_hash=self.query_strategy_hash,
+                        related_entity_observation_id=(parsed_query.related_entity_observation_ref),
+                        related_entity_observation_result_hash=(
+                            parsed_query.related_entity_observation_result_hash
+                        ),
+                    ).first()
+                    short_name_preclaim = None
+                    if preclaim is None:
+                        short_name_preclaim = (
+                            RelatedEntityShortNameValidationAttempt.objects.filter(
+                                organization_id=self.organization_id,
+                                study_id=self.study_id,
+                                target_round_number=self.round_number,
+                                target_run_key=self.run_key,
+                                target_query_hash=self.query_hash,
+                                target_query_strategy_hash=self.query_strategy_hash,
+                                predicted_observation_id=(
+                                    parsed_query.related_entity_observation_ref
+                                ),
+                                predicted_observation_result_hash=(
+                                    parsed_query.related_entity_observation_result_hash
+                                ),
+                                status__in=[
+                                    RelatedEntityShortNameValidationStatus.RESERVED,
+                                    RelatedEntityShortNameValidationStatus.RUNNING,
+                                ],
+                            )
+                            .filter(target_query_document=self.query_document)
+                            .first()
+                        )
+                    if (
+                        tuple(parsed_query.product_terms) != tuple(scope.get("product_terms", ()))
+                        or (preclaim is None and short_name_preclaim is None)
+                        or (
+                            preclaim is not None
+                            and preclaim.target_query_document != self.query_document
+                        )
+                        or (
+                            short_name_preclaim is not None
+                            and (
+                                short_name_preclaim.target_query_strategy_document.get(
+                                    "related_target_discovery_attempt_ref"
+                                )
+                                != str(short_name_preclaim.predicted_related_target_discovery_id)
+                                or short_name_preclaim.source_search_run_id == self.id
+                                or short_name_preclaim.source_search_run.study_id != self.study_id
+                            )
+                        )
+                    ):
+                        errors["query_document"] = (
+                            "Related-target query requires its exact observation-bound preclaim."
+                        )
         terminal = self.status in {SearchRunStatus.COMPLETED, SearchRunStatus.FAILED}
         if terminal != bool(self.completed_at):
             errors["completed_at"] = "Only terminal runs have a completion timestamp."
@@ -2132,6 +2402,7 @@ class SearchAttempt(LiveShadowLedgerModel):
                 self,
                 (
                     "search_run_id",
+                    "operation_kind",
                     "quota_window_id",
                     "reservation_key",
                     "provider_admission_id",
@@ -2209,15 +2480,31 @@ class SearchAttempt(LiveShadowLedgerModel):
             errors["reservation_hash"] = "Attempt reservation hash mismatch."
         try:
             from providers.live_account_discovery_contracts import (
+                LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2,
                 LiveAccountDiscoveryExecutionRequestV1,
+                LiveAccountDiscoveryExecutionRequestV2,
             )
-            from providers.live_search_contracts import LiveSearchExecutionRequestV1
+            from providers.live_search_contracts import (
+                LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1,
+                LIVE_SEARCH_CONTRACT_VERSION,
+                LiveSearchExecutionRequestV1,
+            )
 
-            request_model = (
-                LiveAccountDiscoveryExecutionRequestV1
-                if self.operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY
-                else LiveSearchExecutionRequestV1
-            )
+            if self.operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
+                request_model = (
+                    LiveAccountDiscoveryExecutionRequestV2
+                    if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2
+                    else LiveAccountDiscoveryExecutionRequestV1
+                )
+            elif run.query_contract_version in {
+                LIVE_SEARCH_CONTRACT_VERSION,
+                LIVE_RELATED_TARGET_SEARCH_QUERY_VERSION_V1,
+            }:
+                request_model = LiveSearchExecutionRequestV1
+            else:
+                raise ValueError(
+                    "buyer-evidence operation cannot execute an account-discovery V2 run"
+                )
             execution_request = request_model.model_validate_json(
                 json.dumps(
                     self.execution_request_document,
@@ -2229,7 +2516,7 @@ class SearchAttempt(LiveShadowLedgerModel):
             )
         except (TypeError, ValueError):
             errors["execution_request_document"] = (
-                "Execution request does not satisfy the frozen V1 DTO."
+                "Execution request does not satisfy the operation/run contract pair."
             )
         else:
             binding = run.provider_binding
@@ -2237,7 +2524,10 @@ class SearchAttempt(LiveShadowLedgerModel):
                 execution_request.search_attempt_ref != str(self.id)
                 or execution_request.provider_binding_ref != str(binding.id)
                 or execution_request.request_nonce != self.request_nonce
-                or execution_request.provider_capabilities_hash != binding.capability_hash
+                or (
+                    run.query_contract_version != LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2
+                    and execution_request.provider_capabilities_hash != binding.capability_hash
+                )
                 or execution_request.query_hash != self.query_hash
                 or execution_request.query.model_dump(mode="json") != run.query_document
             ):
@@ -3039,9 +3329,15 @@ class SearchPageReceipt(LiveShadowLedgerModel):
         if attempt.operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
             from providers.live_account_discovery_contracts import (
                 LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION,
+                LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2,
+                LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2,
             )
 
-            receipt_document["contract_version"] = LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION
+            receipt_document["contract_version"] = (
+                LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2
+                if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2
+                else LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION
+            )
         if canonical_sha256(receipt_document) != self.receipt_hash:
             errors["receipt_hash"] = "Page receipt hash does not match frozen receipt fields."
         if self.receipt_document != receipt_document:
@@ -3049,10 +3345,17 @@ class SearchPageReceipt(LiveShadowLedgerModel):
         try:
             if attempt.operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
                 from providers.live_account_discovery_contracts import (
+                    LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2,
                     LiveAccountDiscoveryResultPageV1,
+                    LiveAccountDiscoveryResultPageV2,
                 )
 
-                result_page = LiveAccountDiscoveryResultPageV1.model_validate_json(
+                result_model = (
+                    LiveAccountDiscoveryResultPageV2
+                    if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2
+                    else LiveAccountDiscoveryResultPageV1
+                )
+                result_page = result_model.model_validate_json(
                     json.dumps(
                         self.result_page_document,
                         ensure_ascii=False,
@@ -3074,15 +3377,42 @@ class SearchPageReceipt(LiveShadowLedgerModel):
                     )
                 )
         except (TypeError, ValueError):
-            errors["result_page_document"] = "Result page does not satisfy the frozen V1 DTO."
+            errors["result_page_document"] = (
+                "Result page does not satisfy the operation/run contract pair."
+            )
         else:
+            v2_lineage_mismatch = False
+            if attempt.operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY:
+                from providers.live_account_discovery_contracts import (
+                    LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2,
+                )
+
+                if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+                    v2_lineage_mismatch = any(
+                        getattr(result_page, field_name) != run.query_document.get(field_name)
+                        for field_name in (
+                            "query_plan_ref",
+                            "query_plan_hash",
+                            "query_plan_artifact_ref",
+                            "query_plan_artifact_hash",
+                            "variant_id",
+                        )
+                    )
+            expected_capability_hash = (
+                attempt.execution_request_document.get("provider_capabilities_hash")
+                if (
+                    attempt.operation_kind == SearchOperationKind.ACCOUNT_DISCOVERY
+                    and run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2
+                )
+                else run.provider_binding.capability_hash
+            )
             if (
                 result_page.query_id != run.query_document.get("query_id")
                 or result_page.provider_id != self.provider_id
                 or result_page.search_attempt_ref != str(attempt.id)
                 or result_page.provider_binding_ref != str(run.provider_binding_id)
                 or result_page.request_nonce != attempt.request_nonce
-                or result_page.provider_capabilities_hash != run.provider_binding.capability_hash
+                or result_page.provider_capabilities_hash != expected_capability_hash
                 or result_page.query_hash != self.query_hash
                 or result_page.captured_at != self.captured_at
                 or result_page.response_receipt_key_id != self.response_receipt_key_id
@@ -3096,9 +3426,10 @@ class SearchPageReceipt(LiveShadowLedgerModel):
                 or result_page.accepted_hit_count != self.accepted_hit_count
                 or result_page.rejected_hit_count != self.rejected_hit_count
                 or result_page.model_dump(mode="json") != self.result_page_document
+                or v2_lineage_mismatch
             ):
                 errors["result_page_document"] = (
-                    "Result page indexes do not match the frozen V1 DTO."
+                    "Result page indexes do not match the frozen versioned DTO."
                 )
         if self.candidate_count != self.accepted_hit_count:
             errors["candidate_count"] = "Candidate count must equal accepted hit count."
@@ -3756,6 +4087,1285 @@ class SourceFetchAttempt(LiveShadowLedgerModel):
             raise ValidationError(errors)
 
 
+def canonical_source_fetch_v2_authority_pin_document(
+    *,
+    source_fetch_attempt_id: uuid.UUID,
+    fetch_provider_binding_id: uuid.UUID,
+    reservation_hash: str,
+    execution_request_hash: str,
+    registry_snapshot_hash: str,
+    provider_capabilities_hash: str,
+    provider_config_hash: str,
+    source_fetch_policy_set_hash: str,
+    source_fetch_admission_set_hash: str,
+    source_fetch_admission_hash: str,
+    source_fetch_admission_payload_hash: str,
+    source_fetch_admission_ref: str,
+) -> dict[str, str]:
+    return {
+        "schema_version": "showra.growth.canonical-source-fetch-v2-authority-pin.v1",
+        "source_fetch_attempt_ref": str(source_fetch_attempt_id),
+        "fetch_provider_binding_ref": str(fetch_provider_binding_id),
+        "reservation_hash": reservation_hash,
+        "execution_request_hash": execution_request_hash,
+        "registry_snapshot_hash": registry_snapshot_hash,
+        "provider_capabilities_hash": provider_capabilities_hash,
+        "provider_config_hash": provider_config_hash,
+        "source_fetch_policy_set_hash": source_fetch_policy_set_hash,
+        "source_fetch_admission_set_hash": source_fetch_admission_set_hash,
+        "source_fetch_admission_hash": source_fetch_admission_hash,
+        "source_fetch_admission_payload_hash": source_fetch_admission_payload_hash,
+        "source_fetch_admission_ref": source_fetch_admission_ref,
+    }
+
+
+class CanonicalSourceFetchV2AuthorityPin(LiveShadowLedgerModel):
+    """Immutable pre-I/O pin for one independently admitted V2 fetcher."""
+
+    source_fetch_attempt = models.OneToOneField(
+        SourceFetchAttempt,
+        on_delete=models.PROTECT,
+        related_name="canonical_v2_authority_pin",
+    )
+    fetch_provider_binding = models.ForeignKey(
+        SearchProviderBinding,
+        on_delete=models.PROTECT,
+        related_name="canonical_v2_source_fetch_authority_pins",
+    )
+    registry_snapshot_document = models.JSONField()
+    registry_snapshot_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    provider_config_document = models.JSONField()
+    provider_capabilities_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    source_fetch_admission_document = models.JSONField()
+    source_fetch_admission_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    authority_pin_document = models.JSONField()
+    authority_pin_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+    customer_write_operations = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(customer_side_effects=False, customer_write_operations=False),
+                name="market_research_canonical_fetch_v2_pin_read_only",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors = _related_scope_errors(
+            self,
+            "source_fetch_attempt",
+            self.source_fetch_attempt,
+        )
+        errors.update(
+            _related_scope_errors(
+                self,
+                "fetch_provider_binding",
+                self.fetch_provider_binding,
+            )
+        )
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name not in {"id", "created_at", "updated_at"}
+                ),
+            )
+        )
+        attempt = self.source_fetch_attempt
+        binding = self.fetch_provider_binding
+        if (
+            attempt.fetch_provider_binding_id != binding.id
+            or attempt.operation_key is None
+            or attempt.provider_admission_id is None
+        ):
+            errors["source_fetch_attempt"] = (
+                "V2 authority pin requires one production-shaped fetch attempt."
+            )
+        from providers.contracts import ProviderKind
+        from providers.live_source_fetch_contracts import (
+            SourceFetchProviderConfigV2,
+            SourcePolicyState,
+        )
+        from providers.registry import (
+            ProviderRegistrySnapshot,
+            RegistryPurpose,
+            SourceFetchAdmissionRecordV1,
+        )
+
+        registry = config = admission = None
+        try:
+            registry = ProviderRegistrySnapshot.model_validate_json(
+                json.dumps(self.registry_snapshot_document),
+                strict=False,
+            )
+        except (AttributeError, TypeError, ValueError) as error:
+            error_path = getattr(error, "errors", lambda **_kwargs: [])(
+                include_input=False,
+                include_url=False,
+            )
+            errors["registry_snapshot_document"] = (
+                "V2 registry snapshot failed its strict contract at "
+                f"{error_path[0].get('loc') if error_path else 'boundary'}."
+            )
+        try:
+            config = SourceFetchProviderConfigV2.model_validate_json(
+                json.dumps(self.provider_config_document),
+                strict=False,
+            )
+        except (AttributeError, TypeError, ValueError) as error:
+            error_path = getattr(error, "errors", lambda **_kwargs: [])(
+                include_input=False,
+                include_url=False,
+            )
+            errors["provider_config_document"] = (
+                "V2 Provider config failed its strict contract at "
+                f"{error_path[0].get('loc') if error_path else 'boundary'}."
+            )
+        try:
+            admission = SourceFetchAdmissionRecordV1.model_validate_json(
+                json.dumps(self.source_fetch_admission_document),
+                strict=False,
+            )
+        except (AttributeError, TypeError, ValueError) as error:
+            error_path = getattr(error, "errors", lambda **_kwargs: [])(
+                include_input=False,
+                include_url=False,
+            )
+            errors["source_fetch_admission_document"] = (
+                "V2 source-fetch admission failed its strict contract at "
+                f"{error_path[0].get('loc') if error_path else 'boundary'}."
+            )
+        if registry is not None and config is not None and admission is not None:
+            registry_hash_document = {
+                "execution_mode": registry.execution_mode.value,
+                "live_send_enabled": registry.live_send_enabled,
+                "sealed": registry.sealed,
+                "registrations": [item.model_dump(mode="json") for item in registry.registrations],
+                "registry_purpose": registry.registry_purpose.value,
+                "source_policy_set_hash": registry.source_policy_set_hash,
+                "source_fetch_policy_set_hash": registry.source_fetch_policy_set_hash,
+                "source_fetch_admission_set_hash": (registry.source_fetch_admission_set_hash),
+                "network_policy_hash": registry.network_policy_hash,
+            }
+            config_document = config.model_dump(mode="json")
+            admission_document = admission.model_dump(mode="json")
+            provider_capabilities_hash = canonical_sha256(config_document)
+            admission_hash = canonical_sha256(admission_document)
+            fetch_registrations = tuple(
+                item
+                for item in registry.registrations
+                if item.provider_kind is ProviderKind.SOURCE_FETCH
+            )
+            expected_fetch_policy_hash = canonical_sha256(
+                [
+                    {
+                        "provider_id": config.provider_id,
+                        "provider_version": config.provider_version,
+                        "origin_source_id": config.origin_source_id,
+                        "terms_content_hash": config.terms_content_hash,
+                        "source_policy_version": config.source_policy_version,
+                        "source_policy_hash": config.source_policy_hash,
+                        "network_policy_version": config.network_policy_version,
+                        "network_policy_hash": config.network_policy_hash,
+                        "policy_state": config.policy_state.value,
+                    }
+                ]
+            )
+            expected_admission_set_hash = canonical_sha256([admission_document])
+        else:
+            provider_capabilities_hash = admission_hash = ""
+            fetch_registrations = ()
+            expected_fetch_policy_hash = expected_admission_set_hash = ""
+        if registry is not None and config is not None and admission is not None:
+            if (
+                not registry.sealed
+                or registry.registry_purpose is not RegistryPurpose.LIVE_SHADOW_READ_ONLY
+                or registry.execution_mode.value != ExecutionMode.LIVE
+                or registry.live_send_enabled
+                or canonical_sha256(registry_hash_document) != registry.content_hash
+                or registry.model_dump(mode="json") != self.registry_snapshot_document
+                or registry.content_hash != self.registry_snapshot_hash
+                or registry.network_policy_hash != binding.network_policy_hash
+                or len(fetch_registrations) != 1
+                or fetch_registrations[0].provider_id != config.provider_id
+                or fetch_registrations[0].provider_version != config.provider_version
+                or fetch_registrations[0].capabilities_hash != provider_capabilities_hash
+                or self.provider_capabilities_hash != provider_capabilities_hash
+                or config_document != self.provider_config_document
+                or self.source_fetch_admission_hash != admission_hash
+                or admission_document != self.source_fetch_admission_document
+                or registry.source_fetch_policy_set_hash != expected_fetch_policy_hash
+                or registry.source_fetch_admission_set_hash != expected_admission_set_hash
+                or config.policy_state is not SourcePolicyState.SOURCE_POLICY_FROZEN
+                or config.customer_side_effects
+                or config.provider_id != binding.provider_id
+                or config.provider_version != binding.provider_version
+                or config.origin_source_id != binding.source_id
+                or config.source_policy_version != binding.source_policy_version
+                or config.source_policy_hash != binding.source_policy_hash
+                or config.network_policy_hash != binding.network_policy_hash
+                or config.receipt_key_id != binding.response_receipt_key_id
+                or config.receipt_key_version != binding.response_receipt_key_version
+                or config.redaction_policy_version != binding.redaction_policy_version
+                or admission.provider_id != config.provider_id
+                or admission.provider_version != config.provider_version
+                or admission.origin_source_id != config.origin_source_id
+                or admission.provider_config_hash != config.config_hash
+                or admission.source_policy_hash != config.source_policy_hash
+                or admission.network_policy_hash != config.network_policy_hash
+                or not admission.admitted_at <= attempt.reserved_at < admission.expires_at
+            ):
+                errors["registry_snapshot_document"] = (
+                    "V2 registry, admission, Provider, and binding are not exact."
+                )
+            expected_pin = canonical_source_fetch_v2_authority_pin_document(
+                source_fetch_attempt_id=attempt.id,
+                fetch_provider_binding_id=binding.id,
+                reservation_hash=attempt.reservation_hash,
+                execution_request_hash=attempt.execution_request_hash,
+                registry_snapshot_hash=registry.content_hash,
+                provider_capabilities_hash=provider_capabilities_hash,
+                provider_config_hash=config.config_hash,
+                source_fetch_policy_set_hash=expected_fetch_policy_hash,
+                source_fetch_admission_set_hash=expected_admission_set_hash,
+                source_fetch_admission_hash=admission_hash,
+                source_fetch_admission_payload_hash=admission.payload_hash,
+                source_fetch_admission_ref=admission.admission_ref,
+            )
+            if (
+                self.authority_pin_document != expected_pin
+                or canonical_sha256(expected_pin) != self.authority_pin_hash
+            ):
+                errors["authority_pin_hash"] = "V2 authority pin hash mismatch."
+        if self.customer_side_effects or self.customer_write_operations:
+            errors["customer_side_effects"] = "V2 fetch authority is read-only."
+        if errors:
+            raise ValidationError(errors)
+
+
+class CninfoIssuerProfileAttempt(LiveShadowLedgerModel):
+    """Dedicated preclaim/receipt ledger for one CNInfo issuer-profile read."""
+
+    parent_search_attempt = models.ForeignKey(
+        SearchAttempt,
+        on_delete=models.PROTECT,
+        related_name="cninfo_issuer_profile_attempts",
+    )
+    search_provider_binding = models.ForeignKey(
+        SearchProviderBinding,
+        on_delete=models.PROTECT,
+        related_name="cninfo_issuer_profile_attempts",
+    )
+    provider_admission = models.ForeignKey(
+        SearchProviderAdmission,
+        on_delete=models.PROTECT,
+        related_name="cninfo_issuer_profile_attempts",
+    )
+    operation_key = models.CharField(
+        max_length=180,
+        unique=True,
+        validators=[ledger_identifier_validator],
+    )
+    target_ref = models.CharField(max_length=180, validators=[ledger_identifier_validator])
+    target_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    canonical_candidate_ref = models.CharField(
+        max_length=180,
+        validators=[ledger_identifier_validator],
+    )
+    security_code = models.CharField(max_length=16)
+    cninfo_organization_id = models.CharField(max_length=32)
+    issuer_name_hint = models.CharField(max_length=80)
+    geographic_regions = models.JSONField()
+    request_nonce = models.CharField(max_length=71, validators=[sha256_validator])
+    request_document = models.JSONField()
+    request_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    reserved_at = models.DateTimeField()
+    reservation_expires_at = models.DateTimeField()
+    network_started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=24,
+        choices=SearchAttemptStatus,
+        default=SearchAttemptStatus.RESERVED,
+    )
+    error_code = models.CharField(
+        max_length=128,
+        blank=True,
+        validators=[reason_code_validator],
+    )
+    result_document = models.JSONField(default=dict, blank=True)
+    result_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    provider_receipt_payload_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    provider_receipt_verified = models.BooleanField(default=False)
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+    customer_write_operations = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=["parent_search_attempt", "target_ref"],
+                name="market_research_cninfo_profile_target_once",
+            ),
+            models.CheckConstraint(
+                condition=Q(reservation_expires_at__gt=models.F("reserved_at")),
+                name="market_research_cninfo_profile_reservation_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(customer_side_effects=False, customer_write_operations=False),
+                name="market_research_cninfo_profile_read_only",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors = _related_scope_errors(
+            self,
+            "parent_search_attempt",
+            self.parent_search_attempt,
+        )
+        errors.update(
+            _related_scope_errors(
+                self,
+                "search_provider_binding",
+                self.search_provider_binding,
+            )
+        )
+        errors.update(
+            _related_scope_errors(
+                self,
+                "provider_admission",
+                self.provider_admission,
+            )
+        )
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name
+                    not in {
+                        "id",
+                        "created_at",
+                        "updated_at",
+                        "network_started_at",
+                        "completed_at",
+                        "status",
+                        "error_code",
+                        "result_document",
+                        "result_hash",
+                        "provider_receipt_payload_hash",
+                        "provider_receipt_verified",
+                    }
+                ),
+            )
+        )
+        parent = self.parent_search_attempt
+        binding = self.search_provider_binding
+        admission = self.provider_admission
+        if (
+            parent.search_run.provider_binding_id != binding.id
+            or parent.provider_admission_id != admission.id
+            or admission.provider_binding_id != binding.id
+            or parent.operation_key is None
+            or parent.status not in {SearchAttemptStatus.RUNNING, SearchAttemptStatus.SUCCEEDED}
+        ):
+            errors["parent_search_attempt"] = (
+                "Issuer profile must remain inside one production Search authority."
+            )
+        expected_request = {
+            "contract_version": "cninfo-issuer-profile-execution-v1",
+            "profile_attempt_ref": str(self.id),
+            "parent_search_attempt_ref": str(parent.id),
+            "provider_binding_ref": str(binding.id),
+            "target_ref": self.target_ref,
+            "target_hash": self.target_hash,
+            "canonical_candidate_ref": self.canonical_candidate_ref,
+            "security_code": self.security_code,
+            "cninfo_organization_id": self.cninfo_organization_id,
+            "issuer_name_hint": self.issuer_name_hint,
+            "geographic_regions": self.geographic_regions,
+            "request_nonce": self.request_nonce,
+        }
+        if (
+            self.request_document != expected_request
+            or canonical_sha256(expected_request) != self.request_hash
+        ):
+            errors["request_hash"] = "Issuer-profile request hash mismatch."
+        if (
+            not re.fullmatch(r"[A-Za-z0-9]{1,16}", self.security_code)
+            or not re.fullmatch(
+                r"[A-Za-z0-9]{1,32}",
+                self.cninfo_organization_id,
+            )
+            or not self.issuer_name_hint.strip()
+            or not isinstance(self.geographic_regions, list)
+            or not self.geographic_regions
+            or len(self.geographic_regions) > 16
+            or any(
+                not isinstance(region, str)
+                or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,159}", region) is None
+                for region in self.geographic_regions
+            )
+            or len(self.geographic_regions) != len(set(self.geographic_regions))
+        ):
+            errors["security_code"] = "Issuer-profile identifiers are invalid."
+        if self.reservation_expires_at <= self.reserved_at:
+            errors["reservation_expires_at"] = (
+                "Issuer-profile reservation must have positive lifetime."
+            )
+        if self.status == SearchAttemptStatus.RESERVED:
+            if self.network_started_at is not None or self.completed_at is not None:
+                errors["status"] = "Reserved profile attempts have no network timestamps."
+        elif self.status == SearchAttemptStatus.RUNNING:
+            if self.network_started_at is None or self.completed_at is not None:
+                errors["status"] = "Running profile attempts require only START."
+        elif self.status == SearchAttemptStatus.SUCCEEDED:
+            if (
+                self.network_started_at is None
+                or self.completed_at is None
+                or not self.result_document
+                or not self.result_hash
+                or not self.provider_receipt_payload_hash
+                or not self.provider_receipt_verified
+                or canonical_sha256(self.result_document) != self.result_hash
+            ):
+                errors["status"] = "Successful profile attempts require a verified receipt."
+        elif self.status in {
+            SearchAttemptStatus.FAILED_RETRYABLE,
+            SearchAttemptStatus.FAILED_TERMINAL,
+            SearchAttemptStatus.AMBIGUOUS,
+            SearchAttemptStatus.CANCELLED,
+        }:
+            if self.completed_at is None or not self.error_code:
+                errors["status"] = "Terminal profile failures require a reason and time."
+        else:
+            errors["status"] = "Issuer-profile status is invalid."
+        if self.customer_side_effects or self.customer_write_operations:
+            errors["customer_side_effects"] = "Issuer-profile reads cannot write upstream."
+        if errors:
+            raise ValidationError(errors)
+
+
+class JiangsuOfficialRegistryAttempt(LiveShadowLedgerModel):
+    """Private preclaim/receipt ledger for one exact Jiangsu UCC lookup."""
+
+    candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="jiangsu_registry_attempts",
+    )
+    issuer_profile_attempt = models.ForeignKey(
+        CninfoIssuerProfileAttempt,
+        on_delete=models.PROTECT,
+        related_name="jiangsu_registry_attempts",
+    )
+    identifier_lookup_attempt = models.ForeignKey(
+        "JiangsuRegistryIdentifierDiscoveryAttempt",
+        on_delete=models.PROTECT,
+        related_name="exact_pair_registry_attempts",
+        null=True,
+        blank=True,
+    )
+    operation_key = models.CharField(
+        max_length=180,
+        unique=True,
+        validators=[ledger_identifier_validator],
+    )
+    authority_ref = models.CharField(
+        max_length=180,
+        validators=[ledger_identifier_validator],
+    )
+    authority_document = models.JSONField()
+    authority_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    provider_id = models.CharField(max_length=128)
+    provider_version = models.CharField(max_length=128)
+    source_id = models.CharField(max_length=128)
+    provider_config_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    source_policy_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    network_policy_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    receipt_key_id = models.CharField(
+        max_length=128,
+        validators=[ledger_identifier_validator],
+    )
+    receipt_key_version = models.CharField(
+        max_length=128,
+        validators=[ledger_identifier_validator],
+    )
+    legal_name = models.CharField(max_length=200)
+    registration_identifier = models.CharField(max_length=18)
+    jurisdiction = models.CharField(max_length=16, default="CN-JS", editable=False)
+    request_nonce = models.CharField(max_length=71, validators=[sha256_validator])
+    request_document = models.JSONField()
+    request_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    reserved_at = models.DateTimeField()
+    reservation_expires_at = models.DateTimeField()
+    network_started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=24,
+        choices=SearchAttemptStatus,
+        default=SearchAttemptStatus.RESERVED,
+    )
+    error_code = models.CharField(
+        max_length=128,
+        blank=True,
+        validators=[reason_code_validator],
+    )
+    result_document = models.JSONField(default=dict, blank=True)
+    result_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    registry_document_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    provider_receipt_payload_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    provider_receipt_verified = models.BooleanField(default=False)
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+    customer_write_operations = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=["candidate_observation", "registration_identifier"],
+                name="market_research_jiangsu_registry_candidate_uscc_once",
+            ),
+            models.CheckConstraint(
+                condition=Q(reservation_expires_at__gt=models.F("reserved_at")),
+                name="market_research_jiangsu_registry_reservation_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(jurisdiction="CN-JS"),
+                name="market_research_jiangsu_registry_jurisdiction_exact",
+            ),
+            models.CheckConstraint(
+                condition=Q(customer_side_effects=False, customer_write_operations=False),
+                name="market_research_jiangsu_registry_read_only",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors = _related_scope_errors(
+            self,
+            "candidate_observation",
+            self.candidate_observation,
+        )
+        errors.update(
+            _related_scope_errors(
+                self,
+                "issuer_profile_attempt",
+                self.issuer_profile_attempt,
+            )
+        )
+        if self.identifier_lookup_attempt_id is not None:
+            errors.update(
+                _related_scope_errors(
+                    self,
+                    "identifier_lookup_attempt",
+                    self.identifier_lookup_attempt,
+                )
+            )
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name
+                    not in {
+                        "id",
+                        "created_at",
+                        "updated_at",
+                        "network_started_at",
+                        "completed_at",
+                        "status",
+                        "error_code",
+                        "result_document",
+                        "result_hash",
+                        "registry_document_hash",
+                        "provider_receipt_payload_hash",
+                        "provider_receipt_verified",
+                    }
+                ),
+            )
+        )
+        from providers.jiangsu_official_registry import (
+            JiangsuOfficialRegistryRequestV1,
+            JiangsuOfficialRegistryResultV1,
+        )
+        from providers.jiangsu_official_registry_authority import (
+            JiangsuOfficialRegistryAuthorityV1,
+        )
+
+        authority = request = result = None
+        try:
+            authority = JiangsuOfficialRegistryAuthorityV1.model_validate_json(
+                json.dumps(self.authority_document, ensure_ascii=False)
+            )
+            request = JiangsuOfficialRegistryRequestV1.model_validate_json(
+                json.dumps(self.request_document, ensure_ascii=False)
+            )
+        except (TypeError, ValueError):
+            errors["request_document"] = "Jiangsu registry authority/request is invalid."
+        if authority is not None and (
+            authority.model_dump(mode="json") != self.authority_document
+            or authority.authority_ref != self.authority_ref
+            or authority.authority_hash != self.authority_hash
+            or authority.provider_id != self.provider_id
+            or authority.provider_version != self.provider_version
+            or authority.source_id != self.source_id
+            or authority.provider_config_hash != self.provider_config_hash
+            or authority.source_policy_hash != self.source_policy_hash
+            or authority.network_policy_hash != self.network_policy_hash
+            or authority.receipt_key_id != self.receipt_key_id
+            or authority.receipt_key_version != self.receipt_key_version
+            or authority.jurisdiction != self.jurisdiction
+            or not authority.admitted_at <= self.reserved_at < authority.expires_at
+            or self.reservation_expires_at > authority.expires_at
+        ):
+            errors["authority_hash"] = "Jiangsu registry authority lineage mismatch."
+        if request is not None and (
+            request.model_dump(mode="json") != self.request_document
+            or canonical_sha256(self.request_document) != self.request_hash
+            or request.registry_attempt_ref != str(self.id)
+            or request.provider_binding_ref != self.authority_ref
+            or request.legal_name != self.legal_name
+            or request.registration_identifier != self.registration_identifier
+            or request.jurisdiction != self.jurisdiction
+            or request.request_nonce != self.request_nonce
+        ):
+            errors["request_hash"] = "Jiangsu registry request hash mismatch."
+        profile = self.issuer_profile_attempt
+        candidate = self.candidate_observation
+        profile_result = None
+        try:
+            from market_research.cninfo_issuer_profile_exact_operation import (
+                load_committed_cninfo_issuer_profile_evidence_v1,
+            )
+
+            profile_result = load_committed_cninfo_issuer_profile_evidence_v1(
+                organization_id=self.organization_id,
+                profile_attempt_id=profile.id,
+                candidate_observation_id=candidate.id,
+            ).result
+        except Exception:
+            errors["issuer_profile_attempt"] = (
+                "Jiangsu registry must bind one committed issuer-profile Candidate."
+            )
+        if profile_result is not None and (
+            profile_result.legal_name != self.legal_name
+            or profile_result.geographic_region != self.jurisdiction
+        ):
+            errors["legal_name"] = "Registry target disagrees with issuer profile."
+        if self.identifier_lookup_attempt_id is not None:
+            try:
+                from market_research.jiangsu_registry_identifier_exact_operation import (
+                    load_committed_jiangsu_registry_identifier_v1,
+                )
+
+                identifier = load_committed_jiangsu_registry_identifier_v1(
+                    organization_id=self.organization_id,
+                    identifier_lookup_attempt_id=self.identifier_lookup_attempt_id,
+                )
+            except Exception:
+                errors["identifier_lookup_attempt"] = (
+                    "Registry exact-pair input must be one committed identifier receipt."
+                )
+            else:
+                if (
+                    identifier.target_candidate_observation_id != self.candidate_observation_id
+                    or identifier.target_profile_attempt_id != self.issuer_profile_attempt_id
+                    or identifier.result.legal_name != self.legal_name
+                    or identifier.result.registration_identifier != self.registration_identifier
+                    or identifier.result.jurisdiction != self.jurisdiction
+                ):
+                    errors["identifier_lookup_attempt"] = (
+                        "Registry exact-pair input disagrees with its identifier receipt."
+                    )
+        if self.reservation_expires_at <= self.reserved_at:
+            errors["reservation_expires_at"] = "Registry reservation must be positive."
+        if self.status == SearchAttemptStatus.RESERVED:
+            if self.network_started_at is not None or self.completed_at is not None:
+                errors["status"] = "Reserved registry attempts have no network timestamps."
+        elif self.status == SearchAttemptStatus.RUNNING:
+            if self.network_started_at is None or self.completed_at is not None:
+                errors["status"] = "Running registry attempts require only START."
+        elif self.status == SearchAttemptStatus.SUCCEEDED:
+            try:
+                result = JiangsuOfficialRegistryResultV1.model_validate_json(
+                    json.dumps(
+                        {**self.result_document, "result_hash": self.result_hash},
+                        ensure_ascii=False,
+                    )
+                )
+            except (TypeError, ValueError):
+                errors["result_document"] = "Registry result contract is invalid."
+            if (
+                result is None
+                or self.network_started_at is None
+                or self.completed_at is None
+                or not self.provider_receipt_verified
+                or canonical_sha256(self.result_document) != self.result_hash
+                or result.registry_attempt_ref != str(self.id)
+                or result.provider_binding_ref != self.authority_ref
+                or result.request_hash != self.request_hash
+                or result.legal_name != self.legal_name
+                or result.registration_identifier != self.registration_identifier
+                or result.jurisdiction != self.jurisdiction
+                or result.registry_document_hash != self.registry_document_hash
+                or result.provider_receipt_payload_hash != self.provider_receipt_payload_hash
+                or result.receipt_key_id != self.receipt_key_id
+                or result.receipt_key_version != self.receipt_key_version
+                or result.evidence_level != "OFFICIAL_REGISTRY_RECORD"
+                or result.semantic_grants != ()
+                or result.official_domain is not None
+            ):
+                errors["status"] = "Registry success requires one exact verified receipt."
+        elif self.status in {
+            SearchAttemptStatus.FAILED_RETRYABLE,
+            SearchAttemptStatus.FAILED_TERMINAL,
+            SearchAttemptStatus.AMBIGUOUS,
+            SearchAttemptStatus.CANCELLED,
+        }:
+            if self.completed_at is None or not self.error_code:
+                errors["status"] = "Registry failure requires reason and completion time."
+        else:
+            errors["status"] = "Jiangsu registry lifecycle status is invalid."
+        if self.customer_side_effects or self.customer_write_operations:
+            errors["customer_side_effects"] = "Registry lookup is read-only."
+        if errors:
+            raise ValidationError(errors)
+
+
+def persistent_source_locator_binding_document(
+    locator: EncryptedSourceLocator,
+) -> dict[str, str | int]:
+    return {
+        "schema_version": "showra.growth.persistent-source-locator-binding.v2",
+        "organization_id": str(locator.organization_id),
+        "runtime_binding_ref": str(locator.runtime_binding_id),
+        "binding_epoch": locator.runtime_activation_epoch,
+        "binding_generation": locator.runtime_generation,
+        "study_ref": str(locator.study_id),
+        "search_attempt_ref": str(locator.search_attempt_id),
+        "search_result_ref": str(locator.search_result_id),
+        "candidate_ref": str(locator.candidate_observation_id),
+        "source_ref": locator.source_ref,
+        "source_ref_document_hash": locator.source_document_hash,
+        "provider_binding_ref": str(locator.search_provider_binding_id),
+        "provider_id": locator.provider_id,
+        "provider_version": locator.provider_version,
+        "provider_config_hash": locator.provider_config_hash,
+        "provider_registry_hash": locator.provider_registry_hash,
+        "source_policy_set_hash": locator.source_policy_set_hash,
+        "source_policy_hash": locator.source_policy_hash,
+        "network_policy_hash": locator.network_policy_hash,
+        "revocation_epoch": locator.revocation_epoch,
+        "rotation_ordinal": locator.rotation_ordinal,
+    }
+
+
+def persistent_source_locator_object_hash(locator: EncryptedSourceLocator) -> str:
+    return canonical_sha256(
+        {
+            "schema_version": "showra.growth.persistent-source-locator.v2",
+            "locator_ref": locator.locator_ref,
+            "binding_hash": locator.binding_hash,
+            "issued_at": locator.issued_at.isoformat().replace("+00:00", "Z"),
+            "expires_at": locator.expires_at.isoformat().replace("+00:00", "Z"),
+            "encryption_nonce_b64": base64.b64encode(bytes(locator.encryption_nonce)).decode(
+                "ascii"
+            ),
+            "ciphertext_b64": base64.b64encode(bytes(locator.ciphertext)).decode("ascii"),
+        }
+    )
+
+
+class EncryptedSourceLocator(LiveShadowLedgerModel):
+    """Stage-A encrypted full URL, frozen to one accepted search result source ref."""
+
+    runtime_binding = models.ForeignKey(
+        "team_runtime.TeamRuntimeBinding",
+        on_delete=models.PROTECT,
+        related_name="encrypted_source_locators",
+    )
+    runtime_activation_epoch = models.PositiveBigIntegerField()
+    runtime_generation = models.PositiveBigIntegerField()
+    study = models.ForeignKey(
+        LiveShadowStudy,
+        on_delete=models.PROTECT,
+        related_name="encrypted_source_locators",
+    )
+    search_attempt = models.ForeignKey(
+        SearchAttempt,
+        on_delete=models.PROTECT,
+        related_name="encrypted_source_locators",
+    )
+    search_result = models.ForeignKey(
+        SearchPageReceipt,
+        on_delete=models.PROTECT,
+        related_name="encrypted_source_locators",
+    )
+    candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="encrypted_source_locators",
+    )
+    search_provider_binding = models.ForeignKey(
+        SearchProviderBinding,
+        on_delete=models.PROTECT,
+        related_name="encrypted_source_locators",
+    )
+    source_ref = models.CharField(max_length=255)
+    source_document_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    provider_id = models.CharField(max_length=128)
+    provider_version = models.CharField(max_length=128)
+    provider_config_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    provider_registry_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    source_policy_set_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    source_policy_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    network_policy_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    revocation_epoch = models.PositiveBigIntegerField()
+    rotation_ordinal = models.PositiveBigIntegerField()
+    locator_ref = models.CharField(
+        max_length=80,
+        unique=True,
+        validators=[source_locator_ref_validator],
+    )
+    locator_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    binding_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    encryption_nonce = models.BinaryField(max_length=12)
+    ciphertext = models.BinaryField(max_length=12_288)
+    issued_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=[
+                    "organization",
+                    "candidate_observation",
+                    "source_ref",
+                    "source_document_hash",
+                    "rotation_ordinal",
+                ],
+                name="market_research_unique_encrypted_source_locator",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(runtime_activation_epoch__gte=1)
+                    & Q(runtime_generation__gte=1)
+                    & Q(revocation_epoch__gte=1)
+                    & Q(rotation_ordinal__gte=1)
+                ),
+                name="market_research_locator_fences_positive",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(expires_at__gt=models.F("issued_at"))
+                    & Q(
+                        expires_at__lte=(
+                            models.F("issued_at") + models.Value(value=timedelta(days=7))
+                        )
+                    )
+                ),
+                name="market_research_locator_ttl_bounded",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "candidate_observation", "expires_at"],
+                name="market_locator_candidate_idx",
+            )
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        for field_name, related in (
+            ("runtime_binding", self.runtime_binding),
+            ("study", self.study),
+            ("search_attempt", self.search_attempt),
+            ("search_result", self.search_result),
+            ("candidate_observation", self.candidate_observation),
+            ("search_provider_binding", self.search_provider_binding),
+        ):
+            errors.update(_related_scope_errors(self, field_name, related))
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name not in {"id", "created_at", "updated_at"}
+                ),
+            )
+        )
+        run = self.candidate_observation.search_run
+        study = self.study
+        binding = self.search_provider_binding
+        if (
+            run.study_id != self.study_id
+            or self.search_attempt.search_run_id != run.id
+            or self.search_result.search_attempt_id != self.search_attempt_id
+            or self.search_result.search_run_id != run.id
+            or self.candidate_observation.page_receipt_id != self.search_result_id
+            or run.provider_binding_id != self.search_provider_binding_id
+            or self.search_attempt.status != SearchAttemptStatus.SUCCEEDED
+        ):
+            errors["candidate_observation"] = "Locator search-result lineage is inconsistent."
+        if (
+            study.runtime_binding_id != self.runtime_binding_id
+            or study.runtime_activation_epoch != self.runtime_activation_epoch
+            or study.runtime_generation != self.runtime_generation
+            or self.runtime_binding.activation_epoch != self.runtime_activation_epoch
+            or self.runtime_binding.generation != self.runtime_generation
+        ):
+            errors["runtime_binding"] = "Locator runtime fences do not match the frozen study."
+        frozen = next(
+            (
+                item
+                for item in self.candidate_observation.source_ref_documents
+                if isinstance(item, dict) and item.get("source_ref") == self.source_ref
+            ),
+            None,
+        )
+        if frozen is None:
+            errors["source_ref"] = "Locator source ref is not frozen on the candidate."
+        else:
+            expected_source_hash = canonical_sha256(
+                {
+                    "document_id": frozen.get("document_id"),
+                    "source_id": frozen.get("source_id"),
+                    "source_policy_hash": self.source_policy_hash,
+                    "source_ref": frozen.get("source_ref"),
+                    "source_uri": frozen.get("source_uri"),
+                }
+            )
+            if self.source_document_hash != expected_source_hash:
+                errors["source_document_hash"] = "Locator source document hash is inconsistent."
+        expected_provider_values = {
+            "provider_id": binding.provider_id,
+            "provider_version": binding.provider_version,
+            "provider_config_hash": binding.capability_hash,
+            "provider_registry_hash": binding.registry_snapshot_hash,
+            "source_policy_set_hash": binding.source_policy_set_hash,
+            "source_policy_hash": binding.source_policy_hash,
+            "network_policy_hash": binding.network_policy_hash,
+        }
+        if any(getattr(self, name) != value for name, value in expected_provider_values.items()):
+            errors["search_provider_binding"] = "Locator provider/policy lineage is inconsistent."
+        if (
+            study.provider_registry_snapshot_hash != self.provider_registry_hash
+            or study.provider_capability_hash != self.provider_config_hash
+            or study.source_policy_set_hash != self.source_policy_set_hash
+            or study.source_policy_hash != self.source_policy_hash
+            or study.network_policy_hash != self.network_policy_hash
+        ):
+            errors["study"] = "Locator policy lineage does not match the frozen study."
+        lineage = EncryptedSourceLocator._base_manager.filter(
+            organization_id=self.organization_id,
+            candidate_observation_id=self.candidate_observation_id,
+            source_ref=self.source_ref,
+            source_document_hash=self.source_document_hash,
+        ).exclude(pk=self.pk)
+        if self.rotation_ordinal == 1:
+            if self.revocation_epoch != 1 or lineage.exists():
+                errors["rotation_ordinal"] = (
+                    "Initial locator rotation must be unique and start at epoch one."
+                )
+        elif self.rotation_ordinal > 1:
+            previous = lineage.filter(rotation_ordinal=self.rotation_ordinal - 1).first()
+            if previous is None:
+                errors["rotation_ordinal"] = "Locator rotations cannot skip an ordinal."
+            else:
+                revocation = SourceLocatorRevocation._base_manager.filter(
+                    source_locator=previous
+                ).first()
+                if revocation is not None:
+                    if (
+                        revocation.revoked_at > self.issued_at
+                        or self.revocation_epoch != revocation.revocation_epoch
+                    ):
+                        errors["revocation_epoch"] = (
+                            "A revoked locator rotation must use its committed next epoch."
+                        )
+                elif (
+                    previous.expires_at > self.issued_at
+                    or self.revocation_epoch != previous.revocation_epoch
+                ):
+                    errors["rotation_ordinal"] = (
+                        "A locator may rotate only after expiry or revocation."
+                    )
+        else:
+            errors["rotation_ordinal"] = "Locator rotation ordinal must be positive."
+        if canonical_sha256(persistent_source_locator_binding_document(self)) != self.binding_hash:
+            errors["binding_hash"] = "Locator binding hash is inconsistent."
+        if persistent_source_locator_object_hash(self) != self.locator_hash:
+            errors["locator_hash"] = "Encrypted locator object hash is inconsistent."
+        if (
+            self.expires_at <= self.issued_at
+            or self.expires_at - self.issued_at > timedelta(days=7)
+            or self.expires_at > study.expires_at
+            or (binding.expires_at is not None and self.expires_at > binding.expires_at)
+            or (
+                binding.source_policy_expires_at is not None
+                and self.expires_at > binding.source_policy_expires_at
+            )
+        ):
+            errors["expires_at"] = "Locator lifetime exceeds its frozen authority."
+        if len(bytes(self.encryption_nonce)) != 12 or not bytes(self.ciphertext):
+            errors["ciphertext"] = "Locator ciphertext envelope is invalid."
+        if errors:
+            raise ValidationError(errors)
+
+
+class SourceLocatorRevocation(LiveShadowLedgerModel):
+    source_locator = models.OneToOneField(
+        EncryptedSourceLocator,
+        on_delete=models.PROTECT,
+        related_name="revocation",
+    )
+    revocation_epoch = models.PositiveBigIntegerField()
+    revoked_at = models.DateTimeField()
+    reason_code = models.CharField(max_length=128, validators=[reason_code_validator])
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(revocation_epoch__gte=2),
+                name="market_research_locator_revocation_positive",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors = _related_scope_errors(self, "source_locator", self.source_locator)
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name not in {"id", "created_at", "updated_at"}
+                ),
+            )
+        )
+        if self.revocation_epoch != self.source_locator.revocation_epoch + 1:
+            errors["revocation_epoch"] = "Revocation must advance the locator epoch once."
+        if self.revoked_at < self.source_locator.issued_at:
+            errors["revoked_at"] = "Locator cannot be revoked before it is issued."
+        locator = self.source_locator
+        if EncryptedSourceLocator._base_manager.filter(
+            organization_id=locator.organization_id,
+            candidate_observation_id=locator.candidate_observation_id,
+            source_ref=locator.source_ref,
+            source_document_hash=locator.source_document_hash,
+            rotation_ordinal__gt=locator.rotation_ordinal,
+        ).exists():
+            errors["source_locator"] = "Only the latest locator rotation can be revoked."
+        if errors:
+            raise ValidationError(errors)
+
+
+def source_locator_redemption_document(
+    grant: SourceLocatorRedemptionGrant,
+) -> dict[str, str | int]:
+    locator = grant.source_locator
+    attempt = grant.source_fetch_attempt
+    return {
+        "schema_version": "showra.growth.source-locator-redemption-capability.v2",
+        "organization_id": str(grant.organization_id),
+        "capability_ref": grant.capability_ref,
+        "issuance_nonce": grant.issuance_nonce,
+        "locator_ref": locator.locator_ref,
+        "locator_hash": locator.locator_hash,
+        "runtime_binding_ref": str(locator.runtime_binding_id),
+        "binding_epoch": grant.runtime_activation_epoch,
+        "binding_generation": grant.runtime_generation,
+        "locator_revocation_epoch": grant.locator_revocation_epoch,
+        "candidate_ref": str(locator.candidate_observation_id),
+        "source_ref": locator.source_ref,
+        "source_ref_document_hash": locator.source_document_hash,
+        "fetch_attempt_ref": str(attempt.id),
+        "fetch_attempt_reservation_hash": grant.fetch_attempt_reservation_hash,
+        "fetch_execution_request_hash": grant.fetch_execution_request_hash,
+        "fetch_provider_binding_ref": str(attempt.fetch_provider_binding_id),
+        "audience": grant.audience,
+        "issued_at": grant.issued_at.isoformat().replace("+00:00", "Z"),
+        "expires_at": grant.expires_at.isoformat().replace("+00:00", "Z"),
+    }
+
+
+class SourceLocatorRedemptionGrant(LiveShadowLedgerModel):
+    """Stage-B one-time authority for one reserved fetch attempt and audience."""
+
+    source_locator = models.ForeignKey(
+        EncryptedSourceLocator,
+        on_delete=models.PROTECT,
+        related_name="redemption_grants",
+    )
+    source_fetch_attempt = models.OneToOneField(
+        SourceFetchAttempt,
+        on_delete=models.PROTECT,
+        related_name="source_locator_redemption_grant",
+    )
+    capability_ref = models.CharField(
+        max_length=96,
+        unique=True,
+        validators=[source_locator_redemption_ref_validator],
+    )
+    capability_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    issuance_nonce = models.CharField(max_length=71, validators=[sha256_validator])
+    audience = models.CharField(max_length=128, validators=[ledger_identifier_validator])
+    runtime_activation_epoch = models.PositiveBigIntegerField()
+    runtime_generation = models.PositiveBigIntegerField()
+    locator_revocation_epoch = models.PositiveBigIntegerField()
+    fetch_attempt_reservation_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    fetch_execution_request_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    issued_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    terminal_at = models.DateTimeField(null=True, blank=True)
+    terminal_reason = models.CharField(
+        max_length=16,
+        choices=SourceLocatorRedemptionTerminalReason,
+        blank=True,
+    )
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=(
+                    Q(runtime_activation_epoch__gte=1)
+                    & Q(runtime_generation__gte=1)
+                    & Q(locator_revocation_epoch__gte=1)
+                ),
+                name="market_research_redemption_fences_positive",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(expires_at__gt=models.F("issued_at"))
+                    & Q(
+                        expires_at__lte=(
+                            models.F("issued_at") + models.Value(value=timedelta(minutes=10))
+                        )
+                    )
+                ),
+                name="market_research_redemption_ttl_bounded",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(terminal_at__isnull=True, terminal_reason="")
+                    | Q(
+                        terminal_at__isnull=False,
+                        terminal_reason__in=SourceLocatorRedemptionTerminalReason.values,
+                    )
+                ),
+                name="market_research_redemption_terminal_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "source_locator", "expires_at"],
+                name="market_locator_grant_idx",
+            )
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors = _related_scope_errors(self, "source_locator", self.source_locator)
+        errors.update(
+            _related_scope_errors(self, "source_fetch_attempt", self.source_fetch_attempt)
+        )
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name
+                    not in {"id", "created_at", "updated_at", "terminal_at", "terminal_reason"}
+                ),
+            )
+        )
+        locator = self.source_locator
+        attempt = self.source_fetch_attempt
+        if (
+            locator.candidate_observation_id != attempt.candidate_observation_id
+            or locator.study_id != attempt.search_run.study_id
+            or locator.source_ref != attempt.source_ref
+            or locator.source_document_hash != attempt.source_document_hash
+            or locator.locator_ref != attempt.source_locator_capability_ref
+            or locator.locator_hash != attempt.source_locator_capability_hash
+        ):
+            errors["source_fetch_attempt"] = "Redemption attempt does not match the locator."
+        if (
+            self.runtime_activation_epoch != locator.runtime_activation_epoch
+            or self.runtime_generation != locator.runtime_generation
+            or self.locator_revocation_epoch != locator.revocation_epoch
+        ):
+            errors["runtime_generation"] = "Redemption fences do not match the locator."
+        if (
+            self.fetch_attempt_reservation_hash != attempt.reservation_hash
+            or self.fetch_execution_request_hash != attempt.execution_request_hash
+        ):
+            errors["fetch_attempt_reservation_hash"] = (
+                "Redemption does not freeze the exact fetch attempt."
+            )
+        if canonical_sha256(source_locator_redemption_document(self)) != self.capability_hash:
+            errors["capability_hash"] = "Redemption capability hash is inconsistent."
+        if (
+            self.expires_at <= self.issued_at
+            or self.expires_at - self.issued_at > timedelta(minutes=10)
+            or self.issued_at < attempt.reserved_at
+            or self.expires_at > locator.expires_at
+            or (
+                attempt.reservation_expires_at is None
+                or self.expires_at > attempt.reservation_expires_at
+            )
+        ):
+            errors["expires_at"] = "Redemption lifetime exceeds locator/fetch authority."
+        if (self.terminal_at is None) != (self.terminal_reason == ""):
+            errors["terminal_reason"] = "Redemption terminal fields must transition together."
+        if self.terminal_at is not None and self.terminal_at < self.issued_at:
+            errors["terminal_at"] = "Redemption cannot terminate before issuance."
+        if errors:
+            raise ValidationError(errors)
+
+
 class SourceEvidenceSnapshot(LiveShadowLedgerModel):
     candidate_observation = models.ForeignKey(
         SearchCandidateObservation,
@@ -3768,6 +5378,18 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
         related_name="source_evidence_snapshot",
         null=True,
         blank=True,
+    )
+    official_registry_attempt = models.OneToOneField(
+        JiangsuOfficialRegistryAttempt,
+        on_delete=models.PROTECT,
+        related_name="canonical_source_evidence_snapshot",
+        null=True,
+        blank=True,
+    )
+    receipt_lineage_kind = models.CharField(
+        max_length=32,
+        choices=EvidenceReceiptLineageKind,
+        default=EvidenceReceiptLineageKind.NONE,
     )
     source_ref = models.CharField(max_length=255)
     source_ref_document_hash = models.CharField(
@@ -3794,6 +5416,12 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
     source_content_hash = models.CharField(max_length=71, validators=[sha256_validator])
     sanitized_content = models.TextField()
     sanitized_content_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    text_span_documents = models.JSONField(default=list, blank=True)
+    text_span_set_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+        default=EMPTY_SHA256,
+    )
     snapshot_hash = models.CharField(max_length=71, validators=[sha256_validator])
     snapshot_document = models.JSONField(default=dict)
     source_document = models.JSONField(default=dict)
@@ -3819,10 +5447,23 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
             ),
             models.CheckConstraint(
                 condition=(
-                    (Q(fetch_receipt_verified=False) & Q(source_fetch_attempt__isnull=True))
+                    Q(
+                        fetch_receipt_verified=False,
+                        source_fetch_attempt__isnull=True,
+                        official_registry_attempt__isnull=True,
+                        receipt_lineage_kind=EvidenceReceiptLineageKind.NONE,
+                    )
                     | Q(
                         fetch_receipt_verified=True,
                         source_fetch_attempt__isnull=False,
+                        official_registry_attempt__isnull=True,
+                        receipt_lineage_kind=EvidenceReceiptLineageKind.SOURCE_FETCH,
+                    )
+                    | Q(
+                        fetch_receipt_verified=True,
+                        source_fetch_attempt__isnull=True,
+                        official_registry_attempt__isnull=False,
+                        receipt_lineage_kind=(EvidenceReceiptLineageKind.JIANGSU_OFFICIAL_REGISTRY),
                     )
                 ),
                 name="market_research_evidence_fetch_receipt_lineage_valid",
@@ -3860,10 +5501,15 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
         )
         run = self.candidate_observation.search_run
         fetch_attempt = self.source_fetch_attempt
+        registry_attempt = self.official_registry_attempt
+        registry_result = None
         if fetch_attempt is not None:
+            errors.update(_related_scope_errors(self, "source_fetch_attempt", fetch_attempt))
             binding = fetch_attempt.fetch_provider_binding
             if (
-                fetch_attempt.organization_id != self.organization_id
+                registry_attempt is not None
+                or self.receipt_lineage_kind != EvidenceReceiptLineageKind.SOURCE_FETCH
+                or fetch_attempt.organization_id != self.organization_id
                 or fetch_attempt.candidate_observation_id != self.candidate_observation_id
                 or fetch_attempt.status != SearchAttemptStatus.SUCCEEDED
                 or fetch_attempt.completed_at is None
@@ -3877,9 +5523,57 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
                 errors["source_fetch_attempt"] = (
                     "Fetch-verified evidence must preserve its attempt and binding lineage."
                 )
+        elif registry_attempt is not None:
+            errors.update(
+                _related_scope_errors(
+                    self,
+                    "official_registry_attempt",
+                    registry_attempt,
+                )
+            )
+            try:
+                from market_research.jiangsu_official_registry_exact_operation import (
+                    load_committed_jiangsu_official_registry_evidence_v1,
+                )
+
+                registry_evidence = load_committed_jiangsu_official_registry_evidence_v1(
+                    organization_id=self.organization_id,
+                    registry_attempt_id=registry_attempt.id,
+                )
+                registry_result = registry_evidence.result
+            except Exception:
+                errors["official_registry_attempt"] = (
+                    "Official-registry evidence requires one committed exact-operation result."
+                )
+            if registry_result is not None and (
+                self.receipt_lineage_kind != EvidenceReceiptLineageKind.JIANGSU_OFFICIAL_REGISTRY
+                or registry_attempt.candidate_observation_id != self.candidate_observation_id
+                or registry_evidence.candidate_observation_hash
+                != self.candidate_observation.observation_hash
+                or self.source_ref != f"jiangsu-registry-record:{registry_attempt.id}"
+                or self.source_ref_document_hash != registry_attempt.request_hash
+                or self.source_id != registry_attempt.source_id
+                or self.document_id != f"jiangsu-registry-record:{registry_attempt.id}"
+                or self.source_uri != registry_result.endpoint_origin
+                or self.source_policy_version != "showra.jiangsu-registry-source-policy.v1"
+                or self.source_policy_hash != registry_attempt.source_policy_hash
+                or self.authorization_basis != EvidenceAuthorizationBasis.PUBLIC_CORPORATE
+                or self.access_method != SourceAccessMethod.OFFICIAL_PUBLIC_API
+                or self.captured_at != registry_result.captured_at
+                or self.media_type != "application/vnd.showra.official-registry-record+json"
+                or self.evidence_level != EvidenceLevel.OFFICIAL_REGISTRY_RECORD
+                or self.source_content_hash != registry_result.registry_document_hash
+                or self.source_document_hash != registry_result.registry_document_hash
+                or self.personal_data_present
+                or self.removed_contact_count != 0
+            ):
+                errors["official_registry_attempt"] = (
+                    "Registry snapshot indexes disagree with its exact-operation receipt."
+                )
         else:
             if (
-                self.source_id != self.candidate_observation.source_id
+                self.receipt_lineage_kind != EvidenceReceiptLineageKind.NONE
+                or self.source_id != self.candidate_observation.source_id
                 or self.source_id != run.source_id
                 or self.source_policy_version != run.source_policy_version
                 or self.source_policy_hash != run.source_policy_hash
@@ -3891,14 +5585,91 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
                 )
         if text_sha256(self.sanitized_content) != self.sanitized_content_hash:
             errors["sanitized_content_hash"] = "Sanitized content hash does not match content."
+        span_documents: list[dict[str, object]] = []
+        if not isinstance(self.text_span_documents, list):
+            errors["text_span_documents"] = "Evidence text spans must be a JSON list."
+        elif self.text_span_documents:
+            try:
+                from providers.live_source_fetch_contracts import SourceTextSpanV2
+
+                spans = tuple(
+                    SourceTextSpanV2.model_validate_json(
+                        json.dumps(
+                            item,
+                            ensure_ascii=False,
+                            allow_nan=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        )
+                    )
+                    for item in self.text_span_documents
+                )
+                span_documents = [span.model_dump(mode="json") for span in spans]
+            except (TypeError, ValueError):
+                errors["text_span_documents"] = (
+                    "Evidence text spans do not satisfy the exact V2 contract."
+                )
+            else:
+                previous_end = -1
+                previous_page = 0
+                seen_refs: set[str] = set()
+                for index, span in enumerate(spans):
+                    if (
+                        span.span_ref in seen_refs
+                        or span.start_char_offset < previous_end
+                        or (index == 0 and span.start_char_offset != 0)
+                        or (
+                            index > 0
+                            and self.sanitized_content[previous_end : span.start_char_offset]
+                            != "\n"
+                        )
+                        or span.end_char_offset > len(self.sanitized_content)
+                    ):
+                        errors["text_span_documents"] = (
+                            "Evidence text spans do not exactly cover the projection."
+                        )
+                        break
+                    if span.page_number is not None:
+                        if span.page_number <= previous_page:
+                            errors["text_span_documents"] = (
+                                "Evidence page spans must be strictly ordered."
+                            )
+                            break
+                        previous_page = span.page_number
+                    projection = self.sanitized_content[
+                        span.start_char_offset : span.end_char_offset
+                    ]
+                    if text_sha256(projection) != span.text_hash:
+                        errors["text_span_documents"] = (
+                            "Evidence span hash does not match the projection."
+                        )
+                        break
+                    previous_end = span.end_char_offset
+                    seen_refs.add(span.span_ref)
+                if spans and previous_end != len(self.sanitized_content):
+                    errors["text_span_documents"] = (
+                        "Evidence text spans must cover the complete projection."
+                    )
+        expected_span_hash = (
+            canonical_sha256(
+                {
+                    "schema_version": "showra.source-evidence-text-spans.v1",
+                    "text_spans": span_documents,
+                }
+            )
+            if span_documents
+            else EMPTY_SHA256
+        )
+        if self.text_span_set_hash != expected_span_hash:
+            errors["text_span_set_hash"] = "Evidence text-span set hash mismatch."
         if self.personal_data_present:
             errors["personal_data_present"] = "Restricted personal data cannot enter Shadow."
         if self.fetch_receipt_verified:
-            if fetch_attempt is None:
+            if (fetch_attempt is None) == (registry_attempt is None):
                 errors["fetch_receipt_verified"] = (
-                    "SOURCE_EVIDENCE_NO_FETCH_RECEIPT: verified evidence requires an attempt"
+                    "SOURCE_EVIDENCE_NO_EXACT_RECEIPT: verified evidence requires one lineage"
                 )
-            else:
+            elif fetch_attempt is not None:
                 expected_document_hash = canonical_sha256(
                     {
                         "document_id": self.document_id,
@@ -3912,7 +5683,11 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
                     errors["fetch_receipt_verified"] = (
                         "SOURCE_EVIDENCE_FETCH_RECEIPT_LINEAGE_MISMATCH"
                     )
-        elif fetch_attempt is not None:
+            elif registry_result is None:
+                errors["fetch_receipt_verified"] = (
+                    "SOURCE_EVIDENCE_REGISTRY_RECEIPT_LINEAGE_MISMATCH"
+                )
+        elif fetch_attempt is not None or registry_attempt is not None:
             errors["fetch_receipt_verified"] = (
                 "SOURCE_EVIDENCE_FETCH_RECEIPT_REQUIRED: fetched evidence must be verified"
             )
@@ -3944,6 +5719,18 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
             "evidence_level": self.evidence_level,
             "source_document_hash": self.source_document_hash,
         }
+        if span_documents:
+            snapshot_document["text_span_set_hash"] = self.text_span_set_hash
+            snapshot_document["text_spans"] = span_documents
+        if registry_attempt is not None and registry_result is not None:
+            snapshot_document.update(
+                {
+                    "receipt_lineage_kind": self.receipt_lineage_kind,
+                    "official_registry_attempt_ref": str(registry_attempt.id),
+                    "official_registry_result_hash": registry_attempt.result_hash,
+                    "official_registry_document_hash": (registry_attempt.registry_document_hash),
+                }
+            )
         if canonical_sha256(snapshot_document) != self.snapshot_hash:
             errors["snapshot_hash"] = "Evidence snapshot hash does not match frozen metadata."
         if self.snapshot_document != snapshot_document:
@@ -3952,6 +5739,2158 @@ class SourceEvidenceSnapshot(LiveShadowLedgerModel):
             errors["source_document"] = "Evidence must freeze the complete source document."
         elif canonical_sha256(self.source_document) != self.source_document_hash:
             errors["source_document_hash"] = "Source document hash does not match."
+        elif registry_result is not None:
+            expected_registry_document = {
+                "schema_version": "showra.jiangsu-official-registry-allowlist.v1",
+                "legal_name": registry_result.legal_name,
+                "registration_identifier": registry_result.registration_identifier,
+                "jurisdiction": registry_result.jurisdiction,
+                "operating_status": registry_result.operating_status,
+                "registry_status_label": registry_result.registry_status_label,
+                "registered_on": (
+                    registry_result.registered_on.isoformat()
+                    if registry_result.registered_on is not None
+                    else None
+                ),
+            }
+            expected_registry_content = json.dumps(
+                expected_registry_document,
+                ensure_ascii=False,
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            if (
+                self.source_document != expected_registry_document
+                or self.sanitized_content != expected_registry_content
+                or self.source_document_hash != registry_result.registry_document_hash
+                or self.sanitized_content_hash != registry_result.registry_document_hash
+            ):
+                errors["source_document"] = (
+                    "Registry evidence must contain only its exact allowlisted projection."
+                )
+        if errors:
+            raise ValidationError(errors)
+
+
+class RelatedEntityObservationAttempt(LiveShadowLedgerModel):
+    """Preclaimed deterministic observation over one canonical text span."""
+
+    source_evidence_snapshot = models.ForeignKey(
+        SourceEvidenceSnapshot,
+        on_delete=models.PROTECT,
+        related_name="related_entity_observation_attempts",
+    )
+    source_candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="related_entity_observation_attempts",
+    )
+    operation_key = models.CharField(
+        max_length=180,
+        unique=True,
+        validators=[ledger_identifier_validator],
+    )
+    relation_type = models.CharField(
+        max_length=32,
+        choices=RelatedEntityRelationType,
+        default=RelatedEntityRelationType.DIRECT_CUSTOMER,
+    )
+    span_ref = models.CharField(max_length=160, validators=[ledger_identifier_validator])
+    source_snapshot_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    source_sanitized_content_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_text_span_set_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    target_mention_start_char_offset = models.PositiveIntegerField()
+    target_mention_end_char_offset = models.PositiveIntegerField()
+    relation_context_start_char_offset = models.PositiveIntegerField()
+    relation_context_end_char_offset = models.PositiveIntegerField()
+    selector_document = models.JSONField()
+    selector_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    reserved_at = models.DateTimeField()
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=24,
+        choices=SearchAttemptStatus,
+        default=SearchAttemptStatus.RESERVED,
+    )
+    error_code = models.CharField(
+        max_length=128,
+        blank=True,
+        validators=[reason_code_validator],
+    )
+    target_mention = models.CharField(max_length=500, blank=True)
+    target_name_kind = models.CharField(
+        max_length=24,
+        choices=RelatedEntityNameKind,
+        blank=True,
+    )
+    target_mention_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    relation_context_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    result_document = models.JSONField(default=dict, blank=True)
+    result_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+    customer_write_operations = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=[
+                    "source_evidence_snapshot",
+                    "span_ref",
+                    "target_mention_start_char_offset",
+                    "target_mention_end_char_offset",
+                    "relation_type",
+                ],
+                name="market_research_related_entity_exact_target_once",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    relation_type__in=RelatedEntityRelationType.values,
+                    customer_side_effects=False,
+                    customer_write_operations=False,
+                ),
+                name="market_research_related_entity_read_only",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(status=SearchAttemptStatus.RESERVED)
+                    | Q(status=SearchAttemptStatus.RUNNING)
+                    | Q(status=SearchAttemptStatus.SUCCEEDED)
+                ),
+                name="market_research_related_entity_status_valid",
+            ),
+        ]
+
+    @staticmethod
+    def _name_kind(target_mention: str) -> str:
+        if re.search(r"(?:股份有限公司|有限责任公司|有限公司)$", target_mention):
+            return RelatedEntityNameKind.FULL_LEGAL_NAME
+        return RelatedEntityNameKind.DISCLOSED_NAME
+
+    def clean(self) -> None:
+        super().clean()
+        errors = _related_scope_errors(
+            self,
+            "source_evidence_snapshot",
+            self.source_evidence_snapshot,
+        )
+        errors.update(
+            _related_scope_errors(
+                self,
+                "source_candidate_observation",
+                self.source_candidate_observation,
+            )
+        )
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name
+                    not in {
+                        "id",
+                        "created_at",
+                        "updated_at",
+                        "started_at",
+                        "completed_at",
+                        "status",
+                        "error_code",
+                        "target_mention",
+                        "target_name_kind",
+                        "target_mention_hash",
+                        "relation_context_hash",
+                        "result_document",
+                        "result_hash",
+                    }
+                ),
+            )
+        )
+        evidence = self.source_evidence_snapshot
+        candidate = self.source_candidate_observation
+        fetch_attempt = evidence.source_fetch_attempt
+        if (
+            evidence.candidate_observation_id != candidate.id
+            or evidence.evidence_level != EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT
+            or not evidence.fetch_receipt_verified
+            or fetch_attempt is None
+            or fetch_attempt.status != SearchAttemptStatus.SUCCEEDED
+            or self.source_snapshot_hash != evidence.snapshot_hash
+            or self.source_sanitized_content_hash != evidence.sanitized_content_hash
+            or self.source_text_span_set_hash != evidence.text_span_set_hash
+        ):
+            errors["source_evidence_snapshot"] = (
+                "Related-entity observation requires one exact committed V2 origin snapshot."
+            )
+        span_matches = [
+            item
+            for item in evidence.text_span_documents
+            if isinstance(item, dict) and item.get("span_ref") == self.span_ref
+        ]
+        span = span_matches[0] if len(span_matches) == 1 else None
+        if span is None:
+            errors["span_ref"] = "Related-entity selector must bind one exact source span."
+            span_start = span_end = 0
+            page_status = "UNKNOWN"
+            page_number = None
+        else:
+            span_start = span.get("start_char_offset")
+            span_end = span.get("end_char_offset")
+            page_status = span.get("page_status")
+            page_number = span.get("page_number")
+            if not isinstance(span_start, int) or not isinstance(span_end, int):
+                errors["span_ref"] = "Related-entity source span offsets are invalid."
+                span_start = span_end = 0
+        content = evidence.sanitized_content
+        offsets_valid = (
+            0
+            <= span_start
+            <= self.relation_context_start_char_offset
+            <= self.target_mention_start_char_offset
+            < self.target_mention_end_char_offset
+            <= self.relation_context_end_char_offset
+            <= span_end
+            <= len(content)
+            and self.relation_context_end_char_offset - self.relation_context_start_char_offset
+            <= 2000
+        )
+        if not offsets_valid:
+            errors["target_mention_start_char_offset"] = (
+                "Related-entity target/context offsets must be bounded by one exact span."
+            )
+            target_mention = ""
+            relation_context = ""
+        else:
+            target_mention = content[
+                self.target_mention_start_char_offset : self.target_mention_end_char_offset
+            ]
+            relation_context = content[
+                self.relation_context_start_char_offset : self.relation_context_end_char_offset
+            ]
+        if (
+            not 2 <= len(target_mention) <= 500
+            or target_mention != target_mention.strip()
+            or any(marker in target_mention.lower() for marker in ("http", "@", "/", "\\"))
+            or any(character in target_mention for character in ("\n", "\r", "\t"))
+            or relation_context.count(target_mention) != 1
+        ):
+            errors["target_mention"] = (
+                "Related-entity target must be one unique safe disclosed name in context."
+            )
+        if self.relation_type != RelatedEntityRelationType.DIRECT_CUSTOMER or not any(
+            marker in relation_context for marker in ("主要客户", "客户")
+        ):
+            errors["relation_type"] = (
+                "DIRECT_CUSTOMER requires an explicit customer marker in the exact context."
+            )
+        expected_selector = {
+            "schema_version": "showra.related-entity-observation-selector.v1",
+            "observation_attempt_ref": str(self.id),
+            "source_evidence_snapshot_ref": str(evidence.id),
+            "source_evidence_snapshot_hash": self.source_snapshot_hash,
+            "source_candidate_observation_ref": str(candidate.id),
+            "source_candidate_observation_hash": candidate.observation_hash,
+            "source_sanitized_content_hash": self.source_sanitized_content_hash,
+            "source_text_span_set_hash": self.source_text_span_set_hash,
+            "span_ref": self.span_ref,
+            "page_status": page_status,
+            "page_number": page_number,
+            "target_mention_start_char_offset": self.target_mention_start_char_offset,
+            "target_mention_end_char_offset": self.target_mention_end_char_offset,
+            "relation_context_start_char_offset": self.relation_context_start_char_offset,
+            "relation_context_end_char_offset": self.relation_context_end_char_offset,
+            "relation_type": self.relation_type,
+        }
+        if (
+            self.selector_document != expected_selector
+            or canonical_sha256(expected_selector) != self.selector_hash
+        ):
+            errors["selector_hash"] = "Related-entity selector hash mismatch."
+        expected_target_hash = text_sha256(target_mention) if target_mention else ""
+        expected_context_hash = text_sha256(relation_context) if relation_context else ""
+        expected_name_kind = self._name_kind(target_mention) if target_mention else ""
+        if expected_name_kind == RelatedEntityNameKind.DISCLOSED_NAME:
+            validation = (
+                RelatedEntityShortNameValidationAttempt.objects.filter(
+                    organization_id=self.organization_id,
+                    predicted_observation_id=self.id,
+                    source_evidence_snapshot_id=self.source_evidence_snapshot_id,
+                    selector_hash=self.selector_hash,
+                    predicted_observation_result_hash=(
+                        canonical_sha256(
+                            {
+                                **expected_selector,
+                                "schema_version": ("showra.related-entity-observation-result.v1"),
+                                "target_mention": target_mention,
+                                "target_name_kind": expected_name_kind,
+                                "target_mention_hash": expected_target_hash,
+                                "relation_context_hash": expected_context_hash,
+                                "assertion_scope": ("SOURCE_TEXT_EXPLICIT_CUSTOMER_MENTION"),
+                                "evidence_level": (EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT),
+                                "qualification_grants": [],
+                                "customer_side_effect_count": 0,
+                                "external_write_count": 0,
+                            }
+                        )
+                    ),
+                    status__in=[
+                        RelatedEntityShortNameValidationStatus.PROFILE_VERIFIED,
+                        RelatedEntityShortNameValidationStatus.SUCCEEDED,
+                    ],
+                )
+                .select_related("target_profile_attempt")
+                .first()
+            )
+            if (
+                validation is None
+                or validation.proposed_target_mention != target_mention
+                or validation.proposed_target_mention_hash != expected_target_hash
+                or validation.relation_context_hash != expected_context_hash
+                or validation.target_profile_attempt is None
+                or validation.target_profile_attempt.result_document.get("security_short_name")
+                != target_mention
+            ):
+                errors["target_name_kind"] = (
+                    "Disclosed-name observation requires one profile-verified V2 proposal."
+                )
+        expected_result = {
+            **expected_selector,
+            "schema_version": "showra.related-entity-observation-result.v1",
+            "target_mention": target_mention,
+            "target_name_kind": expected_name_kind,
+            "target_mention_hash": expected_target_hash,
+            "relation_context_hash": expected_context_hash,
+            "assertion_scope": "SOURCE_TEXT_EXPLICIT_CUSTOMER_MENTION",
+            "evidence_level": EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
+            "qualification_grants": [],
+            "customer_side_effect_count": 0,
+            "external_write_count": 0,
+        }
+        if self.status == SearchAttemptStatus.RESERVED:
+            if (
+                self.started_at is not None
+                or self.completed_at is not None
+                or self.error_code
+                or self.target_mention
+                or self.target_name_kind
+                or self.target_mention_hash
+                or self.relation_context_hash
+                or self.result_document
+                or self.result_hash
+            ):
+                errors["status"] = "Reserved related-entity attempts contain no result."
+        elif self.status == SearchAttemptStatus.RUNNING:
+            if (
+                self.started_at is None
+                or self.completed_at is not None
+                or self.error_code
+                or self.target_mention
+                or self.target_name_kind
+                or self.target_mention_hash
+                or self.relation_context_hash
+                or self.result_document
+                or self.result_hash
+            ):
+                errors["status"] = "Running related-entity attempts contain only START."
+        elif self.status == SearchAttemptStatus.SUCCEEDED:
+            if (
+                self.started_at is None
+                or self.completed_at is None
+                or self.error_code
+                or self.target_mention != target_mention
+                or self.target_name_kind != expected_name_kind
+                or self.target_mention_hash != expected_target_hash
+                or self.relation_context_hash != expected_context_hash
+                or self.result_document != expected_result
+                or self.result_hash != canonical_sha256(expected_result)
+            ):
+                errors["status"] = "Committed related-entity result is not exact."
+            else:
+                try:
+                    from market_research.related_entity_observation_contracts import (
+                        RelatedEntityObservationResultV1,
+                    )
+
+                    parsed = RelatedEntityObservationResultV1.model_validate_json(
+                        json.dumps(
+                            {**self.result_document, "result_hash": self.result_hash},
+                            ensure_ascii=False,
+                            allow_nan=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        )
+                    )
+                except (TypeError, ValueError):
+                    errors["result_document"] = (
+                        "Committed related-entity result violates its V1 contract."
+                    )
+                else:
+                    if parsed.model_dump(mode="json", exclude={"result_hash"}) != expected_result:
+                        errors["result_document"] = (
+                            "Committed related-entity result projection is noncanonical."
+                        )
+        else:
+            errors["status"] = "Related-entity exact operation has an invalid state."
+        if self.customer_side_effects or self.customer_write_operations:
+            errors["customer_side_effects"] = (
+                "Related-entity observation cannot cause external side effects."
+            )
+        if errors:
+            raise ValidationError(errors)
+
+
+class RelatedTargetDiscoveryAttempt(LiveShadowLedgerModel):
+    """Pre-I/O authority and immutable cross-run target-discovery receipt."""
+
+    related_entity_observation = models.OneToOneField(
+        RelatedEntityObservationAttempt,
+        on_delete=models.PROTECT,
+        related_name="target_discovery_attempt",
+    )
+    short_name_validation_attempt = models.OneToOneField(
+        "RelatedEntityShortNameValidationAttempt",
+        on_delete=models.PROTECT,
+        related_name="target_discovery_attempt",
+        null=True,
+        blank=True,
+    )
+    study = models.ForeignKey(
+        LiveShadowStudy,
+        on_delete=models.PROTECT,
+        related_name="related_target_discovery_attempts",
+    )
+    source_search_run = models.ForeignKey(
+        SearchRun,
+        on_delete=models.PROTECT,
+        related_name="source_related_target_discovery_attempts",
+    )
+    source_candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="source_related_target_discovery_attempts",
+    )
+    source_evidence_snapshot = models.ForeignKey(
+        SourceEvidenceSnapshot,
+        on_delete=models.PROTECT,
+        related_name="related_target_discovery_attempts",
+    )
+    target_search_run = models.OneToOneField(
+        SearchRun,
+        on_delete=models.PROTECT,
+        related_name="related_target_discovery_attempt",
+        null=True,
+        blank=True,
+    )
+    target_candidate_observation = models.OneToOneField(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="related_target_discovery_attempt",
+        null=True,
+        blank=True,
+    )
+    target_profile_attempt = models.OneToOneField(
+        CninfoIssuerProfileAttempt,
+        on_delete=models.PROTECT,
+        related_name="related_target_discovery_attempt",
+        null=True,
+        blank=True,
+    )
+    operation_key = models.CharField(
+        max_length=180,
+        unique=True,
+        validators=[ledger_identifier_validator],
+    )
+    receipt_ref = models.CharField(
+        max_length=180,
+        unique=True,
+        validators=[ledger_identifier_validator],
+    )
+    lookup_mode = models.CharField(max_length=40, choices=RelatedTargetLookupMode)
+    target_round_number = models.PositiveSmallIntegerField()
+    target_run_key = models.CharField(
+        max_length=160,
+        validators=[ledger_identifier_validator],
+    )
+    target_query_document = models.JSONField()
+    target_query_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    target_query_strategy_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    target_iteration_input_document = models.JSONField()
+    target_iteration_input_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    related_entity_observation_result_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_search_run_query_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_candidate_observation_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_evidence_snapshot_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_text_span_set_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    authority_document = models.JSONField()
+    authority_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    reserved_at = models.DateTimeField()
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=24,
+        choices=SearchAttemptStatus,
+        default=SearchAttemptStatus.RESERVED,
+    )
+    error_code = models.CharField(
+        max_length=128,
+        blank=True,
+        validators=[reason_code_validator],
+    )
+    target_candidate_observation_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    target_profile_result_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    target_profile_allowlist_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    legal_name = models.CharField(max_length=500, blank=True)
+    geographic_region = models.CharField(max_length=64, blank=True)
+    official_domain_hint = models.CharField(max_length=253, blank=True)
+    lineage_document = models.JSONField(default=dict, blank=True)
+    lineage_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    result_document = models.JSONField(default=dict, blank=True)
+    result_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+    customer_write_operations = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=["organization", "target_run_key"],
+                name="market_related_target_run_key_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    lookup_mode__in=RelatedTargetLookupMode.values,
+                    target_round_number=2,
+                    customer_side_effects=False,
+                    customer_write_operations=False,
+                ),
+                name="market_related_target_read_only",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    status__in=[
+                        SearchAttemptStatus.RESERVED,
+                        SearchAttemptStatus.RUNNING,
+                        SearchAttemptStatus.SUCCEEDED,
+                        SearchAttemptStatus.FAILED_TERMINAL,
+                        SearchAttemptStatus.AMBIGUOUS,
+                        SearchAttemptStatus.CANCELLED,
+                    ]
+                ),
+                name="market_related_target_status_valid",
+            ),
+        ]
+
+    @staticmethod
+    def _next_scheduled_for(study: LiveShadowStudy, round_number: int) -> str | None:
+        rounds = study.schedule_document.get("rounds")
+        if not isinstance(rounds, list):
+            return None
+        matches = [
+            item.get("scheduled_for")
+            for item in rounds
+            if isinstance(item, dict) and item.get("round_number") == round_number
+        ]
+        if len(matches) != 1 or not isinstance(matches[0], str):
+            return None
+        return matches[0]
+
+    def _expected_target_query(self) -> dict[str, object] | None:
+        observation = self.related_entity_observation
+        source_run = self.source_search_run
+        study = self.study
+        try:
+            from providers.live_search_contracts import (
+                LiveBuyerEvidenceSearchQueryV1,
+                LiveRelatedTargetSearchQueryV1,
+            )
+
+            source_query = LiveBuyerEvidenceSearchQueryV1.model_validate_json(
+                json.dumps(
+                    source_run.query_document,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+            )
+            scope = study.research_scope_document
+            target_query = LiveRelatedTargetSearchQueryV1(
+                query_id=(f"live-search-query:{study.id}:round:{self.target_round_number}"),
+                source_ids=(scope["source_id"],),
+                geographic_regions=tuple(scope["geographic_regions"]),
+                product_snapshot_ref=str(study.product_snapshot_id),
+                product_terms=tuple(scope["product_terms"]),
+                target_entity_terms=(observation.target_mention,),
+                related_entity_observation_ref=str(observation.id),
+                related_entity_observation_result_hash=observation.result_hash,
+                published_after=source_query.published_after,
+                published_before=source_query.published_before,
+                page_size=source_query.page_size,
+                cursor=None,
+            )
+        except (KeyError, TypeError, ValueError):
+            return None
+        if (target_query.published_before - target_query.published_after) > timedelta(days=1096):
+            return None
+        if len(
+            tuple(dict.fromkeys((*target_query.product_terms, *target_query.target_entity_terms)))
+        ) not in range(2, 9):
+            return None
+        return target_query.model_dump(mode="json")
+
+    def _expected_strategy_document(self) -> dict[str, object]:
+        return {
+            "schema_version": "showra.related-target-query-strategy.v1",
+            "related_target_discovery_attempt_ref": str(self.id),
+            "related_entity_observation_ref": str(self.related_entity_observation_id),
+            "related_entity_observation_result_hash": (self.related_entity_observation_result_hash),
+            "source_search_run_ref": str(self.source_search_run_id),
+            "source_search_run_query_hash": self.source_search_run_query_hash,
+            "source_candidate_observation_ref": str(self.source_candidate_observation_id),
+            "source_candidate_observation_hash": (self.source_candidate_observation_hash),
+            "source_evidence_snapshot_ref": str(self.source_evidence_snapshot_id),
+            "source_evidence_snapshot_hash": self.source_evidence_snapshot_hash,
+            "target_round_number": self.target_round_number,
+            "target_query_hash": self.target_query_hash,
+            "target_run_key": self.target_run_key,
+        }
+
+    def _expected_iteration_input_document(self) -> dict[str, object]:
+        return {
+            "active_buyer_signal_count": 0,
+            "duplicate_candidate_count": 0,
+            "evidence_gap_count": 1,
+            "new_candidate_count": self.source_search_run.candidate_count,
+            "provider_has_more": self.source_search_run.output_cursor is not None,
+            "query_strategy_hash": self.source_search_run.query_strategy_hash,
+            "verified_direct_account_count": 0,
+        }
+
+    def _expected_authority_document(self) -> dict[str, object]:
+        observation = self.related_entity_observation
+        result = observation.result_document
+        return {
+            "schema_version": "showra.related-target-discovery-authority.v1",
+            "related_target_discovery_attempt_ref": str(self.id),
+            "receipt_ref": self.receipt_ref,
+            "organization_ref": str(self.organization_id),
+            "study_ref": str(self.study_id),
+            "study_research_scope_hash": self.study.research_scope_hash,
+            "study_multiround_authority_hash": (self.study.multiround_authority_hash),
+            "related_entity_observation_ref": str(observation.id),
+            "related_entity_observation_result_hash": (self.related_entity_observation_result_hash),
+            "related_entity_selector_hash": observation.selector_hash,
+            "source_search_run_ref": str(self.source_search_run_id),
+            "source_search_run_query_hash": self.source_search_run_query_hash,
+            "source_candidate_observation_ref": str(self.source_candidate_observation_id),
+            "source_candidate_observation_hash": (self.source_candidate_observation_hash),
+            "source_evidence_snapshot_ref": str(self.source_evidence_snapshot_id),
+            "source_evidence_snapshot_hash": self.source_evidence_snapshot_hash,
+            "source_text_span_set_hash": self.source_text_span_set_hash,
+            "source_span_ref": result.get("span_ref"),
+            "source_span_page_number": result.get("page_number"),
+            "target_mention": observation.target_mention,
+            "target_mention_hash": observation.target_mention_hash,
+            "target_name_kind": observation.target_name_kind,
+            "lookup_mode": self.lookup_mode,
+            "target_round_number": self.target_round_number,
+            "target_run_key": self.target_run_key,
+            "target_query_hash": self.target_query_hash,
+            "target_query_strategy_hash": self.target_query_strategy_hash,
+            "target_iteration_input_hash": self.target_iteration_input_hash,
+        }
+
+    def _expected_lineage_document(self) -> dict[str, object]:
+        target_run = self.target_search_run
+        target_candidate = self.target_candidate_observation
+        target_profile = self.target_profile_attempt
+        strategy_decision = self.source_search_run.strategy_decision
+        return {
+            "schema_version": "showra.related-target-discovery-lineage.v1",
+            "authority_hash": self.authority_hash,
+            "related_target_discovery_attempt_ref": str(self.id),
+            "related_entity_observation_ref": str(self.related_entity_observation_id),
+            "related_entity_observation_result_hash": (self.related_entity_observation_result_hash),
+            "source_study_ref": str(self.study_id),
+            "source_search_run_ref": str(self.source_search_run_id),
+            "source_search_run_query_hash": self.source_search_run_query_hash,
+            "source_candidate_observation_ref": str(self.source_candidate_observation_id),
+            "source_candidate_observation_hash": (self.source_candidate_observation_hash),
+            "source_evidence_snapshot_ref": str(self.source_evidence_snapshot_id),
+            "source_evidence_snapshot_hash": self.source_evidence_snapshot_hash,
+            "source_text_span_set_hash": self.source_text_span_set_hash,
+            "study_multiround_authority_hash": (self.study.multiround_authority_hash),
+            "target_query_strategy_hash": self.target_query_strategy_hash,
+            "target_iteration_input_hash": self.target_iteration_input_hash,
+            "target_strategy_decision_ref": str(strategy_decision.id),
+            "target_strategy_decision_hash": strategy_decision.decision_hash,
+            "target_search_run_ref": str(target_run.id),
+            "target_search_run_query_hash": target_run.query_hash,
+            "target_candidate_observation_ref": str(target_candidate.id),
+            "target_candidate_observation_hash": (self.target_candidate_observation_hash),
+            "target_profile_attempt_ref": str(target_profile.id),
+            "target_profile_result_hash": self.target_profile_result_hash,
+            "target_profile_allowlist_hash": self.target_profile_allowlist_hash,
+        }
+
+    def _expected_result_document(self) -> dict[str, object]:
+        span_ref = self.related_entity_observation.result_document.get("span_ref")
+        spans = [
+            item
+            for item in self.source_evidence_snapshot.text_span_documents
+            if isinstance(item, dict) and item.get("span_ref") == span_ref
+        ]
+        span = spans[0] if len(spans) == 1 else {}
+        return {
+            "schema_version": "showra.related-target-discovery-result.v1",
+            "related_target_discovery_attempt_ref": str(self.id),
+            "receipt_ref": self.receipt_ref,
+            "receipt_lineage_kind": "RELATED_TARGET_DISCOVERY",
+            "authority_hash": self.authority_hash,
+            "lineage_hash": self.lineage_hash,
+            "related_entity_observation_ref": str(self.related_entity_observation_id),
+            "related_entity_observation_result_hash": (self.related_entity_observation_result_hash),
+            "source_study_ref": str(self.study_id),
+            "source_search_run_ref": str(self.source_search_run_id),
+            "source_candidate_observation_ref": str(self.source_candidate_observation_id),
+            "source_candidate_observation_hash": (self.source_candidate_observation_hash),
+            "source_evidence_snapshot_ref": str(self.source_evidence_snapshot_id),
+            "source_evidence_snapshot_hash": self.source_evidence_snapshot_hash,
+            "source_text_span_set_hash": self.source_text_span_set_hash,
+            "study_multiround_authority_hash": (self.study.multiround_authority_hash),
+            "target_query_strategy_hash": self.target_query_strategy_hash,
+            "target_iteration_input_hash": self.target_iteration_input_hash,
+            "target_strategy_decision_ref": str(self.source_search_run.strategy_decision.id),
+            "target_strategy_decision_hash": (
+                self.source_search_run.strategy_decision.decision_hash
+            ),
+            "source_span_ref": span_ref,
+            "source_span_page_number": span.get("page_number"),
+            "source_span_text_hash": span.get("text_hash"),
+            "relation_context_hash": (self.related_entity_observation.relation_context_hash),
+            "target_mention_hash": self.related_entity_observation.target_mention_hash,
+            "target_search_run_ref": str(self.target_search_run_id),
+            "target_search_run_query_hash": self.target_search_run.query_hash,
+            "target_candidate_observation_ref": str(self.target_candidate_observation_id),
+            "target_candidate_observation_hash": (self.target_candidate_observation_hash),
+            "target_profile_attempt_ref": str(self.target_profile_attempt_id),
+            "target_profile_result_hash": self.target_profile_result_hash,
+            "target_profile_allowlist_hash": self.target_profile_allowlist_hash,
+            "legal_name": self.legal_name,
+            "geographic_region": self.geographic_region,
+            "official_domain_hint": self.official_domain_hint,
+            "evidence_level": "ISSUER_PROFILE_ORIGIN_ONLY",
+            "qualification_grants": [],
+            "customer_side_effect_count": 0,
+            "external_write_count": 0,
+        }
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        for field_name, related in (
+            ("related_entity_observation", self.related_entity_observation),
+            ("study", self.study),
+            ("source_search_run", self.source_search_run),
+            ("source_candidate_observation", self.source_candidate_observation),
+            ("source_evidence_snapshot", self.source_evidence_snapshot),
+        ):
+            errors.update(_related_scope_errors(self, field_name, related))
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name
+                    not in {
+                        "id",
+                        "created_at",
+                        "updated_at",
+                        "target_search_run",
+                        "target_candidate_observation",
+                        "target_profile_attempt",
+                        "started_at",
+                        "completed_at",
+                        "status",
+                        "error_code",
+                        "target_candidate_observation_hash",
+                        "target_profile_result_hash",
+                        "target_profile_allowlist_hash",
+                        "legal_name",
+                        "geographic_region",
+                        "official_domain_hint",
+                        "lineage_document",
+                        "lineage_hash",
+                        "result_document",
+                        "result_hash",
+                    }
+                ),
+            )
+        )
+        observation = self.related_entity_observation
+        short_name_validation = self.short_name_validation_attempt
+        evidence = self.source_evidence_snapshot
+        source_candidate = self.source_candidate_observation
+        source_run = self.source_search_run
+        study = self.study
+        multiround_authority = study.multiround_authority_document
+        study_schedule = (
+            study.schedule_document if isinstance(study.schedule_document, dict) else {}
+        )
+        scheduled_rounds = [
+            (
+                parsed.isoformat().replace("+00:00", "Z")
+                if (
+                    isinstance(item, dict)
+                    and isinstance(item.get("scheduled_for"), str)
+                    and (parsed := parse_datetime(item["scheduled_for"])) is not None
+                )
+                else None
+            )
+            for item in study_schedule.get("rounds", [])
+        ]
+        expected_lookup_mode = (
+            RelatedTargetLookupMode.CNINFO_EXACT_LEGAL_NAME
+            if observation.target_name_kind == RelatedEntityNameKind.FULL_LEGAL_NAME
+            else RelatedTargetLookupMode.CNINFO_DISCLOSED_NAME_SEARCH
+        )
+        if expected_lookup_mode == RelatedTargetLookupMode.CNINFO_DISCLOSED_NAME_SEARCH and (
+            short_name_validation is None
+            or short_name_validation.status
+            not in {
+                RelatedEntityShortNameValidationStatus.PROFILE_VERIFIED,
+                RelatedEntityShortNameValidationStatus.SUCCEEDED,
+            }
+            or short_name_validation.predicted_observation_id != observation.id
+            or short_name_validation.predicted_related_target_discovery_id != self.id
+            or short_name_validation.predicted_observation_result_hash != observation.result_hash
+            or short_name_validation.target_query_hash != self.target_query_hash
+            or short_name_validation.target_query_strategy_hash != self.target_query_strategy_hash
+            or short_name_validation.related_target_authority_hash != self.authority_hash
+        ):
+            errors["short_name_validation_attempt"] = (
+                "Disclosed-name target discovery requires one exact verified V2 proposal."
+            )
+        elif (
+            expected_lookup_mode == RelatedTargetLookupMode.CNINFO_EXACT_LEGAL_NAME
+            and short_name_validation is not None
+        ):
+            errors["short_name_validation_attempt"] = (
+                "Full legal-name target discovery cannot borrow short-name validation."
+            )
+        if (
+            observation.status != SearchAttemptStatus.SUCCEEDED
+            or observation.source_evidence_snapshot_id != evidence.id
+            or observation.source_candidate_observation_id != source_candidate.id
+            or evidence.candidate_observation_id != source_candidate.id
+            or source_candidate.search_run_id != source_run.id
+            or source_run.study_id != study.id
+            or source_run.status != SearchRunStatus.COMPLETED
+            or self.related_entity_observation_result_hash != observation.result_hash
+            or self.source_search_run_query_hash != source_run.query_hash
+            or self.source_candidate_observation_hash != source_candidate.observation_hash
+            or self.source_evidence_snapshot_hash != evidence.snapshot_hash
+            or self.source_text_span_set_hash != evidence.text_span_set_hash
+            or self.lookup_mode != expected_lookup_mode
+            or study.planned_round_count != 2
+            or source_run.round_number != 1
+            or self.target_round_number != 2
+            or self.target_round_number != source_run.round_number + 1
+            or len(scheduled_rounds) != 2
+            or any(value is None for value in scheduled_rounds)
+            or not isinstance(multiround_authority, dict)
+            or canonical_sha256(multiround_authority) != study.multiround_authority_hash
+            or multiround_authority.get("schema_version")
+            != "showra.growth.live-research-study-schedule-extension.v2"
+            or multiround_authority.get("planned_round_count") != study.planned_round_count
+            or multiround_authority.get("scheduled_rounds") != scheduled_rounds
+            or multiround_authority.get("followup_round_count") != 1
+            or multiround_authority.get("followup_operation_kind")
+            != "RELATED_ENTITY_OBSERVATION_BOUND_TARGET_SEARCH"
+            or multiround_authority.get("followup_query_authority")
+            != "DERIVED_FROM_COMMITTED_RELATED_ENTITY_OBSERVATION"
+            or multiround_authority.get("provider_binding_ref")
+            != f"search-provider-binding:{study.search_provider_binding_id}"
+            or multiround_authority.get("provider_binding_fingerprint")
+            != study.search_provider_binding_hash
+            or multiround_authority.get("source_policy_hash") != study.source_policy_hash
+            or multiround_authority.get("network_policy_hash") != study.network_policy_hash
+            or multiround_authority.get("geographic_regions")
+            != study.research_scope_document.get("geographic_regions")
+            or multiround_authority.get("product_snapshot_ref")
+            != f"growth-product-snapshot:{study.product_snapshot_id}"
+            or multiround_authority.get("product_snapshot_hash")
+            != study.product_snapshot_hash.removeprefix("sha256:")
+        ):
+            errors["related_entity_observation"] = (
+                "Target discovery must preserve one committed source observation and Study."
+            )
+        expected_query = self._expected_target_query()
+        if (
+            expected_query is None
+            or self.target_query_document != expected_query
+            or self.target_query_hash != canonical_sha256(expected_query)
+        ):
+            errors["target_query_hash"] = (
+                "Target query must be derived only from the committed observation and Study."
+            )
+        strategy = self._expected_strategy_document()
+        if canonical_sha256(strategy) != self.target_query_strategy_hash:
+            errors["target_query_strategy_hash"] = "Target query strategy hash mismatch."
+        iteration_input = self._expected_iteration_input_document()
+        if (
+            self.target_iteration_input_document != iteration_input
+            or self.target_iteration_input_hash != canonical_sha256(iteration_input)
+        ):
+            errors["target_iteration_input_hash"] = (
+                "Target ITERATE input must be an exact source-ledger projection."
+            )
+        expected_receipt_ref = f"related-target-discovery-attempt:{self.id}"
+        if self.receipt_ref != expected_receipt_ref:
+            errors["receipt_ref"] = "Target-discovery receipt ref is not canonical."
+        authority = self._expected_authority_document()
+        if (
+            self.authority_document != authority
+            or canonical_sha256(authority) != self.authority_hash
+        ):
+            errors["authority_hash"] = "Target-discovery authority hash mismatch."
+        expected_run_key = f"live-search-run:{study.id}:round:{self.target_round_number}"
+        if self.target_run_key != expected_run_key:
+            errors["target_run_key"] = "Target Search run key is not canonical."
+        scheduled_for = self._next_scheduled_for(study, self.target_round_number)
+        if scheduled_for is None:
+            errors["target_round_number"] = "Target Search round is not scheduled."
+
+        target_run = self.target_search_run
+        if target_run is not None:
+            errors.update(_related_scope_errors(self, "target_search_run", target_run))
+            try:
+                strategy_decision = source_run.strategy_decision
+            except LiveShadowStrategyDecision.DoesNotExist:
+                strategy_decision = None
+            if (
+                target_run.study_id != study.id
+                or target_run.id == source_run.id
+                or target_run.round_number != self.target_round_number
+                or target_run.run_key != self.target_run_key
+                or target_run.query_document != self.target_query_document
+                or target_run.query_hash != self.target_query_hash
+                or target_run.query_strategy_hash != self.target_query_strategy_hash
+                or target_run.provider_binding_id != source_run.provider_binding_id
+                or target_run.scheduled_for.isoformat() != scheduled_for
+                or strategy_decision is None
+                or strategy_decision.action != LiveShadowStrategyAction.ITERATE
+                or strategy_decision.next_query_strategy_hash != self.target_query_strategy_hash
+                or strategy_decision.next_scheduled_for != target_run.scheduled_for
+            ):
+                errors["target_search_run"] = (
+                    "Target Search run is outside the preclaimed cross-run authority."
+                )
+
+        target_candidate = self.target_candidate_observation
+        target_profile = self.target_profile_attempt
+        if target_candidate is not None:
+            errors.update(
+                _related_scope_errors(
+                    self,
+                    "target_candidate_observation",
+                    target_candidate,
+                )
+            )
+        if target_profile is not None:
+            errors.update(
+                _related_scope_errors(
+                    self,
+                    "target_profile_attempt",
+                    target_profile,
+                )
+            )
+
+        if self.status == SearchAttemptStatus.RESERVED:
+            if any(
+                (
+                    target_run is not None,
+                    target_candidate is not None,
+                    target_profile is not None,
+                    self.started_at is not None,
+                    self.completed_at is not None,
+                    bool(self.error_code),
+                    bool(self.target_candidate_observation_hash),
+                    bool(self.target_profile_result_hash),
+                    bool(self.target_profile_allowlist_hash),
+                    bool(self.legal_name),
+                    bool(self.geographic_region),
+                    bool(self.official_domain_hint),
+                    bool(self.lineage_document),
+                    bool(self.lineage_hash),
+                    bool(self.result_document),
+                    bool(self.result_hash),
+                )
+            ):
+                errors["status"] = "Reserved target discovery contains no target result."
+        elif self.status == SearchAttemptStatus.RUNNING:
+            if (
+                target_run is None
+                or self.started_at is None
+                or self.completed_at is not None
+                or self.error_code
+                or target_candidate is not None
+                or target_profile is not None
+                or self.lineage_document
+                or self.result_document
+            ):
+                errors["status"] = "Running target discovery requires only its target Search START."
+        elif self.status == SearchAttemptStatus.SUCCEEDED:
+            if (
+                target_run is None
+                or target_candidate is None
+                or target_profile is None
+                or self.started_at is None
+                or self.completed_at is None
+                or self.error_code
+            ):
+                errors["status"] = "Committed target discovery requires complete target lineage."
+            else:
+                profile_result = target_profile.result_document
+                exact_name_match = (
+                    profile_result.get("legal_name") == observation.target_mention
+                    if self.lookup_mode == RelatedTargetLookupMode.CNINFO_EXACT_LEGAL_NAME
+                    else profile_result.get("security_short_name") == observation.target_mention
+                )
+                expected_region = study.research_scope_document.get("geographic_regions")
+                if (
+                    target_candidate.search_run_id != target_run.id
+                    or target_candidate.id == source_candidate.id
+                    or target_profile.parent_search_attempt.search_run_id != target_run.id
+                    or target_profile.parent_search_attempt_id
+                    != target_candidate.page_receipt.search_attempt_id
+                    or target_profile.status != SearchAttemptStatus.SUCCEEDED
+                    or not target_profile.provider_receipt_verified
+                    or target_profile.canonical_candidate_ref
+                    != target_candidate.provider_candidate_ref
+                    or target_profile.result_hash != self.target_profile_result_hash
+                    or profile_result.get("allowlisted_profile_hash")
+                    != self.target_profile_allowlist_hash
+                    or not exact_name_match
+                    or expected_region != [profile_result.get("geographic_region")]
+                    or target_candidate.legal_name_hint != profile_result.get("legal_name")
+                    or target_candidate.jurisdiction_hint != profile_result.get("geographic_region")
+                    or not profile_result.get("official_domain_hint")
+                    or self.target_candidate_observation_hash != target_candidate.observation_hash
+                    or self.legal_name != profile_result.get("legal_name")
+                    or self.geographic_region != profile_result.get("geographic_region")
+                    or self.official_domain_hint != profile_result.get("official_domain_hint")
+                ):
+                    errors["target_profile_attempt"] = (
+                        "Target Candidate/Profile does not exactly resolve the disclosed entity."
+                    )
+                lineage = self._expected_lineage_document()
+                if self.lineage_document != lineage or self.lineage_hash != canonical_sha256(
+                    lineage
+                ):
+                    errors["lineage_hash"] = "Target-discovery lineage hash mismatch."
+                result = self._expected_result_document()
+                if self.result_document != result or self.result_hash != canonical_sha256(result):
+                    errors["result_hash"] = "Target-discovery result hash mismatch."
+                else:
+                    try:
+                        from market_research.related_target_discovery_contracts import (
+                            RelatedTargetDiscoveryResultV1,
+                        )
+
+                        parsed = RelatedTargetDiscoveryResultV1.model_validate_json(
+                            json.dumps(
+                                {**result, "result_hash": self.result_hash},
+                                ensure_ascii=False,
+                                allow_nan=False,
+                                sort_keys=True,
+                                separators=(",", ":"),
+                            )
+                        )
+                    except (TypeError, ValueError) as exc:
+                        errors["result_document"] = (
+                            f"Committed target discovery violates its V1 contract: {exc}"
+                        )
+                    else:
+                        if parsed.model_dump(mode="json", exclude={"result_hash"}) != result:
+                            errors["result_document"] = (
+                                "Committed target discovery is noncanonical."
+                            )
+        elif self.status in {
+            SearchAttemptStatus.FAILED_TERMINAL,
+            SearchAttemptStatus.AMBIGUOUS,
+            SearchAttemptStatus.CANCELLED,
+        }:
+            cancelled = self.status == SearchAttemptStatus.CANCELLED
+            if (
+                self.completed_at is None
+                or not self.error_code
+                or (cancelled and self.started_at is not None)
+                or (cancelled and target_run is not None)
+                or (not cancelled and self.started_at is None)
+                or (not cancelled and target_run is None)
+                or target_candidate is not None
+                or target_profile is not None
+                or self.target_candidate_observation_hash
+                or self.target_profile_result_hash
+                or self.target_profile_allowlist_hash
+                or self.legal_name
+                or self.geographic_region
+                or self.official_domain_hint
+                or self.lineage_document
+                or self.lineage_hash
+                or self.result_document
+                or self.result_hash
+            ):
+                errors["status"] = (
+                    "Terminal target-discovery failures preserve no target fact result."
+                )
+        else:
+            errors["status"] = "Target-discovery exact operation has an invalid state."
+        if self.customer_side_effects or self.customer_write_operations:
+            errors["customer_side_effects"] = (
+                "Related target discovery cannot cause customer-side effects."
+            )
+        if errors:
+            raise ValidationError(errors)
+
+
+class RelatedEntityShortNameValidationAttempt(LiveShadowLedgerModel):
+    """Pre-I/O, no-fact proposal that must resolve one CNInfo security short name."""
+
+    source_evidence_snapshot = models.ForeignKey(
+        SourceEvidenceSnapshot,
+        on_delete=models.PROTECT,
+        related_name="short_name_validation_attempts",
+    )
+    source_candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="source_short_name_validation_attempts",
+    )
+    source_search_run = models.ForeignKey(
+        SearchRun,
+        on_delete=models.PROTECT,
+        related_name="short_name_validation_attempts",
+    )
+    study = models.ForeignKey(
+        LiveShadowStudy,
+        on_delete=models.PROTECT,
+        related_name="short_name_validation_attempts",
+    )
+    target_search_run = models.OneToOneField(
+        SearchRun,
+        on_delete=models.PROTECT,
+        related_name="short_name_validation_attempt",
+        null=True,
+        blank=True,
+    )
+    target_candidate_observation = models.OneToOneField(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="short_name_validation_attempt",
+        null=True,
+        blank=True,
+    )
+    target_profile_attempt = models.OneToOneField(
+        CninfoIssuerProfileAttempt,
+        on_delete=models.PROTECT,
+        related_name="short_name_validation_attempt",
+        null=True,
+        blank=True,
+    )
+    committed_observation = models.OneToOneField(
+        RelatedEntityObservationAttempt,
+        on_delete=models.PROTECT,
+        related_name="short_name_validation_receipt",
+        null=True,
+        blank=True,
+    )
+    operation_key = models.CharField(
+        max_length=180,
+        unique=True,
+        validators=[ledger_identifier_validator],
+    )
+    receipt_ref = models.CharField(
+        max_length=180,
+        unique=True,
+        validators=[ledger_identifier_validator],
+    )
+    predicted_observation_id = models.UUIDField(unique=True)
+    predicted_related_target_discovery_id = models.UUIDField(unique=True)
+    span_ref = models.CharField(max_length=160, validators=[ledger_identifier_validator])
+    target_mention_start_char_offset = models.PositiveIntegerField()
+    target_mention_end_char_offset = models.PositiveIntegerField()
+    relation_context_start_char_offset = models.PositiveIntegerField()
+    relation_context_end_char_offset = models.PositiveIntegerField()
+    proposed_target_mention = models.CharField(max_length=500)
+    proposed_target_mention_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    relation_context_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_snapshot_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    source_sanitized_content_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_text_span_set_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_candidate_observation_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_search_run_query_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    selector_document = models.JSONField()
+    selector_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    predicted_observation_result_document = models.JSONField()
+    predicted_observation_result_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    target_round_number = models.PositiveSmallIntegerField(default=2)
+    target_run_key = models.CharField(
+        max_length=160,
+        validators=[ledger_identifier_validator],
+    )
+    target_query_document = models.JSONField()
+    target_query_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    target_query_strategy_document = models.JSONField()
+    target_query_strategy_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    target_iteration_input_document = models.JSONField()
+    target_iteration_input_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    related_target_authority_document = models.JSONField()
+    related_target_authority_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    authority_document = models.JSONField()
+    authority_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    reserved_at = models.DateTimeField()
+    started_at = models.DateTimeField(null=True, blank=True)
+    profile_verified_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=24,
+        choices=RelatedEntityShortNameValidationStatus,
+        default=RelatedEntityShortNameValidationStatus.RESERVED,
+    )
+    error_code = models.CharField(
+        max_length=128,
+        blank=True,
+        validators=[reason_code_validator],
+    )
+    target_candidate_observation_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    target_profile_result_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    target_profile_allowlist_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    resolved_legal_name = models.CharField(max_length=500, blank=True)
+    geographic_region = models.CharField(max_length=64, blank=True)
+    official_domain_hint = models.CharField(max_length=253, blank=True)
+    result_document = models.JSONField(default=dict, blank=True)
+    result_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+    customer_write_operations = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=[
+                    "source_evidence_snapshot",
+                    "span_ref",
+                    "target_mention_start_char_offset",
+                    "target_mention_end_char_offset",
+                ],
+                name="market_short_name_proposal_exact_once",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    target_round_number=2,
+                    customer_side_effects=False,
+                    customer_write_operations=False,
+                ),
+                name="market_short_name_validation_read_only",
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=RelatedEntityShortNameValidationStatus.values),
+                name="market_short_name_validation_status_valid",
+            ),
+        ]
+
+    def _expected_selector_document(self) -> dict[str, object] | None:
+        evidence = self.source_evidence_snapshot
+        candidate = self.source_candidate_observation
+        matches = [
+            item
+            for item in evidence.text_span_documents
+            if isinstance(item, dict) and item.get("span_ref") == self.span_ref
+        ]
+        if len(matches) != 1:
+            return None
+        span = matches[0]
+        return {
+            "schema_version": "showra.related-entity-observation-selector.v1",
+            "observation_attempt_ref": str(self.predicted_observation_id),
+            "source_evidence_snapshot_ref": str(evidence.id),
+            "source_evidence_snapshot_hash": self.source_snapshot_hash,
+            "source_candidate_observation_ref": str(candidate.id),
+            "source_candidate_observation_hash": self.source_candidate_observation_hash,
+            "source_sanitized_content_hash": self.source_sanitized_content_hash,
+            "source_text_span_set_hash": self.source_text_span_set_hash,
+            "span_ref": self.span_ref,
+            "page_status": span.get("page_status"),
+            "page_number": span.get("page_number"),
+            "target_mention_start_char_offset": self.target_mention_start_char_offset,
+            "target_mention_end_char_offset": self.target_mention_end_char_offset,
+            "relation_context_start_char_offset": self.relation_context_start_char_offset,
+            "relation_context_end_char_offset": self.relation_context_end_char_offset,
+            "relation_type": RelatedEntityRelationType.DIRECT_CUSTOMER,
+        }
+
+    def _expected_observation_result_document(self) -> dict[str, object] | None:
+        selector = self._expected_selector_document()
+        if selector is None:
+            return None
+        return {
+            **selector,
+            "schema_version": "showra.related-entity-observation-result.v1",
+            "target_mention": self.proposed_target_mention,
+            "target_name_kind": RelatedEntityNameKind.DISCLOSED_NAME,
+            "target_mention_hash": self.proposed_target_mention_hash,
+            "relation_context_hash": self.relation_context_hash,
+            "assertion_scope": "SOURCE_TEXT_EXPLICIT_CUSTOMER_MENTION",
+            "evidence_level": EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT,
+            "qualification_grants": [],
+            "customer_side_effect_count": 0,
+            "external_write_count": 0,
+        }
+
+    def _target_probe(self) -> RelatedTargetDiscoveryAttempt:
+        observation = RelatedEntityObservationAttempt(
+            id=self.predicted_observation_id,
+            organization_id=self.organization_id,
+            source_evidence_snapshot=self.source_evidence_snapshot,
+            source_candidate_observation=self.source_candidate_observation,
+            selector_hash=self.selector_hash,
+            target_mention=self.proposed_target_mention,
+            target_name_kind=RelatedEntityNameKind.DISCLOSED_NAME,
+            target_mention_hash=self.proposed_target_mention_hash,
+            relation_context_hash=self.relation_context_hash,
+            result_document=self.predicted_observation_result_document,
+            result_hash=self.predicted_observation_result_hash,
+            status=SearchAttemptStatus.SUCCEEDED,
+        )
+        return RelatedTargetDiscoveryAttempt(
+            id=self.predicted_related_target_discovery_id,
+            organization_id=self.organization_id,
+            correlation_id=self.source_search_run.correlation_id,
+            related_entity_observation=observation,
+            short_name_validation_attempt=self,
+            study=self.study,
+            source_search_run=self.source_search_run,
+            source_candidate_observation=self.source_candidate_observation,
+            source_evidence_snapshot=self.source_evidence_snapshot,
+            operation_key=(
+                f"related-target-discovery:{self.predicted_related_target_discovery_id}"
+            ),
+            receipt_ref=(
+                f"related-target-discovery-attempt:{self.predicted_related_target_discovery_id}"
+            ),
+            lookup_mode=RelatedTargetLookupMode.CNINFO_DISCLOSED_NAME_SEARCH,
+            target_round_number=self.target_round_number,
+            target_run_key=self.target_run_key,
+            target_query_document=self.target_query_document,
+            target_query_hash=self.target_query_hash,
+            target_query_strategy_hash=self.target_query_strategy_hash,
+            target_iteration_input_document=self.target_iteration_input_document,
+            target_iteration_input_hash=self.target_iteration_input_hash,
+            related_entity_observation_result_hash=(self.predicted_observation_result_hash),
+            source_search_run_query_hash=self.source_search_run_query_hash,
+            source_candidate_observation_hash=(self.source_candidate_observation_hash),
+            source_evidence_snapshot_hash=self.source_snapshot_hash,
+            source_text_span_set_hash=self.source_text_span_set_hash,
+            authority_document=self.related_target_authority_document,
+            authority_hash=self.related_target_authority_hash,
+        )
+
+    def _expected_authority_document(self) -> dict[str, object]:
+        return {
+            "schema_version": "showra.related-entity-short-name-validation-authority.v1",
+            "validation_attempt_ref": str(self.id),
+            "receipt_ref": self.receipt_ref,
+            "organization_ref": str(self.organization_id),
+            "study_ref": str(self.study_id),
+            "study_multiround_authority_hash": self.study.multiround_authority_hash,
+            "source_search_run_ref": str(self.source_search_run_id),
+            "source_search_run_query_hash": self.source_search_run_query_hash,
+            "source_candidate_observation_ref": str(self.source_candidate_observation_id),
+            "source_candidate_observation_hash": self.source_candidate_observation_hash,
+            "source_evidence_snapshot_ref": str(self.source_evidence_snapshot_id),
+            "source_evidence_snapshot_hash": self.source_snapshot_hash,
+            "source_sanitized_content_hash": self.source_sanitized_content_hash,
+            "source_text_span_set_hash": self.source_text_span_set_hash,
+            "span_ref": self.span_ref,
+            "target_mention_start_char_offset": self.target_mention_start_char_offset,
+            "target_mention_end_char_offset": self.target_mention_end_char_offset,
+            "relation_context_start_char_offset": self.relation_context_start_char_offset,
+            "relation_context_end_char_offset": self.relation_context_end_char_offset,
+            "proposed_target_mention": self.proposed_target_mention,
+            "proposed_target_mention_hash": self.proposed_target_mention_hash,
+            "relation_context_hash": self.relation_context_hash,
+            "selector_hash": self.selector_hash,
+            "predicted_observation_ref": str(self.predicted_observation_id),
+            "predicted_observation_result_hash": self.predicted_observation_result_hash,
+            "predicted_related_target_discovery_ref": str(
+                self.predicted_related_target_discovery_id
+            ),
+            "target_round_number": self.target_round_number,
+            "target_run_key": self.target_run_key,
+            "target_query_hash": self.target_query_hash,
+            "target_query_strategy_hash": self.target_query_strategy_hash,
+            "target_iteration_input_hash": self.target_iteration_input_hash,
+            "related_target_authority_hash": self.related_target_authority_hash,
+        }
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        for field_name, related in (
+            ("source_evidence_snapshot", self.source_evidence_snapshot),
+            ("source_candidate_observation", self.source_candidate_observation),
+            ("source_search_run", self.source_search_run),
+            ("study", self.study),
+        ):
+            errors.update(_related_scope_errors(self, field_name, related))
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name
+                    not in {
+                        "id",
+                        "created_at",
+                        "updated_at",
+                        "target_search_run",
+                        "target_candidate_observation",
+                        "target_profile_attempt",
+                        "committed_observation",
+                        "started_at",
+                        "profile_verified_at",
+                        "completed_at",
+                        "status",
+                        "error_code",
+                        "target_candidate_observation_hash",
+                        "target_profile_result_hash",
+                        "target_profile_allowlist_hash",
+                        "resolved_legal_name",
+                        "geographic_region",
+                        "official_domain_hint",
+                        "result_document",
+                        "result_hash",
+                    }
+                ),
+            )
+        )
+        evidence = self.source_evidence_snapshot
+        candidate = self.source_candidate_observation
+        source_run = self.source_search_run
+        study = self.study
+        multiround_authority = (
+            study.multiround_authority_document
+            if isinstance(study.multiround_authority_document, dict)
+            else {}
+        )
+        schedule_rounds = (
+            study.schedule_document.get("rounds", [])
+            if isinstance(study.schedule_document, dict)
+            else []
+        )
+        content = evidence.sanitized_content
+        offsets_valid = (
+            0
+            <= self.relation_context_start_char_offset
+            <= self.target_mention_start_char_offset
+            < self.target_mention_end_char_offset
+            <= self.relation_context_end_char_offset
+            <= len(content)
+        )
+        target = (
+            content[self.target_mention_start_char_offset : self.target_mention_end_char_offset]
+            if offsets_valid
+            else ""
+        )
+        context = (
+            content[self.relation_context_start_char_offset : self.relation_context_end_char_offset]
+            if offsets_valid
+            else ""
+        )
+        if (
+            evidence.candidate_observation_id != candidate.id
+            or candidate.search_run_id != source_run.id
+            or source_run.study_id != study.id
+            or evidence.evidence_level != EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT
+            or not evidence.fetch_receipt_verified
+            or evidence.snapshot_hash != self.source_snapshot_hash
+            or evidence.sanitized_content_hash != self.source_sanitized_content_hash
+            or evidence.text_span_set_hash != self.source_text_span_set_hash
+            or candidate.observation_hash != self.source_candidate_observation_hash
+            or source_run.query_hash != self.source_search_run_query_hash
+            or source_run.status != SearchRunStatus.COMPLETED
+            or study.planned_round_count != 2
+            or source_run.round_number != 1
+            or self.target_round_number != 2
+            or len(schedule_rounds) != 2
+            or RelatedTargetDiscoveryAttempt._next_scheduled_for(study, 2) is None
+            or canonical_sha256(multiround_authority) != study.multiround_authority_hash
+            or multiround_authority.get("schema_version")
+            != "showra.growth.live-research-study-schedule-extension.v2"
+            or multiround_authority.get("planned_round_count") != 2
+            or multiround_authority.get("followup_round_count") != 1
+            or multiround_authority.get("followup_operation_kind")
+            != "RELATED_ENTITY_OBSERVATION_BOUND_TARGET_SEARCH"
+            or multiround_authority.get("followup_query_authority")
+            != "DERIVED_FROM_COMMITTED_RELATED_ENTITY_OBSERVATION"
+            or multiround_authority.get("provider_binding_ref")
+            != f"search-provider-binding:{study.search_provider_binding_id}"
+            or multiround_authority.get("provider_binding_fingerprint")
+            != study.search_provider_binding_hash
+            or multiround_authority.get("source_policy_hash") != study.source_policy_hash
+            or multiround_authority.get("network_policy_hash") != study.network_policy_hash
+        ):
+            errors["source_evidence_snapshot"] = (
+                "Short-name proposal must preserve one exact two-round source lineage."
+            )
+        if (
+            not offsets_valid
+            or target != self.proposed_target_mention
+            or RelatedEntityObservationAttempt._name_kind(target)
+            != RelatedEntityNameKind.DISCLOSED_NAME
+            or text_sha256(target) != self.proposed_target_mention_hash
+            or text_sha256(context) != self.relation_context_hash
+            or context.count(target) != 1
+            or not any(marker in context for marker in ("主要客户", "客户"))
+        ):
+            errors["proposed_target_mention"] = (
+                "Short-name proposal must be one exact unverified source-text mention."
+            )
+        selector = self._expected_selector_document()
+        observation_result = self._expected_observation_result_document()
+        if (
+            selector is None
+            or self.selector_document != selector
+            or self.selector_hash != canonical_sha256(selector)
+            or observation_result is None
+            or self.predicted_observation_result_document != observation_result
+            or self.predicted_observation_result_hash != canonical_sha256(observation_result)
+        ):
+            errors["predicted_observation_result_hash"] = (
+                "Predicted observation result does not rebuild from the source span."
+            )
+        target_probe = self._target_probe()
+        expected_query = target_probe._expected_target_query()
+        expected_strategy = target_probe._expected_strategy_document()
+        expected_iteration = target_probe._expected_iteration_input_document()
+        expected_related_authority = target_probe._expected_authority_document()
+        if (
+            expected_query is None
+            or self.target_query_document != expected_query
+            or self.target_query_hash != canonical_sha256(expected_query)
+            or self.target_query_strategy_document != expected_strategy
+            or self.target_query_strategy_hash != canonical_sha256(expected_strategy)
+            or self.target_iteration_input_document != expected_iteration
+            or self.target_iteration_input_hash != canonical_sha256(expected_iteration)
+            or self.related_target_authority_document != expected_related_authority
+            or self.related_target_authority_hash != canonical_sha256(expected_related_authority)
+        ):
+            errors["target_query_hash"] = (
+                "Short-name round-2 authority does not rebuild from the proposal."
+            )
+        authority = self._expected_authority_document()
+        if (
+            self.receipt_ref != f"related-short-name-validation-attempt:{self.id}"
+            or self.operation_key != f"related-short-name-validation:{self.id}"
+            or self.target_run_key != f"live-search-run:{study.id}:round:2"
+            or self.authority_document != authority
+            or self.authority_hash != canonical_sha256(authority)
+        ):
+            errors["authority_hash"] = "Short-name validation authority is noncanonical."
+
+        target_run = self.target_search_run
+        target_candidate = self.target_candidate_observation
+        target_profile = self.target_profile_attempt
+        if target_run is not None and (
+            target_run.study_id != study.id
+            or target_run.round_number != 2
+            or target_run.run_key != self.target_run_key
+            or target_run.query_document != self.target_query_document
+            or target_run.query_hash != self.target_query_hash
+            or target_run.query_strategy_hash != self.target_query_strategy_hash
+        ):
+            errors["target_search_run"] = "Short-name target SearchRun lineage mismatch."
+        if self.status == RelatedEntityShortNameValidationStatus.RESERVED:
+            if any(
+                (
+                    target_run is not None,
+                    target_candidate is not None,
+                    target_profile is not None,
+                    self.committed_observation_id is not None,
+                    self.started_at is not None,
+                    self.profile_verified_at is not None,
+                    self.completed_at is not None,
+                    bool(self.error_code),
+                    bool(self.result_document),
+                    bool(self.result_hash),
+                )
+            ):
+                errors["status"] = "Reserved short-name validation contains authority only."
+        elif self.status == RelatedEntityShortNameValidationStatus.RUNNING:
+            if (
+                target_run is None
+                or self.started_at is None
+                or target_candidate is not None
+                or target_profile is not None
+                or self.committed_observation_id is not None
+                or self.profile_verified_at is not None
+                or self.completed_at is not None
+                or self.error_code
+                or self.result_document
+                or self.result_hash
+            ):
+                errors["status"] = "Running short-name validation contains only target START."
+        elif self.status == RelatedEntityShortNameValidationStatus.PROFILE_VERIFIED:
+            if (
+                target_run is None
+                or target_candidate is None
+                or target_profile is None
+                or self.started_at is None
+                or self.profile_verified_at is None
+                or self.completed_at is not None
+                or self.error_code
+                or self.result_document
+                or self.result_hash
+            ):
+                errors["status"] = "Profile-verified proposal requires one exact target pair."
+        elif self.status == RelatedEntityShortNameValidationStatus.SUCCEEDED:
+            discovery = RelatedTargetDiscoveryAttempt.objects.filter(
+                short_name_validation_attempt_id=self.id,
+                organization_id=self.organization_id,
+            ).first()
+            expected_result = {
+                "schema_version": "showra.related-entity-short-name-validation-result.v1",
+                "authority_hash": self.authority_hash,
+                "validation_attempt_ref": str(self.id),
+                "receipt_ref": self.receipt_ref,
+                "proposed_target_mention": self.proposed_target_mention,
+                "proposed_target_mention_hash": self.proposed_target_mention_hash,
+                "target_search_run_ref": str(self.target_search_run_id),
+                "target_search_run_query_hash": self.target_query_hash,
+                "target_candidate_observation_ref": str(self.target_candidate_observation_id),
+                "target_candidate_observation_hash": (self.target_candidate_observation_hash),
+                "target_profile_attempt_ref": str(self.target_profile_attempt_id),
+                "target_profile_result_hash": self.target_profile_result_hash,
+                "target_profile_allowlist_hash": self.target_profile_allowlist_hash,
+                "resolved_legal_name": self.resolved_legal_name,
+                "geographic_region": self.geographic_region,
+                "official_domain_hint": self.official_domain_hint,
+                "committed_observation_ref": str(self.committed_observation_id),
+                "committed_observation_result_hash": (self.predicted_observation_result_hash),
+                "related_target_discovery_ref": (
+                    str(discovery.id) if discovery is not None else None
+                ),
+                "related_target_discovery_result_hash": (
+                    discovery.result_hash if discovery is not None else None
+                ),
+                "qualification_grants": [],
+                "customer_side_effect_count": 0,
+                "external_write_count": 0,
+            }
+            if (
+                target_run is None
+                or target_candidate is None
+                or target_profile is None
+                or self.committed_observation_id != self.predicted_observation_id
+                or discovery is None
+                or discovery.id != self.predicted_related_target_discovery_id
+                or discovery.status != SearchAttemptStatus.SUCCEEDED
+                or self.started_at is None
+                or self.profile_verified_at is None
+                or self.completed_at is None
+                or bool(self.error_code)
+                or self.result_document != expected_result
+                or self.result_hash != canonical_sha256(expected_result)
+            ):
+                errors["status"] = "Committed short-name validation receipt is incomplete."
+        elif self.status in {
+            RelatedEntityShortNameValidationStatus.FAILED_TERMINAL,
+            RelatedEntityShortNameValidationStatus.AMBIGUOUS,
+            RelatedEntityShortNameValidationStatus.CANCELLED,
+        }:
+            if (
+                self.completed_at is None
+                or not self.error_code
+                or self.completed_at < self.reserved_at
+                or (target_run is None and self.started_at is not None)
+                or (
+                    target_run is not None
+                    and (
+                        self.started_at is None
+                        or self.completed_at < self.started_at
+                        or target_run.status == SearchRunStatus.RUNNING
+                    )
+                )
+                or self.profile_verified_at is not None
+                or target_candidate is not None
+                or target_profile is not None
+                or self.committed_observation_id is not None
+                or self.result_document
+                or self.result_hash
+            ):
+                errors["status"] = "Terminal short-name validation preserves no fact result."
+        else:
+            errors["status"] = "Short-name validation status is invalid."
+
+        if target_candidate is not None and target_profile is not None:
+            profile_result = target_profile.result_document
+            if (
+                target_candidate.search_run_id != self.target_search_run_id
+                or target_profile.parent_search_attempt.search_run_id != self.target_search_run_id
+                or target_profile.parent_search_attempt_id
+                != target_candidate.page_receipt.search_attempt_id
+                or target_profile.status != SearchAttemptStatus.SUCCEEDED
+                or not target_profile.provider_receipt_verified
+                or target_profile.canonical_candidate_ref != target_candidate.provider_candidate_ref
+                or profile_result.get("security_short_name") != self.proposed_target_mention
+                or target_candidate.legal_name_hint != profile_result.get("legal_name")
+                or target_candidate.jurisdiction_hint != profile_result.get("geographic_region")
+                or self.target_candidate_observation_hash != target_candidate.observation_hash
+                or self.target_profile_result_hash != target_profile.result_hash
+                or self.target_profile_allowlist_hash
+                != profile_result.get("allowlisted_profile_hash")
+                or self.resolved_legal_name != profile_result.get("legal_name")
+                or self.geographic_region != profile_result.get("geographic_region")
+                or self.official_domain_hint != profile_result.get("official_domain_hint")
+            ):
+                errors["target_profile_attempt"] = (
+                    "CNInfo Profile must exactly resolve the proposed security short name."
+                )
+        if self.customer_side_effects or self.customer_write_operations:
+            errors["customer_side_effects"] = (
+                "Short-name validation cannot cause customer-side effects."
+            )
+        if errors:
+            raise ValidationError(errors)
+
+
+class JiangsuRegistryIdentifierDiscoveryAttempt(LiveShadowLedgerModel):
+    """Observation-bound pre-I/O ledger for one name-only official lookup."""
+
+    related_target_discovery = models.OneToOneField(
+        RelatedTargetDiscoveryAttempt,
+        on_delete=models.PROTECT,
+        related_name="registry_identifier_discovery_attempt",
+    )
+    related_entity_observation = models.ForeignKey(
+        RelatedEntityObservationAttempt,
+        on_delete=models.PROTECT,
+        related_name="registry_identifier_discovery_attempts",
+    )
+    target_candidate_observation = models.OneToOneField(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="registry_identifier_discovery_attempt",
+    )
+    target_profile_attempt = models.OneToOneField(
+        CninfoIssuerProfileAttempt,
+        on_delete=models.PROTECT,
+        related_name="registry_identifier_discovery_attempt",
+    )
+    operation_key = models.CharField(
+        max_length=180,
+        unique=True,
+        validators=[ledger_identifier_validator],
+    )
+    authority_ref = models.CharField(
+        max_length=180,
+        validators=[ledger_identifier_validator],
+    )
+    authority_document = models.JSONField()
+    authority_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    provider_id = models.CharField(max_length=128)
+    provider_version = models.CharField(max_length=128)
+    source_id = models.CharField(max_length=128)
+    provider_config_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    source_policy_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    network_policy_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    receipt_key_id = models.CharField(
+        max_length=128,
+        validators=[ledger_identifier_validator],
+    )
+    receipt_key_version = models.CharField(
+        max_length=128,
+        validators=[ledger_identifier_validator],
+    )
+    related_target_discovery_result_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    related_entity_observation_result_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    target_candidate_observation_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    target_profile_result_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    legal_name = models.CharField(max_length=200)
+    jurisdiction = models.CharField(max_length=16, default="CN-JS", editable=False)
+    request_nonce = models.CharField(max_length=71, validators=[sha256_validator])
+    request_document = models.JSONField()
+    request_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    reserved_at = models.DateTimeField()
+    reservation_expires_at = models.DateTimeField()
+    network_started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=24,
+        choices=SearchAttemptStatus,
+        default=SearchAttemptStatus.RESERVED,
+    )
+    error_code = models.CharField(
+        max_length=128,
+        blank=True,
+        validators=[reason_code_validator],
+    )
+    result_document = models.JSONField(default=dict, blank=True)
+    result_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    identifier_document_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    provider_receipt_payload_hash = models.CharField(
+        max_length=71,
+        blank=True,
+        validators=[sha256_validator],
+    )
+    provider_receipt_verified = models.BooleanField(default=False)
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+    customer_write_operations = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(reservation_expires_at__gt=models.F("reserved_at")),
+                name="market_jiangsu_identifier_reservation_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(jurisdiction="CN-JS"),
+                name="market_jiangsu_identifier_jurisdiction_exact",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    customer_side_effects=False,
+                    customer_write_operations=False,
+                ),
+                name="market_jiangsu_identifier_read_only",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        for field_name, related in (
+            ("related_target_discovery", self.related_target_discovery),
+            ("related_entity_observation", self.related_entity_observation),
+            ("target_candidate_observation", self.target_candidate_observation),
+            ("target_profile_attempt", self.target_profile_attempt),
+        ):
+            errors.update(_related_scope_errors(self, field_name, related))
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name
+                    not in {
+                        "id",
+                        "created_at",
+                        "updated_at",
+                        "network_started_at",
+                        "completed_at",
+                        "status",
+                        "error_code",
+                        "result_document",
+                        "result_hash",
+                        "identifier_document_hash",
+                        "provider_receipt_payload_hash",
+                        "provider_receipt_verified",
+                    }
+                ),
+            )
+        )
+        from providers.jiangsu_registry_identifier_discovery import (
+            JiangsuRegistryIdentifierDiscoveryRequestV1,
+            JiangsuRegistryIdentifierDiscoveryResultV1,
+        )
+        from providers.jiangsu_registry_identifier_discovery_authority import (
+            JiangsuRegistryIdentifierDiscoveryAuthorityV1,
+        )
+
+        authority = request = result = None
+        try:
+            authority = JiangsuRegistryIdentifierDiscoveryAuthorityV1.model_validate_json(
+                json.dumps(self.authority_document, ensure_ascii=False)
+            )
+            request = JiangsuRegistryIdentifierDiscoveryRequestV1.model_validate_json(
+                json.dumps(self.request_document, ensure_ascii=False)
+            )
+        except (TypeError, ValueError):
+            errors["request_document"] = "Identifier authority/request is invalid."
+        if authority is not None and (
+            authority.model_dump(mode="json") != self.authority_document
+            or authority.authority_ref != self.authority_ref
+            or authority.authority_hash != self.authority_hash
+            or authority.provider_id != self.provider_id
+            or authority.provider_version != self.provider_version
+            or authority.source_id != self.source_id
+            or authority.provider_config_hash != self.provider_config_hash
+            or authority.source_policy_hash != self.source_policy_hash
+            or authority.network_policy_hash != self.network_policy_hash
+            or authority.receipt_key_id != self.receipt_key_id
+            or authority.receipt_key_version != self.receipt_key_version
+            or authority.jurisdiction != self.jurisdiction
+            or not authority.admitted_at <= self.reserved_at < authority.expires_at
+            or self.reservation_expires_at > authority.expires_at
+        ):
+            errors["authority_hash"] = "Identifier authority lineage mismatch."
+        discovery = self.related_target_discovery
+        try:
+            from market_research.related_target_discovery_exact_operation import (
+                load_committed_related_target_discovery_v1,
+            )
+
+            committed = load_committed_related_target_discovery_v1(
+                organization_id=self.organization_id,
+                related_target_discovery_attempt_id=discovery.id,
+                target_candidate_observation_id=self.target_candidate_observation_id,
+            )
+        except Exception:
+            committed = None
+            errors["related_target_discovery"] = (
+                "Identifier lookup requires one committed related-target discovery."
+            )
+        if committed is not None and (
+            committed.related_entity_observation_id != self.related_entity_observation_id
+            or committed.target_profile_attempt_id != self.target_profile_attempt_id
+            or committed.target_candidate_observation_hash != self.target_candidate_observation_hash
+            or committed.target_profile_result_hash != self.target_profile_result_hash
+            or committed.result_hash != self.related_target_discovery_result_hash
+            or committed.related_entity_observation_result_hash
+            != self.related_entity_observation_result_hash
+            or committed.legal_name != self.legal_name
+            or committed.geographic_region != self.jurisdiction
+        ):
+            errors["related_target_discovery"] = (
+                "Identifier lookup lineage disagrees with target discovery."
+            )
+        if request is not None and (
+            request.model_dump(mode="json") != self.request_document
+            or canonical_sha256(self.request_document) != self.request_hash
+            or request.identifier_lookup_attempt_ref != str(self.id)
+            or request.provider_binding_ref != self.authority_ref
+            or request.related_entity_observation_ref != str(self.related_entity_observation_id)
+            or request.related_entity_observation_hash
+            != self.related_entity_observation_result_hash
+            or request.target_profile_attempt_ref != str(self.target_profile_attempt_id)
+            or request.target_profile_result_hash != self.target_profile_result_hash
+            or request.target_candidate_observation_ref != str(self.target_candidate_observation_id)
+            or request.target_candidate_observation_hash != self.target_candidate_observation_hash
+            or request.legal_name != self.legal_name
+            or request.jurisdiction != self.jurisdiction
+            or request.request_nonce != self.request_nonce
+        ):
+            errors["request_hash"] = "Identifier request hash mismatch."
+        if self.reservation_expires_at <= self.reserved_at:
+            errors["reservation_expires_at"] = "Identifier reservation must be positive."
+        if self.status == SearchAttemptStatus.RESERVED:
+            if (
+                self.network_started_at is not None
+                or self.completed_at is not None
+                or self.error_code
+                or self.result_document
+                or self.result_hash
+                or self.identifier_document_hash
+                or self.provider_receipt_payload_hash
+                or self.provider_receipt_verified
+            ):
+                errors["status"] = "Reserved identifier lookup contains no I/O/result."
+        elif self.status == SearchAttemptStatus.RUNNING:
+            if (
+                self.network_started_at is None
+                or self.completed_at is not None
+                or self.error_code
+                or self.result_document
+                or self.result_hash
+                or self.identifier_document_hash
+                or self.provider_receipt_payload_hash
+                or self.provider_receipt_verified
+            ):
+                errors["status"] = "Running identifier lookup contains only START."
+        elif self.status == SearchAttemptStatus.SUCCEEDED:
+            try:
+                result = JiangsuRegistryIdentifierDiscoveryResultV1.model_validate_json(
+                    json.dumps(
+                        {**self.result_document, "result_hash": self.result_hash},
+                        ensure_ascii=False,
+                    )
+                )
+            except (TypeError, ValueError):
+                errors["result_document"] = "Identifier result contract is invalid."
+            if (
+                result is None
+                or self.network_started_at is None
+                or self.completed_at is None
+                or self.error_code
+                or not self.provider_receipt_verified
+                or canonical_sha256(self.result_document) != self.result_hash
+                or result.identifier_lookup_attempt_ref != str(self.id)
+                or result.provider_binding_ref != self.authority_ref
+                or result.request_hash != self.request_hash
+                or result.legal_name != self.legal_name
+                or result.jurisdiction != self.jurisdiction
+                or result.identifier_document_hash != self.identifier_document_hash
+                or result.provider_receipt_payload_hash != self.provider_receipt_payload_hash
+                or result.receipt_key_id != self.receipt_key_id
+                or result.receipt_key_version != self.receipt_key_version
+                or result.evidence_level != "OFFICIAL_REGISTRY_IDENTIFIER_DISCOVERY"
+                or result.semantic_grants != ()
+                or result.official_domain is not None
+            ):
+                errors["status"] = "Identifier success requires one exact receipt."
+        elif self.status in {
+            SearchAttemptStatus.FAILED_RETRYABLE,
+            SearchAttemptStatus.FAILED_TERMINAL,
+            SearchAttemptStatus.AMBIGUOUS,
+            SearchAttemptStatus.CANCELLED,
+        }:
+            if (
+                self.completed_at is None
+                or not self.error_code
+                or self.result_document
+                or self.result_hash
+                or self.identifier_document_hash
+                or self.provider_receipt_payload_hash
+                or self.provider_receipt_verified
+            ):
+                errors["status"] = "Identifier failure preserves no result."
+        else:
+            errors["status"] = "Identifier lookup lifecycle is invalid."
+        if self.customer_side_effects or self.customer_write_operations:
+            errors["customer_side_effects"] = "Identifier lookup is read-only."
         if errors:
             raise ValidationError(errors)
 
@@ -4029,6 +7968,49 @@ class LegalEntityIdentity(LiveShadowLedgerModel):
             errors["verification_evidence"] = (
                 "Legal entity verification requires an official registry record."
             )
+        registry_attempt = self.verification_evidence.official_registry_attempt
+        if registry_attempt is not None:
+            registry_result = profile_result = None
+            try:
+                from market_research.cninfo_issuer_profile_exact_operation import (
+                    load_committed_cninfo_issuer_profile_evidence_v1,
+                )
+                from market_research.jiangsu_official_registry_exact_operation import (
+                    load_committed_jiangsu_official_registry_evidence_v1,
+                )
+
+                registry_evidence = load_committed_jiangsu_official_registry_evidence_v1(
+                    organization_id=self.organization_id,
+                    registry_attempt_id=registry_attempt.id,
+                )
+                registry_result = registry_evidence.result
+                profile_result = load_committed_cninfo_issuer_profile_evidence_v1(
+                    organization_id=self.organization_id,
+                    profile_attempt_id=registry_evidence.profile_attempt_id,
+                    candidate_observation_id=(registry_evidence.candidate_observation_id),
+                ).result
+            except Exception:
+                errors["verification_evidence"] = (
+                    "Identity registry/profile exact-operation lineage is incomplete."
+                )
+            if (
+                registry_result is not None
+                and profile_result is not None
+                and (
+                    self.verification_evidence.receipt_lineage_kind
+                    != EvidenceReceiptLineageKind.JIANGSU_OFFICIAL_REGISTRY
+                    or self.legal_name != registry_result.legal_name
+                    or self.registration_identifier != registry_result.registration_identifier
+                    or self.jurisdiction != registry_result.jurisdiction
+                    or self.operating_status != registry_result.operating_status
+                    or self.official_domain != profile_result.official_domain_hint
+                    or self.verified_at < registry_result.captured_at
+                    or self.verified_at < profile_result.captured_at
+                )
+            ):
+                errors["verification_evidence"] = (
+                    "Identity fields do not match distinct registry/profile sources."
+                )
         identity_document = {
             "jurisdiction": self.jurisdiction,
             "legal_name": self.legal_name,
@@ -4041,6 +8023,176 @@ class LegalEntityIdentity(LiveShadowLedgerModel):
         }
         if canonical_sha256(identity_document) != self.identity_hash:
             errors["identity_hash"] = "Identity hash does not match frozen identity fields."
+        if errors:
+            raise ValidationError(errors)
+
+
+class LegalEntityIdentityEvidenceBundle(LiveShadowLedgerModel):
+    """Explicit two-source application receipt for one legal entity identity."""
+
+    candidate_observation = models.OneToOneField(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="identity_evidence_bundle",
+    )
+    legal_entity = models.OneToOneField(
+        LegalEntityIdentity,
+        on_delete=models.PROTECT,
+        related_name="identity_evidence_bundle",
+    )
+    registry_snapshot = models.OneToOneField(
+        SourceEvidenceSnapshot,
+        on_delete=models.PROTECT,
+        related_name="identity_evidence_bundle",
+    )
+    registry_attempt = models.OneToOneField(
+        JiangsuOfficialRegistryAttempt,
+        on_delete=models.PROTECT,
+        related_name="identity_evidence_bundle",
+    )
+    issuer_profile_attempt = models.OneToOneField(
+        CninfoIssuerProfileAttempt,
+        on_delete=models.PROTECT,
+        related_name="identity_evidence_bundle",
+    )
+    candidate_observation_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    registry_result_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    registry_document_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    issuer_profile_result_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    issuer_profile_allowlist_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    registry_snapshot_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    legal_entity_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    application_document = models.JSONField()
+    application_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    applied_at = models.DateTimeField()
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+    customer_write_operations = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(customer_side_effects=False, customer_write_operations=False),
+                name="market_research_identity_evidence_bundle_read_only",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors = {}
+        for field_name, related in (
+            ("candidate_observation", self.candidate_observation),
+            ("legal_entity", self.legal_entity),
+            ("registry_snapshot", self.registry_snapshot),
+            ("registry_attempt", self.registry_attempt),
+            ("issuer_profile_attempt", self.issuer_profile_attempt),
+        ):
+            errors.update(_related_scope_errors(self, field_name, related))
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name not in {"id", "created_at", "updated_at"}
+                ),
+            )
+        )
+        registry = profile = None
+        try:
+            from market_research.cninfo_issuer_profile_exact_operation import (
+                load_committed_cninfo_issuer_profile_evidence_v1,
+            )
+            from market_research.jiangsu_official_registry_exact_operation import (
+                load_committed_jiangsu_official_registry_evidence_v1,
+            )
+
+            registry = load_committed_jiangsu_official_registry_evidence_v1(
+                organization_id=self.organization_id,
+                registry_attempt_id=self.registry_attempt_id,
+            )
+            profile = load_committed_cninfo_issuer_profile_evidence_v1(
+                organization_id=self.organization_id,
+                profile_attempt_id=self.issuer_profile_attempt_id,
+                candidate_observation_id=self.candidate_observation_id,
+            )
+        except Exception:
+            errors["registry_attempt"] = "Identity bundle sources are not committed."
+        if registry is not None and profile is not None:
+            result = registry.result
+            profile_result = profile.result
+            if (
+                registry.candidate_observation_id != self.candidate_observation_id
+                or registry.profile_attempt_id != self.issuer_profile_attempt_id
+                or registry.registry_result_hash != self.registry_result_hash
+                or registry.registry_document_hash != self.registry_document_hash
+                or profile.profile_result_hash != self.issuer_profile_result_hash
+                or profile_result.allowlisted_profile_hash != self.issuer_profile_allowlist_hash
+                or self.candidate_observation.observation_hash != self.candidate_observation_hash
+                or self.registry_snapshot.official_registry_attempt_id != self.registry_attempt_id
+                or self.registry_snapshot.snapshot_hash != self.registry_snapshot_hash
+                or self.registry_snapshot.evidence_level != EvidenceLevel.OFFICIAL_REGISTRY_RECORD
+                or not self.registry_snapshot.fetch_receipt_verified
+                or self.legal_entity.verification_evidence_id != self.registry_snapshot_id
+                or self.legal_entity.identity_hash != self.legal_entity_hash
+                or self.candidate_observation.resolved_identity_id != self.legal_entity_id
+                or self.legal_entity.legal_name != result.legal_name
+                or self.legal_entity.registration_identifier != result.registration_identifier
+                or self.legal_entity.jurisdiction != result.jurisdiction
+                or self.legal_entity.operating_status != result.operating_status
+                or self.legal_entity.official_domain != profile_result.official_domain_hint
+                or self.applied_at < result.captured_at
+                or self.applied_at < profile_result.captured_at
+            ):
+                errors["application_hash"] = "Identity bundle exact lineage mismatch."
+        expected_document = {
+            "schema_version": "showra.jiangsu-registry-identity-application.v1",
+            "candidate_observation_ref": str(self.candidate_observation_id),
+            "candidate_observation_hash": self.candidate_observation_hash,
+            "registry_attempt_ref": str(self.registry_attempt_id),
+            "registry_result_hash": self.registry_result_hash,
+            "registry_document_hash": self.registry_document_hash,
+            "issuer_profile_attempt_ref": str(self.issuer_profile_attempt_id),
+            "issuer_profile_result_hash": self.issuer_profile_result_hash,
+            "issuer_profile_allowlist_hash": self.issuer_profile_allowlist_hash,
+            "registry_snapshot_ref": str(self.registry_snapshot_id),
+            "registry_snapshot_hash": self.registry_snapshot_hash,
+            "legal_entity_ref": str(self.legal_entity_id),
+            "legal_entity_hash": self.legal_entity_hash,
+            "receipt_lineage_kind": "JIANGSU_OFFICIAL_REGISTRY",
+            "registry_fact_scope": [
+                "JURISDICTION",
+                "LEGAL_NAME",
+                "OPERATING_STATUS",
+                "REGISTRATION_IDENTIFIER",
+            ],
+            "issuer_profile_fact_scope": ["GEOGRAPHIC_REGION", "OFFICIAL_DOMAIN_HINT"],
+            "applied_at": self.applied_at.isoformat(),
+            "customer_side_effect_count": 0,
+            "external_write_count": 0,
+        }
+        if (
+            self.application_document != expected_document
+            or canonical_sha256(expected_document) != self.application_hash
+        ):
+            errors["application_hash"] = "Identity application hash mismatch."
+        if self.customer_side_effects or self.customer_write_operations:
+            errors["customer_side_effects"] = "Identity application is read-only."
         if errors:
             raise ValidationError(errors)
 
@@ -4467,6 +8619,351 @@ class QualificationEvidenceLink(LiveShadowLedgerModel):
         ):
             errors["evidence_snapshot"] = (
                 "Evidence level is not permitted for this qualification predicate."
+            )
+        if errors:
+            raise ValidationError(errors)
+
+
+class QualificationRelatedEntityEvidenceLink(LiveShadowLedgerModel):
+    """Immutable cross-candidate evidence for the three direct-account predicates.
+
+    The origin snapshot belongs to the disclosed source issuer.  A separately
+    committed related-entity observation maps one exact source span to the
+    qualification target, whose identity remains closed by its own registry /
+    issuer-profile bundle.  Keeping this separate from
+    ``QualificationEvidenceLink`` preserves the latter's same-entity invariant.
+    """
+
+    decision = models.ForeignKey(
+        ShadowQualificationDecision,
+        on_delete=models.PROTECT,
+        related_name="related_entity_evidence_links",
+    )
+    predicate_code = models.CharField(max_length=40, choices=QualificationPredicate)
+    source_search_run = models.ForeignKey(
+        SearchRun,
+        on_delete=models.PROTECT,
+        related_name="qualification_related_entity_evidence_links",
+    )
+    source_candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="qualification_related_entity_source_links",
+    )
+    target_candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="qualification_related_entity_target_links",
+    )
+    evidence_snapshot = models.ForeignKey(
+        SourceEvidenceSnapshot,
+        on_delete=models.PROTECT,
+        related_name="qualification_related_entity_links",
+    )
+    related_entity_observation = models.ForeignKey(
+        RelatedEntityObservationAttempt,
+        on_delete=models.PROTECT,
+        related_name="qualification_evidence_links",
+    )
+    target_identity_bundle = models.ForeignKey(
+        LegalEntityIdentityEvidenceBundle,
+        on_delete=models.PROTECT,
+        related_name="qualification_related_entity_links",
+    )
+    source_search_run_query_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_search_run_study_scope_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_candidate_observation_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    source_candidate_ref_set_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    target_candidate_observation_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    target_identity_bundle_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    evidence_snapshot_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    evidence_content_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    evidence_text_span_set_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    related_entity_result_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    related_entity_target_mention_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    related_target_discovery_attempt = models.ForeignKey(
+        "RelatedTargetDiscoveryAttempt",
+        on_delete=models.PROTECT,
+        related_name="qualification_evidence_links",
+    )
+    related_target_discovery_result_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    related_target_discovery_authority_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    related_target_discovery_lineage_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    target_discovery_receipt_lineage_kind = models.CharField(
+        max_length=32,
+        default="RELATED_TARGET_DISCOVERY",
+        editable=False,
+    )
+    application_document = models.JSONField()
+    application_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+    customer_write_operations = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=["organization", "decision", "predicate_code"],
+                name="market_research_unique_related_predicate_evidence",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    predicate_code__in=[
+                        QualificationPredicate.DIRECT_ACCOUNT_ROLE,
+                        QualificationPredicate.ONE_HOP_DOWNSTREAM,
+                        QualificationPredicate.MAKE_OR_BUY,
+                    ]
+                ),
+                name="market_research_related_predicate_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    customer_side_effects=False,
+                    customer_write_operations=False,
+                    target_discovery_receipt_lineage_kind=("RELATED_TARGET_DISCOVERY"),
+                ),
+                name="market_research_related_evidence_read_only",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        for field_name, related in (
+            ("decision", self.decision),
+            ("source_search_run", self.source_search_run),
+            ("source_candidate_observation", self.source_candidate_observation),
+            ("target_candidate_observation", self.target_candidate_observation),
+            ("evidence_snapshot", self.evidence_snapshot),
+            ("related_entity_observation", self.related_entity_observation),
+            (
+                "related_target_discovery_attempt",
+                self.related_target_discovery_attempt,
+            ),
+            ("target_identity_bundle", self.target_identity_bundle),
+        ):
+            errors.update(_related_scope_errors(self, field_name, related))
+        errors.update(
+            _immutable_errors(
+                self,
+                tuple(
+                    field.name
+                    for field in self._meta.concrete_fields
+                    if field.name not in {"id", "created_at", "updated_at"}
+                ),
+            )
+        )
+        direct_predicates = {
+            QualificationPredicate.DIRECT_ACCOUNT_ROLE,
+            QualificationPredicate.ONE_HOP_DOWNSTREAM,
+            QualificationPredicate.MAKE_OR_BUY,
+        }
+        source_run = self.source_search_run
+        target_run = self.decision.search_run
+        source_candidate = self.source_candidate_observation
+        target_candidate = self.target_candidate_observation
+        evidence = self.evidence_snapshot
+        related_observation = self.related_entity_observation
+        target_discovery = self.related_target_discovery_attempt
+        identity_bundle = self.target_identity_bundle
+        if self.predicate_code not in direct_predicates:
+            errors["predicate_code"] = "Cross-candidate evidence is direct-predicate only."
+        if (
+            source_candidate.search_run_id != source_run.id
+            or evidence.candidate_observation_id != source_candidate.id
+            or related_observation.source_candidate_observation_id != source_candidate.id
+            or related_observation.source_evidence_snapshot_id != evidence.id
+        ):
+            errors["source_candidate_observation"] = (
+                "Origin snapshot and related observation must share the source candidate."
+            )
+        if source_candidate.id == target_candidate.id:
+            errors["target_candidate_observation"] = (
+                "Related-entity evidence requires distinct source and target candidates."
+            )
+        if (
+            target_candidate.search_run_id != target_run.id
+            or target_candidate.resolved_identity_id != self.decision.legal_entity_id
+            or identity_bundle.candidate_observation_id != target_candidate.id
+            or identity_bundle.legal_entity_id != self.decision.legal_entity_id
+        ):
+            errors["target_candidate_observation"] = (
+                "Target candidate and identity bundle must close the decision entity."
+            )
+        if (
+            source_run.study_id != target_run.study_id
+            or source_run.mandate_id != target_run.mandate_id
+            or source_run.mandate_version != target_run.mandate_version
+            or source_run.runtime_binding_id != target_run.runtime_binding_id
+            or source_run.runtime_activation_epoch != target_run.runtime_activation_epoch
+            or source_run.runtime_generation != target_run.runtime_generation
+        ):
+            errors["source_search_run"] = (
+                "Source and target runs must share one exact Study/runtime lineage."
+            )
+        if (
+            source_run.query_hash != self.source_search_run_query_hash
+            or source_run.study.research_scope_hash != self.source_search_run_study_scope_hash
+            or source_candidate.observation_hash != self.source_candidate_observation_hash
+            or source_candidate.source_ref_set_hash != self.source_candidate_ref_set_hash
+            or target_candidate.observation_hash != self.target_candidate_observation_hash
+            or identity_bundle.application_hash != self.target_identity_bundle_hash
+            or evidence.snapshot_hash != self.evidence_snapshot_hash
+            or evidence.source_content_hash != self.evidence_content_hash
+            or evidence.text_span_set_hash != self.evidence_text_span_set_hash
+            or related_observation.result_hash != self.related_entity_result_hash
+            or related_observation.target_mention_hash != self.related_entity_target_mention_hash
+        ):
+            errors["application_hash"] = "Cross-candidate frozen hashes have drifted."
+        disclosed_name = identity_bundle.issuer_profile_attempt.result_document.get(
+            "security_short_name"
+        )
+        target_name_matches = (
+            related_observation.target_name_kind == RelatedEntityNameKind.FULL_LEGAL_NAME
+            and related_observation.target_mention == self.decision.legal_entity.legal_name
+        ) or (
+            related_observation.target_name_kind == RelatedEntityNameKind.DISCLOSED_NAME
+            and isinstance(disclosed_name, str)
+            and bool(disclosed_name)
+            and related_observation.target_mention == disclosed_name
+        )
+        if (
+            evidence.evidence_level != EvidenceLevel.FETCHED_ORIGIN_SNAPSHOT
+            or evidence.receipt_lineage_kind != EvidenceReceiptLineageKind.SOURCE_FETCH
+            or not evidence.fetch_receipt_verified
+            or evidence.personal_data_present
+            or related_observation.status != SearchAttemptStatus.SUCCEEDED
+            or related_observation.relation_type != RelatedEntityRelationType.DIRECT_CUSTOMER
+            or not target_name_matches
+        ):
+            errors["related_entity_observation"] = (
+                "Only a committed direct-customer origin span may support this link."
+            )
+        if (
+            self.target_discovery_receipt_lineage_kind != "RELATED_TARGET_DISCOVERY"
+            or target_discovery.status != SearchAttemptStatus.SUCCEEDED
+            or target_discovery.completed_at is None
+            or target_discovery.completed_at > self.decision.evaluated_at
+            or target_discovery.related_entity_observation_id != related_observation.id
+            or target_discovery.related_entity_observation_result_hash
+            != related_observation.result_hash
+            or target_discovery.study_id != source_run.study_id
+            or target_discovery.source_search_run_id != source_run.id
+            or target_discovery.source_search_run_query_hash != source_run.query_hash
+            or target_discovery.source_candidate_observation_id != source_candidate.id
+            or target_discovery.source_candidate_observation_hash
+            != source_candidate.observation_hash
+            or target_discovery.source_evidence_snapshot_id != evidence.id
+            or target_discovery.source_evidence_snapshot_hash != evidence.snapshot_hash
+            or target_discovery.source_text_span_set_hash != evidence.text_span_set_hash
+            or target_discovery.target_search_run_id != target_run.id
+            or target_discovery.target_candidate_observation_id != target_candidate.id
+            or target_discovery.target_candidate_observation_hash
+            != target_candidate.observation_hash
+            or target_discovery.target_profile_attempt_id
+            != identity_bundle.issuer_profile_attempt_id
+            or target_discovery.target_profile_result_hash
+            != identity_bundle.issuer_profile_result_hash
+            or target_discovery.target_profile_allowlist_hash
+            != identity_bundle.issuer_profile_allowlist_hash
+            or target_discovery.legal_name != self.decision.legal_entity.legal_name
+            or target_discovery.geographic_region != self.decision.legal_entity.jurisdiction
+            or target_discovery.official_domain_hint != self.decision.legal_entity.official_domain
+            or target_discovery.result_hash != self.related_target_discovery_result_hash
+            or target_discovery.authority_hash != self.related_target_discovery_authority_hash
+            or target_discovery.lineage_hash != self.related_target_discovery_lineage_hash
+            or target_discovery.customer_side_effects
+            or target_discovery.customer_write_operations
+        ):
+            errors["related_target_discovery_attempt"] = (
+                "Target discovery receipt does not close this source-to-target link."
+            )
+        expected_document = {
+            "schema_version": ("showra.growth.qualification-related-entity-evidence-link.v1"),
+            "decision_ref": str(self.decision_id),
+            "decision_hash": self.decision.decision_hash,
+            "predicate_code": self.predicate_code,
+            "source_search_run_ref": str(self.source_search_run_id),
+            "source_search_run_query_hash": self.source_search_run_query_hash,
+            "source_search_run_study_scope_hash": (self.source_search_run_study_scope_hash),
+            "source_candidate_observation_ref": str(self.source_candidate_observation_id),
+            "source_candidate_observation_hash": (self.source_candidate_observation_hash),
+            "source_candidate_ref_set_hash": self.source_candidate_ref_set_hash,
+            "target_candidate_observation_ref": str(self.target_candidate_observation_id),
+            "target_candidate_observation_hash": (self.target_candidate_observation_hash),
+            "target_identity_bundle_ref": str(self.target_identity_bundle_id),
+            "target_identity_bundle_hash": self.target_identity_bundle_hash,
+            "evidence_snapshot_ref": str(self.evidence_snapshot_id),
+            "evidence_snapshot_hash": self.evidence_snapshot_hash,
+            "evidence_content_hash": self.evidence_content_hash,
+            "evidence_text_span_set_hash": self.evidence_text_span_set_hash,
+            "related_entity_observation_ref": str(self.related_entity_observation_id),
+            "related_entity_result_hash": self.related_entity_result_hash,
+            "related_entity_target_mention_hash": (self.related_entity_target_mention_hash),
+            "related_target_discovery_attempt_ref": str(self.related_target_discovery_attempt_id),
+            "related_target_discovery_result_hash": (self.related_target_discovery_result_hash),
+            "related_target_discovery_authority_hash": (
+                self.related_target_discovery_authority_hash
+            ),
+            "related_target_discovery_lineage_hash": (self.related_target_discovery_lineage_hash),
+            "target_discovery_receipt_lineage_kind": (self.target_discovery_receipt_lineage_kind),
+            "qualification_grant": False,
+            "customer_side_effect_count": 0,
+            "external_write_count": 0,
+        }
+        if self.application_document != expected_document:
+            errors["application_document"] = (
+                "Cross-candidate application document is not the exact projection."
+            )
+        elif canonical_sha256(expected_document) != self.application_hash:
+            errors["application_hash"] = (
+                "Cross-candidate application hash does not match its document."
+            )
+        if self.customer_side_effects or self.customer_write_operations:
+            errors["customer_side_effects"] = (
+                "Qualification evidence cannot authorize customer-side effects."
             )
         if errors:
             raise ValidationError(errors)

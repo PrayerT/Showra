@@ -31,6 +31,11 @@ from pydantic import (
 
 from audit.models import ActorType, AuditEvent
 from common.idempotency import IDEMPOTENCY_KEY_PATTERN
+from growth_runtime.live_research_official_document_authority import (
+    CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1,
+    assert_controlled_private_page_mandate_limits_v1,
+    resolve_controlled_private_page_authority_v1,
+)
 from organizations.models import (
     Membership,
     Organization,
@@ -49,7 +54,7 @@ from team_runtime.models import (
     TeamRunStatus,
     TeamRuntimeBinding,
 )
-from teams.live_shadow_services import LIVE_SHADOW_RESEARCH_SCOPE
+from teams.live_shadow_services import is_live_shadow_research_only_scope
 from teams.models import CompanyGrowthTeam, ExecutionMode, GrowthMandate, MandateStatus, TeamStatus
 
 from .contracts import canonical_sha256, recompute_product_snapshot_content_hash
@@ -328,6 +333,19 @@ def _require_research_only_mandate(
         field="blocked_industries",
         allow_empty=True,
     )
+    private_page_authority = None
+    if isinstance(mandate.portfolio_scope, Mapping) and (
+        CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1 in mandate.portfolio_scope
+    ):
+        try:
+            private_page_authority = resolve_controlled_private_page_authority_v1(
+                mandate.portfolio_scope
+            )
+        except ValueError:
+            _fail(
+                "LIVE_HYPOTHESIS_MANDATE_SCOPE_INVALID",
+                "controlled private-page authority is invalid",
+            )
     if (
         mandate.organization_id != team.organization_id
         or mandate.company_growth_team_id != team.id
@@ -336,18 +354,11 @@ def _require_research_only_mandate(
         or mandate.activated_at is None
         or mandate.effective_from > checked_at
         or (mandate.expires_at is not None and mandate.expires_at <= checked_at)
-        or mandate.portfolio_scope != LIVE_SHADOW_RESEARCH_SCOPE
+        or not is_live_shadow_research_only_scope(mandate.portfolio_scope)
         or mandate.allowed_channels != []
-        or mandate.daily_delivery_limit != 0
         or mandate.max_followups != 0
-        # total_budget 是研究+发送总预算；research-only mandate 下允许研究预算
-        # （覆盖真实搜索 API 成本），零外发由发送维度硬零保证（与
-        # live_operational_services._assert_research_only_mandate 同一语义）。
-        or mandate.experiment_budget_cap != 0
         or mandate.program_budget_cap != 0
-        or mandate.max_active_experiments != 0
         or mandate.max_active_programs != 0
-        or mandate.allow_auto_create_experiment
         or mandate.allow_auto_promote
         or set(products) & set(excluded)
     ):
@@ -355,6 +366,40 @@ def _require_research_only_mandate(
             "LIVE_HYPOTHESIS_MANDATE_SCOPE_INVALID",
             "mandate is not an active zero-side-effect research-only LIVE mandate",
         )
+    if private_page_authority is None:
+        if (
+            mandate.daily_delivery_limit != 0
+            or mandate.experiment_budget_cap != 0
+            or mandate.max_active_experiments != 0
+            or mandate.allow_auto_create_experiment
+        ):
+            _fail(
+                "LIVE_HYPOTHESIS_MANDATE_SCOPE_INVALID",
+                "mandate is not an active zero-side-effect research-only LIVE mandate",
+            )
+    else:
+        try:
+            assert_controlled_private_page_mandate_limits_v1(
+                private_page_authority,
+                allowed_regions=mandate.allowed_regions,
+                allowed_account_types=mandate.allowed_account_types,
+                allowed_channels=mandate.allowed_channels,
+                daily_delivery_limit=mandate.daily_delivery_limit,
+                total_budget=mandate.total_budget,
+                max_followups=mandate.max_followups,
+                allowed_claim_policy=mandate.allowed_claim_policy,
+                allow_auto_create_experiment=mandate.allow_auto_create_experiment,
+                allow_auto_promote=mandate.allow_auto_promote,
+                max_active_experiments=mandate.max_active_experiments,
+                max_active_programs=mandate.max_active_programs,
+                experiment_budget_cap=mandate.experiment_budget_cap,
+                program_budget_cap=mandate.program_budget_cap,
+            )
+        except ValueError:
+            _fail(
+                "LIVE_HYPOTHESIS_MANDATE_SCOPE_INVALID",
+                "Mandate private-page quota drifted from its zero-send authority",
+            )
     return products, regions, account_types, blocked_regions, blocked_industries
 
 

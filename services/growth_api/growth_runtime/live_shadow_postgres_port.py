@@ -96,6 +96,26 @@ def _uuid_ref(value: str, *, name: str) -> UUID:
         ) from error
 
 
+def _assert_exact_attempt_partition(
+    *,
+    expected_refs: set[UUID],
+    settled_refs: tuple[UUID, ...],
+    successful_refs: tuple[UUID, ...],
+    error_code: str,
+) -> None:
+    """Require every production attempt to appear in exactly one terminal bucket."""
+
+    settled_set = set(settled_refs)
+    successful_set = set(successful_refs)
+    if (
+        len(settled_set) != len(settled_refs)
+        or len(successful_set) != len(successful_refs)
+        or settled_set & successful_set
+        or expected_refs != settled_set | successful_set
+    ):
+        raise MarketResearchConflict(error_code)
+
+
 def _search_intent_ref(run: SearchRun) -> str:
     return f"search-intent:{run.id}"
 
@@ -693,32 +713,53 @@ class DjangoPostgresLiveShadowLedgerPortV1:
                 operation_key__isnull=False,
             ).values_list("id", flat=True)
         )
-        if expected_refs != {
+        settled_search_refs = tuple(
             _uuid_ref(item.attempt_ref, name="attempt_ref")
             for item in request.search_attempt_settlements
-        }:
-            raise MarketResearchConflict("SEARCH_FINALIZE_SETTLEMENT_MISMATCH")
+        )
+        successful_search_refs = (
+            (
+                _uuid_ref(
+                    request.search_receipt.successful_attempt_ref,
+                    name="successful_attempt_ref",
+                ),
+            )
+            if request.search_receipt is not None
+            else ()
+        )
+        _assert_exact_attempt_partition(
+            expected_refs=expected_refs,
+            settled_refs=settled_search_refs,
+            successful_refs=successful_search_refs,
+            error_code="SEARCH_FINALIZE_SETTLEMENT_MISMATCH",
+        )
         expected_fetch_refs = set(
             SourceFetchAttempt.objects.filter(
                 search_run=run,
                 operation_key__isnull=False,
             ).values_list("id", flat=True)
         )
-        if expected_fetch_refs != {
+        settled_fetch_refs = tuple(
             _uuid_ref(item.attempt_ref, name="attempt_ref")
             for item in request.source_fetch_attempt_settlements
-        }:
-            raise MarketResearchConflict("SOURCE_FETCH_FINALIZE_SETTLEMENT_MISMATCH")
+        )
+        successful_fetch_refs = tuple(
+            _uuid_ref(receipt.successful_attempt_ref, name="successful_attempt_ref")
+            for receipt in request.source_fetch_receipts
+        )
+        _assert_exact_attempt_partition(
+            expected_refs=expected_fetch_refs,
+            settled_refs=settled_fetch_refs,
+            successful_refs=successful_fetch_refs,
+            error_code="SOURCE_FETCH_FINALIZE_SETTLEMENT_MISMATCH",
+        )
         committed_fetch_ids = set(
             SourceFetchAttempt.objects.filter(
                 search_run=run,
                 status=SearchAttemptStatus.SUCCEEDED,
             ).values_list("id", flat=True)
         )
-        if {
-            _uuid_ref(receipt.successful_attempt_ref, name="successful_attempt_ref")
-            for receipt in request.source_fetch_receipts
-        } != committed_fetch_ids:
+        if set(successful_fetch_refs) != committed_fetch_ids:
             raise MarketResearchConflict("SOURCE_FETCH_FINALIZE_RECEIPT_MISMATCH")
         _run, decision = finalize_production_search_round(
             organization_id=organization_id,

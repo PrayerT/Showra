@@ -24,6 +24,7 @@ from market_research.models import (
     SearchCandidateObservation,
     SearchProviderBinding,
     SourceEvidenceSnapshot,
+    search_provider_binding_fingerprint,
 )
 from market_research.services import (
     MarketResearchConflict,
@@ -188,7 +189,16 @@ def _binding(
     return binding
 
 
-def _study(organization: Organization, *, now):
+def _study(
+    organization: Organization,
+    *,
+    now,
+    exact_two_rounds: bool = False,
+    controlled_private_page: bool = False,
+):
+    from growth_runtime.live_research_official_document_authority import (
+        build_live_research_controlled_private_page_scope_v1,
+    )
     from portfolio.contracts import (
         CatalogProductSnapshotV1,
         recompute_product_snapshot_content_hash,
@@ -229,15 +239,45 @@ def _study(organization: Organization, *, now):
         pause_reason="",
         degraded_reason="",
     )
+    official_cycle = {
+        "enabled": True,
+        "research_lane": "CNINFO_OFFICIAL_DISCLOSURE_ONLY",
+        "max_rounds": 3,
+        "max_search_calls_total": 3,
+        "monetary_cost_limit_micros": 0,
+        "qualification_grant_limit": 0,
+        "provider_send_limit": 0,
+        "customer_side_effect_limit": 0,
+        "external_write_limit": 0,
+    }
+    portfolio_scope: dict[str, object]
+    if controlled_private_page:
+        portfolio_scope = build_live_research_controlled_private_page_scope_v1(
+            allowed_regions=("CN-JS",),
+            allowed_account_types=("电动工具整机厂",),
+        )
+        official_cycle = dict(portfolio_scope["official_research_cycle"])
+    else:
+        portfolio_scope = {"official_research_cycle": official_cycle} if exact_two_rounds else {}
     mandate = GrowthMandate.objects.create(
         organization=organization,
         company_growth_team=team,
         execution_mode=ExecutionMode.LIVE,
         allowed_regions=["CN-JS"],
         allowed_account_types=["电动工具整机厂"],
-        allowed_channels=["CORPORATE_EMAIL"],
-        total_budget="20.00",
+        allowed_channels=([] if controlled_private_page else ["CORPORATE_EMAIL"]),
+        portfolio_scope=portfolio_scope,
+        total_budget=("0.00" if controlled_private_page else "20.00"),
         budget_period="STUDY",
+        daily_delivery_limit=(0 if controlled_private_page else 100),
+        max_followups=(0 if controlled_private_page else 2),
+        allowed_claim_policy=({"approved_claims_only": True} if controlled_private_page else {}),
+        allow_auto_create_experiment=False,
+        allow_auto_promote=False,
+        max_active_experiments=(0 if controlled_private_page else 1),
+        max_active_programs=(0 if controlled_private_page else 1),
+        experiment_budget_cap=("0.00" if controlled_private_page else "20.00"),
+        program_budget_cap=("0.00" if controlled_private_page else "20.00"),
         status=MandateStatus.ACTIVE,
         effective_from=now - timedelta(days=1),
         expires_at=now + timedelta(days=10),
@@ -260,6 +300,11 @@ def _study(organization: Organization, *, now):
         generation=1,
         observed_state=RuntimeObservedState.RUNNING,
     )
+    if controlled_private_page:
+        # Mirror the production LIVE start ordering: the binding becomes the
+        # team's active runtime before any Study freezes that lineage.
+        team.active_runtime_binding = runtime
+        team.save(update_fields=["active_runtime_binding", "updated_at"])
     team_run = TeamRun.objects.create(
         organization=organization,
         execution_mode=ExecutionMode.LIVE,
@@ -552,7 +597,7 @@ def _study(organization: Organization, *, now):
         downstream_industry="电动工具",
         target_account_type="电动工具整机厂",
         geographic_region="CN-JS",
-        preferred_channel="CORPORATE_EMAIL",
+        preferred_channel=("NO_OUTBOUND_CHANNEL" if controlled_private_page else "CORPORATE_EMAIL"),
         value_proposition="DFM 与量产评估",
         conversion_action="DRAWING_UPLOAD",
         supporting_evidence=catalog_document["evidence_refs"],
@@ -575,6 +620,73 @@ def _study(organization: Organization, *, now):
     )
     binding = SearchProviderBinding.objects.get(organization=organization)
     scheduled_for = now
+    scheduled_rounds = (
+        (scheduled_for, scheduled_for + timedelta(microseconds=1))
+        if exact_two_rounds
+        else (
+            scheduled_for,
+            now + timedelta(days=1),
+            now + timedelta(days=2),
+        )
+    )
+    multiround_authority_document: dict[str, object] = {}
+    multiround_authority_hash = ""
+    if exact_two_rounds:
+        cycle_hash = provider_canonical_sha256(official_cycle).removeprefix("sha256:")
+        scheduled_round_strings = [
+            value.isoformat().replace("+00:00", "Z") for value in scheduled_rounds
+        ]
+        multiround_authority_document = {
+            "schema_version": "showra.growth.live-research-study-schedule-extension.v2",
+            "authority_ref": f"test-study-schedule-extension:{organization.id}",
+            "base_exact_preparation_ref": f"test-exact-preparation:{organization.id}",
+            "base_exact_preparation_receipt_hash": HASH_A,
+            "base_exact_preparation_request_hash": HASH_A,
+            "base_study_plan_ref": f"test-study-plan:{organization.id}",
+            "base_study_plan_hash": HASH_A,
+            "mandate_ref": f"growth-mandate:{mandate.id}:v{mandate.version}",
+            "mandate_version": mandate.version,
+            "mandate_content_hash": HASH_A,
+            "official_research_cycle_authority_ref": (
+                f"growth-mandate:{mandate.id}:v{mandate.version}:official-research-cycle"
+            ),
+            "official_research_cycle_authority_hash": cycle_hash,
+            "official_research_cycle_authority_document": official_cycle,
+            "query_plan_ref": f"test-query-plan:{organization.id}",
+            "query_plan_hash": HASH_A,
+            "query_plan_artifact_ref": f"test-query-artifact:{organization.id}",
+            "query_plan_artifact_hash": HASH_A,
+            "query_plan_application_ref": f"test-query-application:{organization.id}",
+            "query_plan_application_hash": HASH_A,
+            "query_plan_application_service_version": "test-v1",
+            "query_plan_application_policy_version": "test-v1",
+            "risk_review_artifact_ref": f"test-risk-artifact:{organization.id}",
+            "risk_review_hash": HASH_A,
+            "risk_review_application_ref": f"test-risk-application:{organization.id}",
+            "risk_review_application_hash": HASH_A,
+            "risk_review_application_service_version": "test-v1",
+            "risk_review_application_policy_version": "test-v1",
+            "product_snapshot_ref": f"growth-product-snapshot:{product.id}",
+            "product_snapshot_hash": product.content_hash.removeprefix("sha256:"),
+            "provider_binding_ref": f"search-provider-binding:{binding.id}",
+            "provider_binding_fingerprint": search_provider_binding_fingerprint(binding),
+            "source_policy_hash": binding.source_policy_hash,
+            "network_policy_hash": binding.network_policy_hash,
+            "geographic_regions": ["CN-JS"],
+            "planned_round_count": 2,
+            "scheduled_rounds": scheduled_round_strings,
+            "followup_round_count": 1,
+            "followup_operation_kind": "RELATED_ENTITY_OBSERVATION_BOUND_TARGET_SEARCH",
+            "followup_query_authority": "DERIVED_FROM_COMMITTED_RELATED_ENTITY_OBSERVATION",
+            "followup_region_policy": "SAME_FROZEN_STUDY_REGION",
+            "followup_product_policy": "SAME_FROZEN_PRODUCT_TERMS",
+            "followup_provider_policy": "SAME_FROZEN_OFFICIAL_PROVIDER",
+            "max_followup_pages": 1,
+            "budget_limit_micros": 0,
+            "customer_side_effect_count": 0,
+            "external_write_count": 0,
+        }
+        multiround_authority_hash = provider_canonical_sha256(multiround_authority_document)
     study = create_live_shadow_study(
         organization_id=organization.id,
         study_key=f"{organization.slug}-study",
@@ -584,22 +696,20 @@ def _study(organization: Organization, *, now):
         provider_binding_id=binding.id,
         mandate_id=mandate.id,
         runtime_binding_id=runtime.id,
-        planned_round_count=3,
+        planned_round_count=(2 if exact_two_rounds else 3),
         schedule_document={
             "rounds": [
-                {"round_number": 1, "scheduled_for": scheduled_for.isoformat()},
                 {
-                    "round_number": 2,
-                    "scheduled_for": (now + timedelta(days=1)).isoformat(),
-                },
-                {
-                    "round_number": 3,
-                    "scheduled_for": (now + timedelta(days=2)).isoformat(),
-                },
+                    "round_number": ordinal,
+                    "scheduled_for": value.isoformat(),
+                }
+                for ordinal, value in enumerate(scheduled_rounds, start=1)
             ]
         },
+        multiround_authority_document=multiround_authority_document,
+        multiround_authority_hash=multiround_authority_hash,
         initial_query_strategy_hash=HASH_A,
-        budget_limit_micros=10_000_000,
+        budget_limit_micros=(0 if exact_two_rounds or controlled_private_page else 10_000_000),
         admitted_at=now,
         expires_at=now + timedelta(days=3),
     )
@@ -705,7 +815,15 @@ def _resign_provider_receipt(document):
     return document
 
 
-def _commit_page(*, run, now, observations, page_ordinal=1):
+def _commit_page(
+    *,
+    run,
+    now,
+    observations,
+    page_ordinal=1,
+    reserved_cost_micros: int = 100,
+    actual_cost_micros: int = 80,
+):
     run.refresh_from_db()
     window_start = now.replace(second=0, microsecond=0)
     attempt = reserve_search_attempt(
@@ -715,7 +833,7 @@ def _commit_page(*, run, now, observations, page_ordinal=1):
         page_ordinal=page_ordinal,
         attempt_ordinal=1,
         request_cursor=None if page_ordinal == 1 else run.output_cursor,
-        reserved_cost_micros=100,
+        reserved_cost_micros=reserved_cost_micros,
         quota_window_start=window_start,
         quota_window_end=window_start + timedelta(minutes=1),
         quota_request_limit=10,
@@ -743,7 +861,7 @@ def _commit_page(*, run, now, observations, page_ordinal=1):
         search_attempt_id=attempt.id,
         result_page=result_page,
         receipt_verifier=_RECEIPT_VERIFIERS[run.provider_binding_id],
-        actual_cost_micros=80,
+        actual_cost_micros=actual_cost_micros,
     )
 
 

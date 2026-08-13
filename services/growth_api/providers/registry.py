@@ -37,9 +37,13 @@ from .contracts import (
     canonical_sha256,
 )
 from .live_account_discovery_contracts import (
+    LiveAccountDiscoveryCapabilitiesV2,
     LiveAccountDiscoveryExecutionRequestV1,
+    LiveAccountDiscoveryExecutionRequestV2,
     LiveAccountDiscoveryProviderV1,
+    LiveAccountDiscoveryProviderV2,
     LiveAccountDiscoveryResultPageV1,
+    LiveAccountDiscoveryResultPageV2,
 )
 from .live_search_contracts import (
     LiveSearchCapabilitiesV1,
@@ -51,9 +55,13 @@ from .live_search_contracts import (
 )
 from .live_source_fetch_contracts import (
     LiveSourceFetchProviderV1,
+    LiveSourceFetchProviderV2,
     SourceFetchProviderConfigV1,
+    SourceFetchProviderConfigV2,
     SourceFetchRequestV1,
+    SourceFetchRequestV2,
     SourceFetchSnapshotV1,
+    SourceFetchSnapshotV2,
     SourcePolicyState,
 )
 from .pii_safety import contains_personal_data_in_identifier
@@ -360,11 +368,17 @@ ProviderInstance = (
     SearchProvider
     | LiveSearchProviderV1
     | LiveSourceFetchProviderV1
+    | LiveSourceFetchProviderV2
     | ChannelProvider
     | ShowraPageProvider
     | EventProvider
 )
-RegistryCapabilities = ProviderCapabilities | LiveSearchCapabilitiesV1 | SourceFetchProviderConfigV1
+RegistryCapabilities = (
+    ProviderCapabilities
+    | LiveSearchCapabilitiesV1
+    | SourceFetchProviderConfigV1
+    | SourceFetchProviderConfigV2
+)
 
 
 class _ProviderSlot:
@@ -380,13 +394,29 @@ class _PinnedLiveSearchProvider:
         self,
         provider: LiveSearchProviderV1,
         capabilities: LiveSearchCapabilitiesV1,
+        discovery_capabilities_v2: LiveAccountDiscoveryCapabilitiesV2 | None = None,
     ) -> None:
         self._provider = provider
         self._capabilities = capabilities
         self._capabilities_hash = canonical_sha256(capabilities)
+        self._discovery_capabilities_v2 = discovery_capabilities_v2
+        self._discovery_capabilities_hash_v2 = (
+            canonical_sha256(discovery_capabilities_v2)
+            if discovery_capabilities_v2 is not None
+            else None
+        )
 
     def capabilities(self) -> LiveSearchCapabilitiesV1:
         return self._capabilities
+
+    def account_discovery_capabilities_v2(self) -> LiveAccountDiscoveryCapabilitiesV2:
+        capabilities = self._discovery_capabilities_v2
+        if capabilities is None:
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_V2_PROVIDER_UNSUPPORTED",
+                "pinned LIVE provider does not implement account discovery V2",
+            )
+        return capabilities
 
     def search(self, request: LiveSearchExecutionRequestV1) -> LiveSearchResultPageV1:
         self.assert_pinned()
@@ -489,6 +519,75 @@ class _PinnedLiveSearchProvider:
             )
         return result
 
+    def discover_accounts_v2(
+        self,
+        request: LiveAccountDiscoveryExecutionRequestV2,
+    ) -> LiveAccountDiscoveryResultPageV2:
+        """Pinned V2 call gate for one exact Agent-owned query variant."""
+
+        self.assert_discovery_v2_pinned()
+        capabilities_hash = self._discovery_capabilities_hash_v2
+        if capabilities_hash is None or not isinstance(
+            self._provider,
+            LiveAccountDiscoveryProviderV2,
+        ):
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_V2_PROVIDER_UNSUPPORTED",
+                "pinned LIVE provider does not implement account discovery V2",
+            )
+        try:
+            validated_request = LiveAccountDiscoveryExecutionRequestV2.model_validate(
+                request.model_dump(mode="python")
+            )
+        except (AttributeError, ValidationError) as exc:
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_V2_REQUEST_INVALID",
+                "LIVE account discovery V2 request failed the pinned registry boundary",
+            ) from exc
+        if validated_request.provider_capabilities_hash != capabilities_hash:
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_V2_PROVIDER_BINDING_MISMATCH",
+                "LIVE account discovery V2 request does not match pinned capabilities",
+            )
+        result = self._provider.discover_accounts_v2(validated_request)
+        self.assert_discovery_v2_pinned()
+        query = validated_request.query
+        if (
+            result.query_id != query.query_id
+            or result.query_plan_ref != query.query_plan_ref
+            or result.query_plan_hash != query.query_plan_hash
+            or result.query_plan_artifact_ref != query.query_plan_artifact_ref
+            or result.query_plan_artifact_hash != query.query_plan_artifact_hash
+            or result.variant_id != query.variant_id
+            or result.search_attempt_ref != validated_request.search_attempt_ref
+            or result.provider_binding_ref != validated_request.provider_binding_ref
+            or result.request_nonce != validated_request.request_nonce
+            or result.provider_capabilities_hash != capabilities_hash
+            or result.query_hash != validated_request.query_hash
+            or not self._provider.verify_account_discovery_receipt_v2(result)
+        ):
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_V2_RECEIPT_INVALID",
+                "LIVE account discovery V2 result failed exact lineage verification",
+            )
+        return result
+
+    def verify_account_discovery_receipt_v2(
+        self,
+        page: LiveAccountDiscoveryResultPageV2,
+    ) -> bool:
+        self.assert_discovery_v2_pinned()
+        capabilities_hash = self._discovery_capabilities_hash_v2
+        if capabilities_hash is None or not isinstance(
+            self._provider,
+            LiveAccountDiscoveryProviderV2,
+        ):
+            return False
+        return (
+            page.provider_capabilities_hash == capabilities_hash
+            and self._provider.verify_account_discovery_receipt_v2(page)
+        )
+
     def fetch(self, source: LiveSearchSourceRefV1) -> LiveSourceDocumentV1:
         self.assert_pinned()
         result = self._provider.fetch(source)
@@ -509,6 +608,33 @@ class _PinnedLiveSearchProvider:
             raise ProviderRegistryError(
                 "LIVE_PROVIDER_CAPABILITY_DRIFT",
                 "LIVE Search capabilities changed after registry admission",
+            )
+
+    def assert_discovery_v2_pinned(self) -> None:
+        """Pin V2 independently so legacy V1 replay does not acquire new semantics."""
+
+        self.assert_pinned()
+        if self._discovery_capabilities_v2 is None or not isinstance(
+            self._provider,
+            LiveAccountDiscoveryProviderV2,
+        ):
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_V2_CAPABILITY_DRIFT",
+                "LIVE provider lost its account discovery V2 protocol",
+            )
+        try:
+            current_discovery = LiveAccountDiscoveryCapabilitiesV2.model_validate(
+                self._provider.account_discovery_capabilities_v2().model_dump(mode="python")
+            )
+        except (AttributeError, ValidationError) as exc:
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_V2_CAPABILITY_DRIFT",
+                "account discovery V2 capabilities are no longer valid",
+            ) from exc
+        if canonical_sha256(current_discovery) != self._discovery_capabilities_hash_v2:
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_V2_CAPABILITY_DRIFT",
+                "account discovery V2 capabilities changed after registry admission",
             )
 
 
@@ -577,6 +703,76 @@ class _PinnedLiveSourceFetchProvider:
             raise ProviderRegistryError(
                 "LIVE_PROVIDER_CAPABILITY_DRIFT",
                 "LIVE SourceFetch capabilities changed after registry admission",
+            )
+
+
+class _PinnedLiveSourceFetchProviderV2:
+    """V2 transport gate pinned to one admitted config and signed receipt key."""
+
+    def __init__(
+        self,
+        provider: LiveSourceFetchProviderV2,
+        capabilities: SourceFetchProviderConfigV2,
+    ) -> None:
+        self._provider = provider
+        self._capabilities = capabilities
+        self._capabilities_hash = canonical_sha256(capabilities)
+
+    def capabilities(self) -> SourceFetchProviderConfigV2:
+        return self._capabilities
+
+    def fetch(self, request: SourceFetchRequestV2) -> SourceFetchSnapshotV2:
+        self.assert_pinned()
+        try:
+            validated_request = SourceFetchRequestV2.model_validate_json(request.model_dump_json())
+        except (AttributeError, ValidationError) as exc:
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_V2_REQUEST_INVALID",
+                "source-fetch V2 request failed the pinned registry boundary",
+            ) from exc
+        result = self._provider.fetch(validated_request)
+        self.assert_pinned()
+        if (
+            not isinstance(result, SourceFetchSnapshotV2)
+            or result.provider_config_hash != self._capabilities.config_hash
+            or result.request_id != validated_request.request_id
+            or result.fetch_attempt_ref != validated_request.fetch_attempt_ref
+            or result.provider_binding_ref != validated_request.provider_binding_ref
+            or result.discovery_source_id != validated_request.discovery_source_id
+            or result.origin_source_id != validated_request.origin_source_id
+            or result.source_ref != validated_request.source_ref
+            or result.source_ref_document_hash != validated_request.source_ref_document_hash
+            or result.source_uri != validated_request.source_uri
+            or not self._provider.verify_receipt(result)
+        ):
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_V2_RECEIPT_INVALID",
+                "source-fetch V2 result failed exact provider-binding verification",
+            )
+        return result
+
+    def verify_receipt(self, snapshot: SourceFetchSnapshotV2) -> bool:
+        self.assert_pinned()
+        return (
+            isinstance(snapshot, SourceFetchSnapshotV2)
+            and snapshot.provider_config_hash == self._capabilities.config_hash
+            and self._provider.verify_receipt(snapshot)
+        )
+
+    def assert_pinned(self) -> None:
+        try:
+            current = SourceFetchProviderConfigV2.model_validate(
+                self._provider.capabilities().model_dump(mode="python")
+            )
+        except (AttributeError, ValidationError) as exc:
+            raise ProviderRegistryError(
+                "LIVE_PROVIDER_CAPABILITY_DRIFT",
+                "LIVE SourceFetch V2 capabilities are no longer valid",
+            ) from exc
+        if canonical_sha256(current) != self._capabilities_hash:
+            raise ProviderRegistryError(
+                "LIVE_PROVIDER_CAPABILITY_DRIFT",
+                "LIVE SourceFetch V2 capabilities changed after registry admission",
             )
 
 
@@ -689,9 +885,57 @@ class ProviderRegistry:
                 "LIVE_SHADOW_SEARCH_PROVIDER_LIMIT",
                 "LIVE Shadow admits exactly one Search provider",
             )
+        discovery_capabilities_v2: LiveAccountDiscoveryCapabilitiesV2 | None = None
+        if isinstance(provider, LiveAccountDiscoveryProviderV2):
+            try:
+                discovery_capabilities_v2 = LiveAccountDiscoveryCapabilitiesV2.model_validate(
+                    provider.account_discovery_capabilities_v2().model_dump(mode="python")
+                )
+            except (AttributeError, ValidationError) as exc:
+                raise ProviderRegistryError(
+                    "LIVE_ACCOUNT_DISCOVERY_V2_CAPABILITIES_INVALID",
+                    "account discovery V2 capabilities failed the frozen contract",
+                ) from exc
+            v1_policies_by_source = {
+                policy.source_id: policy for policy in capabilities.source_policies
+            }
+            v2_policies_by_source = {
+                policy.source_id: policy for policy in discovery_capabilities_v2.source_policies
+            }
+            policy_identity_exclusions = {"policy_version", "allowed_purposes"}
+            source_policy_identity_matches = (
+                v1_policies_by_source.keys() == v2_policies_by_source.keys()
+                and all(
+                    v1_policies_by_source[source_id].model_dump(
+                        mode="json",
+                        exclude=policy_identity_exclusions,
+                    )
+                    == v2_policies_by_source[source_id].model_dump(
+                        mode="json",
+                        exclude=policy_identity_exclusions,
+                    )
+                    for source_id in v1_policies_by_source
+                )
+            )
+            if (
+                discovery_capabilities_v2.descriptor != capabilities.descriptor
+                or not source_policy_identity_matches
+                or discovery_capabilities_v2.response_receipt_key_id
+                != capabilities.response_receipt_key_id
+                or discovery_capabilities_v2.response_receipt_key_version
+                != capabilities.response_receipt_key_version
+            ):
+                raise ProviderRegistryError(
+                    "LIVE_ACCOUNT_DISCOVERY_V2_CAPABILITIES_MISMATCH",
+                    "account discovery V2 must share the registered provider/source/key identity",
+                )
         self._register(
             self._search,
-            _PinnedLiveSearchProvider(provider, capabilities),
+            _PinnedLiveSearchProvider(
+                provider,
+                capabilities,
+                discovery_capabilities_v2,
+            ),
             capabilities,
             ProviderKind.SEARCH,
         )
@@ -778,6 +1022,82 @@ class ProviderRegistry:
         self._source_fetch.capabilities[provider_id] = capabilities
         self._source_fetch_admissions[provider_id] = admission
 
+    def register_live_source_fetch_v2(
+        self,
+        provider: LiveSourceFetchProviderV2,
+        *,
+        admission: SourceFetchAdmissionRecordV1,
+    ) -> None:
+        """Admit the V2 official-document transport without widening V1 replay."""
+
+        if self.purpose is not RegistryPurpose.LIVE_SHADOW_READ_ONLY:
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_PURPOSE_MISMATCH",
+                "versioned source fetch is admitted only by a read-only Shadow registry",
+            )
+        if self._sealed:
+            raise ProviderRegistryError(
+                "PROVIDER_REGISTRY_SEALED",
+                "provider registry is sealed",
+            )
+        if not isinstance(provider, LiveSourceFetchProviderV2):
+            self._wrong_protocol(ProviderKind.SOURCE_FETCH)
+        try:
+            capabilities = SourceFetchProviderConfigV2.model_validate(
+                provider.capabilities().model_dump(mode="python")
+            )
+        except (AttributeError, ValidationError) as exc:
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_V2_CAPABILITIES_INVALID",
+                "source-fetch V2 capabilities failed the frozen read-only contract",
+            ) from exc
+        verifier = self._source_fetch_admission_verifier
+        if verifier is None:
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_ADMISSION_VERIFIER_REQUIRED",
+                "source fetch is disabled until an independent admission verifier is configured",
+            )
+        admission = verifier.verify(admission)
+        if (
+            admission.provider_id != capabilities.provider_id
+            or admission.provider_version != capabilities.provider_version
+            or admission.origin_source_id != capabilities.origin_source_id
+            or admission.provider_config_hash != capabilities.config_hash
+            or admission.source_policy_hash != capabilities.source_policy_hash
+            or admission.network_policy_hash != capabilities.network_policy_hash
+        ):
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_ADMISSION_MISMATCH",
+                "control-plane admission does not match the exact source-fetch binding",
+            )
+        if capabilities.policy_state is not SourcePolicyState.SOURCE_POLICY_FROZEN:
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_POLICY_UNFROZEN",
+                "source fetch cannot enter a callable registry before policy freeze",
+            )
+        if capabilities.customer_side_effects:
+            raise ProviderRegistryError(
+                "LIVE_SHADOW_SIDE_EFFECT_PROVIDER_FORBIDDEN",
+                "LIVE Shadow rejects every customer-side-effect provider",
+            )
+        if capabilities.network_policy_hash != self.network_policy_hash:
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_NETWORK_POLICY_MISMATCH",
+                "source fetch must bind to the registry network policy",
+            )
+        if self._source_fetch.providers:
+            raise ProviderRegistryError(
+                "LIVE_SHADOW_SOURCE_FETCH_PROVIDER_LIMIT",
+                "LIVE Shadow admits at most one SourceFetch provider",
+            )
+        provider_id = capabilities.provider_id
+        self._source_fetch.providers[provider_id] = _PinnedLiveSourceFetchProviderV2(
+            provider,
+            capabilities,
+        )
+        self._source_fetch.capabilities[provider_id] = capabilities
+        self._source_fetch_admissions[provider_id] = admission
+
     def register_page(self, provider: ShowraPageProvider) -> None:
         self._reject_non_search_in_shadow(ProviderKind.SHOWRA_PAGE)
         if not isinstance(provider, ShowraPageProvider):
@@ -825,6 +1145,19 @@ class ProviderRegistry:
         provider.assert_pinned()
         return provider
 
+    def live_account_discovery_v2(self, provider_id: str) -> LiveAccountDiscoveryProviderV2:
+        """Resolve a sealed provider through the separately pinned V2 capability."""
+
+        provider = self.live_search(provider_id)
+        if not isinstance(provider, _PinnedLiveSearchProvider):
+            raise ProviderRegistryError(
+                "LIVE_ACCOUNT_DISCOVERY_V2_CONTRACT_MISMATCH",
+                "LIVE Search registry slot lost its pinned V2 call gate",
+            )
+        provider.account_discovery_capabilities_v2()
+        provider.assert_discovery_v2_pinned()
+        return provider
+
     def live_source_fetch(self, provider_id: str) -> LiveSourceFetchProviderV1:
         if self.purpose is not RegistryPurpose.LIVE_SHADOW_READ_ONLY:
             raise ProviderRegistryError(
@@ -841,6 +1174,42 @@ class ProviderRegistry:
             raise ProviderRegistryError(
                 "LIVE_SOURCE_FETCH_CAPABILITIES_INVALID",
                 "LIVE SourceFetch registry slot lost its pinned call gate",
+            )
+        verifier = self._source_fetch_admission_verifier
+        if verifier is None:
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_ADMISSION_VERIFIER_REQUIRED",
+                "source fetch is disabled until an independent admission verifier is configured",
+            )
+        try:
+            admission = self._source_fetch_admissions[provider_id]
+        except KeyError as exc:
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_ADMISSION_REQUIRED",
+                "LIVE SourceFetch registry slot lost its control-plane admission",
+            ) from exc
+        verifier.verify(admission)
+        provider.assert_pinned()
+        return provider
+
+    def live_source_fetch_v2(self, provider_id: str) -> LiveSourceFetchProviderV2:
+        """Resolve an admitted V2 fetcher only after seal and admission recheck."""
+
+        if self.purpose is not RegistryPurpose.LIVE_SHADOW_READ_ONLY:
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_PURPOSE_MISMATCH",
+                "source fetch is available only in a read-only Shadow registry",
+            )
+        if not self._sealed:
+            raise ProviderRegistryError(
+                "PROVIDER_REGISTRY_NOT_SEALED",
+                "LIVE Shadow providers are not callable until the registry is sealed",
+            )
+        provider = self._resolve(self._source_fetch, provider_id, ProviderKind.SOURCE_FETCH)
+        if not isinstance(provider, _PinnedLiveSourceFetchProviderV2):
+            raise ProviderRegistryError(
+                "LIVE_SOURCE_FETCH_V2_CAPABILITIES_INVALID",
+                "LIVE SourceFetch registry slot lost its pinned V2 call gate",
             )
         verifier = self._source_fetch_admission_verifier
         if verifier is None:
@@ -915,7 +1284,10 @@ class ProviderRegistry:
             self._event,
         ):
             for provider_id, capabilities in slot.capabilities.items():
-                if isinstance(capabilities, SourceFetchProviderConfigV1):
+                if isinstance(
+                    capabilities,
+                    (SourceFetchProviderConfigV1, SourceFetchProviderConfigV2),
+                ):
                     provider_version = capabilities.provider_version
                     provider_kind = ProviderKind.SOURCE_FETCH
                 else:
@@ -1123,7 +1495,10 @@ class ProviderRegistry:
                 "policy_state": capabilities.policy_state.value,
             }
             for capabilities in self._source_fetch.capabilities.values()
-            if isinstance(capabilities, SourceFetchProviderConfigV1)
+            if isinstance(
+                capabilities,
+                (SourceFetchProviderConfigV1, SourceFetchProviderConfigV2),
+            )
         ]
         return canonical_sha256(policies) if policies else None
 

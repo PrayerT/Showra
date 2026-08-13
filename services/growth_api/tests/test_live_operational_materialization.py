@@ -22,6 +22,7 @@ from portfolio.live_operational_services import (
     LiveOperationalMaterializationError,
     LiveOperationalPermissionDenied,
     LiveOperationalScopeError,
+    _assert_research_only_mandate,
     materialize_live_operational_product_truth,
 )
 from portfolio.models import (
@@ -36,14 +37,19 @@ from portfolio.models import (
 from team_runtime.models import (
     TeamRun,
 )
-from teams.live_shadow_services import LIVE_SHADOW_RESEARCH_SCOPE, authorize_live_shadow_research
+from teams.live_research_team_services import authorize_and_start_live_research_team
+from teams.live_shadow_services import (
+    LIVE_RESEARCH_TEAM_SCOPE_V2,
+    LIVE_SHADOW_RESEARCH_SCOPE,
+    authorize_live_shadow_research,
+)
 from teams.models import CompanyGrowthTeam, ExecutionMode, GrowthMandate, MandateStatus, TeamStatus
 from tests.test_live_readiness_materialization import _gateway, _operator
 
 pytestmark = pytest.mark.django_db
 
 
-def _live_graph(*, slug: str = "live-operational"):
+def _live_graph(*, slug: str = "live-operational", agent_led: bool = False):
     organization, actor, link = _operator(slug)
     Membership.objects.filter(organization=organization, user=actor).update(
         role=OrganizationRole.ORG_ADMIN
@@ -63,7 +69,9 @@ def _live_graph(*, slug: str = "live-operational"):
         organization=organization,
         company_growth_team=team,
         execution_mode=ExecutionMode.LIVE,
-        portfolio_scope=dict(LIVE_SHADOW_RESEARCH_SCOPE),
+        portfolio_scope=(
+            LIVE_RESEARCH_TEAM_SCOPE_V2 if agent_led else dict(LIVE_SHADOW_RESEARCH_SCOPE)
+        ),
         allowed_product_ids=sorted(product_ids),
         excluded_product_ids=[],
         allowed_regions=["CN-JS"],
@@ -87,12 +95,22 @@ def _live_graph(*, slug: str = "live-operational"):
         expires_at=now + timezone.timedelta(days=7),
         status=MandateStatus.DRAFT,
     )
-    provisioned = authorize_live_shadow_research(
-        organization=organization,
-        mandate_id=mandate.id,
-        actor=actor,
-        idempotency_key=f"authorize-{uuid4()}",
-        request_id=f"authorize-{slug}",
+    provisioned = (
+        authorize_and_start_live_research_team(
+            organization=organization,
+            mandate_id=mandate.id,
+            actor=actor,
+            idempotency_key=f"authorize-{uuid4()}",
+            request_id=f"authorize-{slug}",
+        )
+        if agent_led
+        else authorize_live_shadow_research(
+            organization=organization,
+            mandate_id=mandate.id,
+            actor=actor,
+            idempotency_key=f"authorize-{uuid4()}",
+            request_id=f"authorize-{slug}",
+        )
     )
     mandate = provisioned.mandate
     binding = provisioned.runtime_binding
@@ -197,6 +215,60 @@ def test_materializes_fresh_standard_live_truth_with_zero_customer_side_effects(
     assert ProspectJourney.objects.filter(organization=organization).count() == 0
     assert PersonalizedPageVersion.objects.filter(organization=organization).count() == 0
     assert DeliveryAttempt.objects.filter(organization=organization).count() == 0
+
+
+def test_agent_led_official_document_scope_materializes_without_enabling_source_fetch() -> None:
+    organization, actor, gateway, mandate, binding = _live_graph(
+        slug="live-operational-official-document",
+        agent_led=True,
+    )
+
+    result = _materialize(
+        organization=organization,
+        actor=actor,
+        gateway=gateway,
+        mandate=mandate,
+        binding=binding,
+        key="official-document-scope",
+    )
+
+    assert result.created is True
+    assert mandate.portfolio_scope["source_fetch"] is False
+    assert result.source_fetch_count == 0
+    assert result.page_publish_count == 0
+    assert result.delivery_count == 0
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        ("extra", False),
+        ("allowed_hosts", ["example.com"]),
+        ("max_fetches_per_search", 7),
+    ),
+)
+def test_operational_scope_rejects_official_document_authority_drift(
+    field: str,
+    value: object,
+) -> None:
+    _, _, _, mandate, _ = _live_graph(
+        slug=f"live-operational-official-drift-{field.replace('_', '-')}",
+        agent_led=True,
+    )
+    scope = {
+        **mandate.portfolio_scope,
+        "official_public_document_fetch": {
+            **mandate.portfolio_scope["official_public_document_fetch"],
+        },
+    }
+    if field == "extra":
+        scope[field] = value
+    else:
+        scope["official_public_document_fetch"][field] = value
+    mandate.portfolio_scope = scope
+
+    with pytest.raises(LiveOperationalScopeError):
+        _assert_research_only_mandate(mandate, checked_at=timezone.now())
 
 
 def test_exact_replay_returns_existing_graph_without_catalog_calls() -> None:

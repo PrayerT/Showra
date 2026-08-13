@@ -24,7 +24,10 @@ from team_runtime.serializers import (
     TeamRuntimeBindingSerializer,
 )
 
-from .live_shadow_services import authorize_live_shadow_research
+from .live_research_team_services import (
+    authorize_and_start_live_research_cycle_cutover,
+    authorize_and_start_live_research_team,
+)
 from .models import MandateStatus
 from .selectors import get_current_team, get_mandate, list_mandates
 from .serializers import (
@@ -369,7 +372,7 @@ class GrowthMandateAuthorizeAndStartView(OrganizationAPIView):
 
 
 class GrowthMandateAuthorizeLiveResearchView(OrganizationAPIView):
-    """Activate one fail-closed LIVE research mandate without starting customer work."""
+    """Start the Agent-led, read-only nine-role LIVE research runtime."""
 
     def post(self, request, mandate_id):
         _require_admin(request)
@@ -379,7 +382,14 @@ class GrowthMandateAuthorizeLiveResearchView(OrganizationAPIView):
             list_mandates(organization_id=request.organization.id),
             pk=mandate_id,
         )
-        result = authorize_live_shadow_research(
+        start_service = authorize_and_start_live_research_team
+        if (
+            mandate.status == MandateStatus.DRAFT
+            and mandate.supersedes_id is not None
+            and mandate.supersedes.status == MandateStatus.ACTIVE
+        ):
+            start_service = authorize_and_start_live_research_cycle_cutover
+        result = start_service(
             organization=request.organization,
             mandate_id=mandate.id,
             actor=request.user,
@@ -390,8 +400,11 @@ class GrowthMandateAuthorizeLiveResearchView(OrganizationAPIView):
             {
                 "mandate": GrowthMandateReadSerializer(result.mandate).data,
                 "runtime_binding": TeamRuntimeBindingSerializer(result.runtime_binding).data,
+                "command": RuntimeCommandSerializer(result.runtime_command).data,
+                "team_run_ref": result.supervisor_input.initial_run_input.team_run_id,
+                "runtime_lane": "AGENT_LED_LIVE_RESEARCH_V2",
             },
-            status=status.HTTP_201_CREATED if result.created else status.HTTP_200_OK,
+            status=status.HTTP_202_ACCEPTED if result.created else status.HTTP_200_OK,
         )
 
 

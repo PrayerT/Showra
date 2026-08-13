@@ -61,6 +61,22 @@ def test_dry_run_agent_worker_disables_repository_dotenv_loading():
     assert "env -i" in worker_source
 
 
+def test_live_research_worker_disables_dotenv_and_sanitizes_process_environment():
+    settings_source = (GROWTH_ROOT / "config" / "settings.py").read_text()
+    worker_source = (
+        GROWTH_ROOT.parents[1] / "scripts" / "growth" / "live-research-worker.sh"
+    ).read_text()
+
+    assert '"run_growth_live_research_worker" in sys.argv' in settings_source
+    assert '"GROWTH_EXECUTION_MODE=LIVE"' in worker_source
+    assert '"GROWTH_DISABLE_DOTENV=1"' in worker_source
+    assert '"DJANGO_SETTINGS_MODULE=config.settings"' in worker_source
+    assert "django.setup()" in worker_source
+    assert "env -i" in worker_source
+    assert "GROWTH_LIVE_SEARCH_PROVIDER" not in worker_source
+    assert "GROWTH_SMTP_ENABLED" not in worker_source
+
+
 def test_live_dispatch_reservation_has_one_public_atomic_issuer_boundary():
     services_source = (GROWTH_ROOT / "market_research" / "services.py").read_text()
     assert "def reserve_production_search_dispatch(" in services_source

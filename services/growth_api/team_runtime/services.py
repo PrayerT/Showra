@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from audit.models import ActorType, AuditEvent
@@ -66,6 +67,21 @@ def _uuid(value: Any, *, field: str) -> uuid.UUID:
         return uuid.UUID(str(value))
     except (TypeError, ValueError) as exc:
         raise RuntimePersistenceConflict(f"invalid {field}") from exc
+
+
+def _uuid_reference(value: Any, *, prefix: str, field: str) -> uuid.UUID:
+    """Parse either a canonical UUID or one exact versioned-runtime ref."""
+
+    rendered = str(value)
+    marker = f"{prefix}:"
+    if rendered.startswith(marker):
+        rendered = rendered.removeprefix(marker)
+        if ":" in rendered:
+            raise RuntimePersistenceConflict(f"invalid {field}")
+    parsed = _uuid(rendered, field=field)
+    if rendered != str(parsed):
+        raise RuntimePersistenceConflict(f"invalid {field}")
+    return parsed
 
 
 def _canonical_hash(payload: Mapping[str, Any]) -> str:
@@ -481,9 +497,24 @@ def apply_supervisor_snapshot(
         TeamRuntimeBinding.objects.select_for_update().select_related("team").get(pk=binding_id)
     )
     if (
-        str(binding.organization_id) != str(payload.get("organization_id"))
-        or str(binding.team_id) != str(payload.get("team_id"))
-        or str(binding.id) != str(payload.get("runtime_binding_id"))
+        _uuid_reference(
+            payload.get("organization_id"),
+            prefix="organization",
+            field="organization_id",
+        )
+        != binding.organization_id
+        or _uuid_reference(
+            payload.get("team_id"),
+            prefix="company-growth-team",
+            field="team_id",
+        )
+        != binding.team_id
+        or _uuid_reference(
+            payload.get("runtime_binding_id"),
+            prefix="runtime-binding",
+            field="runtime_binding_id",
+        )
+        != binding.id
         or binding.activation_epoch != payload.get("activation_epoch")
         or binding.generation != payload.get("binding_generation")
     ):
@@ -493,6 +524,9 @@ def apply_supervisor_snapshot(
     observed_by_runtime = {
         "STARTING": RuntimeObservedState.STARTING,
         "RUNNING": RuntimeObservedState.RUNNING,
+        # The Agent-led LIVE Supervisor is healthy and idle while waiting for
+        # an evidence/timer/manual wake; PostgreSQL observes that as RUNNING.
+        "WAITING": RuntimeObservedState.RUNNING,
         "DRAINING": RuntimeObservedState.DRAINING,
         "PAUSED": RuntimeObservedState.PAUSED,
         "STOPPING": RuntimeObservedState.STOPPING,
@@ -583,12 +617,21 @@ def apply_supervisor_snapshot(
             team.degraded_reason = "TEMPORAL_SUPERVISOR_DEGRADED"
         else:
             team.status = TeamStatus.ACTIVE
+            if observed_state in {
+                RuntimeObservedState.STARTING,
+                RuntimeObservedState.RUNNING,
+            }:
+                team.degraded_reason = ""
     binding.save(update_fields=update_fields)
     if binding_is_active:
         snapshot_team_run_id = payload.get("last_team_run_id")
         if snapshot_team_run_id:
             projected_run = TeamRun.objects.filter(
-                pk=_uuid(snapshot_team_run_id, field="last_team_run_id"),
+                pk=_uuid_reference(
+                    snapshot_team_run_id,
+                    prefix="team-run",
+                    field="last_team_run_id",
+                ),
                 organization_id=binding.organization_id,
                 team_id=binding.team_id,
                 runtime_binding=binding,
@@ -620,11 +663,19 @@ def apply_supervisor_snapshot(
         )
     acknowledged_commands = RuntimeCommand.objects.filter(
         runtime_binding=binding,
-        expected_state=observed_state,
         status=RuntimeCommandStatus.DELIVERED,
     )
     if causal_ordering_enabled:
-        acknowledged_commands = acknowledged_commands.filter(domain_revision__lte=snapshot_revision)
+        acknowledged_commands = acknowledged_commands.filter(
+            Q(expected_state=observed_state)
+            | Q(
+                command_type=RuntimeCommandType.WAKE,
+                expected_state="WAKE_ACCEPTED",
+            ),
+            domain_revision__lte=snapshot_revision,
+        )
+    else:
+        acknowledged_commands = acknowledged_commands.filter(expected_state=observed_state)
     acknowledged_commands.update(status=RuntimeCommandStatus.APPLIED, applied_at=now)
 
 

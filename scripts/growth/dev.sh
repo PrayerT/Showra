@@ -22,7 +22,7 @@ cleanup() {
 
   if [ "${#process_ids[@]}" -gt 0 ]; then
     echo
-    echo "正在停止 Growth API、Celery Worker、两个 Agent Worker 和 Web..."
+    echo "正在停止 Growth API、Celery Worker、Growth Runtime Workers 和 Web..."
     for process_id in "${process_ids[@]}"; do
       kill "$process_id" 2>/dev/null || true
     done
@@ -59,6 +59,21 @@ run_company_worker() {
   exec "$repo_dir/scripts/growth/company-worker.sh" run
 }
 
+run_live_research_worker() {
+  exec "$repo_dir/scripts/growth/live-research-worker.sh" run
+}
+
+validate_live_research_worker_mode() {
+  case "$GROWTH_LIVE_RESEARCH_WORKER_MODE" in
+    required|disabled)
+      ;;
+    *)
+      echo "GROWTH_LIVE_RESEARCH_WORKER_MODE 只允许 required 或 disabled。" >&2
+      exit 2
+      ;;
+  esac
+}
+
 run_web() {
   cd "$repo_dir"
   exec npm run dev:growth
@@ -78,6 +93,7 @@ require_command docker
 require_command make
 require_command npm
 require_command uv
+validate_live_research_worker_mode
 
 cd "$repo_dir"
 
@@ -90,11 +106,17 @@ make growth-bootstrap
 echo "[3/5] 执行 Growth 数据库迁移"
 make growth-migrate
 
-echo "[4/5] 启动 Growth API、Celery Worker、Runtime Probe、Company Worker 和 Web"
+echo "[4/5] 启动 Growth API、Celery Worker、Runtime Probe、Company OFFLINE_REPLAY 和 Web"
 start_process run_api
 start_process run_worker
 start_process run_agent_worker
 start_process run_company_worker
+if [ "$GROWTH_LIVE_RESEARCH_WORKER_MODE" = "required" ]; then
+  echo "      LIVE research root/product-truth/team Worker：必需（缺获准模型或 Catalog 签名配置将失败关闭）"
+  start_process run_live_research_worker
+else
+  echo "      ⚠ LIVE research Worker 已由 GROWTH_LIVE_RESEARCH_WORKER_MODE=disabled 显式禁用；真实买家 E2E 未就绪。" >&2
+fi
 start_process run_web
 
 echo "[5/5] 执行 Growth 完整运行时冒烟检查"
@@ -104,8 +126,9 @@ echo
 echo "Showra Growth 已就绪："
 echo "  Web: http://localhost:5174"
 echo "  API: http://localhost:8001/api/v1/growth/health/live"
-echo "  Temporal: $GROWTH_TEMPORAL_ADDRESS ($GROWTH_TEMPORAL_NAMESPACE)"
-echo "按 Ctrl+C 停止 API、Celery Worker、两个 Agent Worker 和 Web；基础设施将继续运行。"
+echo "  Temporal DRY_RUN: $GROWTH_TEMPORAL_ADDRESS ($GROWTH_TEMPORAL_NAMESPACE)"
+echo "  Temporal LIVE Shadow: $GROWTH_TEMPORAL_ADDRESS ($GROWTH_LIVE_RESEARCH_TEMPORAL_NAMESPACE)"
+echo "按 Ctrl+C 停止 API、Celery Worker、Growth Runtime Workers 和 Web；基础设施将继续运行。"
 
 while true; do
   for index in "${!process_ids[@]}"; do

@@ -1,4 +1,4 @@
-"""LLM provider selection: offline determinism by default, DeepSeek on request.
+"""LLM provider selection for offline, DeepSeek, and DashScope Qwen lanes.
 
 Test models stay deterministic (the project gate requires explicit mocks in
 tests); these tests only verify the selection and fail-closed behaviour of
@@ -11,8 +11,15 @@ import pytest
 from pydantic_ai.models.function import FunctionModel
 
 from growth_runtime.llm import (
+    DEFAULT_DASHSCOPE_BASE_URL,
+    DEFAULT_DASHSCOPE_MODEL,
+    LLM_PROVIDER_DASHSCOPE,
     LLM_PROVIDER_DEEPSEEK,
     LLM_PROVIDER_OFFLINE,
+    is_approved_live_llm_provider,
+    llm_api_key,
+    llm_base_url,
+    llm_model,
     real_model_or,
 )
 
@@ -25,6 +32,7 @@ def _set_llm_settings(monkeypatch, *, provider: str, api_key: str = "") -> None:
     """llm.py 只读 os.environ（Temporal workflow 沙箱禁止 LazySettings）。"""
     monkeypatch.setenv("GROWTH_LLM_PROVIDER", provider)
     monkeypatch.setenv("GROWTH_LLM_API_KEY", api_key)
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "")
     monkeypatch.setenv("GROWTH_LLM_BASE_URL", "https://api.deepseek.com/v1")
     monkeypatch.setenv("GROWTH_LLM_MODEL", "deepseek-v4-flash")
 
@@ -59,6 +67,49 @@ def test_deepseek_without_key_fails_closed(monkeypatch) -> None:
         real_model_or(_fallback())
 
 
+def test_dashscope_with_existing_key_returns_qwen_chat_model(monkeypatch) -> None:
+    _set_llm_settings(monkeypatch, provider=LLM_PROVIDER_DASHSCOPE)
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-test-not-a-real-dashscope-key")
+    monkeypatch.delenv("GROWTH_LLM_BASE_URL")
+    monkeypatch.delenv("GROWTH_LLM_MODEL")
+
+    model = real_model_or(_fallback())
+    from pydantic_ai.models.openai import OpenAIChatModel
+
+    assert isinstance(model, OpenAIChatModel)
+    assert model.model_name == DEFAULT_DASHSCOPE_MODEL
+    assert str(model.provider.base_url).rstrip("/") == DEFAULT_DASHSCOPE_BASE_URL
+    assert model.settings == {"extra_body": {"enable_thinking": False}}
+    assert llm_api_key() == "sk-test-not-a-real-dashscope-key"
+    assert llm_model() == DEFAULT_DASHSCOPE_MODEL
+    assert llm_base_url() == DEFAULT_DASHSCOPE_BASE_URL
+
+
+def test_dashscope_without_its_key_fails_closed_even_if_deepseek_key_exists(
+    monkeypatch,
+) -> None:
+    _set_llm_settings(
+        monkeypatch,
+        provider=LLM_PROVIDER_DASHSCOPE,
+        api_key="sk-test-deepseek-key-must-not-cross-provider-boundary",
+    )
+    monkeypatch.delenv("GROWTH_LLM_BASE_URL")
+    monkeypatch.delenv("GROWTH_LLM_MODEL")
+
+    with pytest.raises(RuntimeError, match="DASHSCOPE_API_KEY"):
+        real_model_or(_fallback())
+
+
+def test_only_explicit_real_lanes_are_approved_for_live(monkeypatch) -> None:
+    assert is_approved_live_llm_provider(LLM_PROVIDER_DEEPSEEK) is True
+    assert is_approved_live_llm_provider(LLM_PROVIDER_DASHSCOPE) is True
+    assert is_approved_live_llm_provider(LLM_PROVIDER_OFFLINE) is False
+    assert is_approved_live_llm_provider("unknown") is False
+
+    monkeypatch.setenv("GROWTH_LLM_PROVIDER", " DASHSCOPE ")
+    assert is_approved_live_llm_provider() is True
+
+
 def test_unknown_provider_fails_closed(monkeypatch) -> None:
     _set_llm_settings(monkeypatch, provider="mystery-vendor")
     with pytest.raises(RuntimeError, match="未知 GROWTH_LLM_PROVIDER"):
@@ -84,6 +135,40 @@ def test_advisory_agents_switch_to_real_model_when_configured(monkeypatch) -> No
     from pydantic_ai.models.function import FunctionModel
 
     assert isinstance(reloaded.risk_reviewer_agent.model, FunctionModel)
+
+
+def test_account_researcher_and_source_verifier_share_dashscope_loader(monkeypatch) -> None:
+    """Both LIVE roles use real_model_or, while their Temporal Activity names stay fixed."""
+    import importlib
+
+    from pydantic_ai.models.openai import OpenAIChatModel
+
+    from growth_runtime import live_research_team_agents, source_verifier_agents
+
+    _set_llm_settings(monkeypatch, provider=LLM_PROVIDER_DASHSCOPE)
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-test-not-a-real-dashscope-key")
+    monkeypatch.delenv("GROWTH_LLM_BASE_URL")
+    monkeypatch.delenv("GROWTH_LLM_MODEL")
+    try:
+        team_reloaded = importlib.reload(live_research_team_agents)
+        verifier_reloaded = importlib.reload(source_verifier_agents)
+
+        assert isinstance(team_reloaded.live_account_researcher_agent_v2.model, OpenAIChatModel)
+        assert team_reloaded.live_account_researcher_agent_v2.model.model_name == "qwen-plus"
+        assert isinstance(verifier_reloaded.source_verifier_agent_v3.model, OpenAIChatModel)
+        assert verifier_reloaded.source_verifier_agent_v3.model.model_name == "qwen-plus"
+        assert (
+            team_reloaded.LIVE_ACCOUNT_RESEARCHER_MODEL_ACTIVITY_V2
+            == "agent__showra_growth_live_account_researcher_v2__model_request"
+        )
+        assert (
+            verifier_reloaded.source_verifier_agent_v3.name
+            == "showra_growth_source_verifier_live_v3"
+        )
+    finally:
+        monkeypatch.setenv("GROWTH_LLM_PROVIDER", LLM_PROVIDER_OFFLINE)
+        importlib.reload(live_research_team_agents)
+        importlib.reload(source_verifier_agents)
 
 
 def test_contract_ref_fields_carry_copy_guidance_for_real_models() -> None:

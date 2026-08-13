@@ -95,6 +95,8 @@ _SAFE_OPAQUE_IDENTIFIER = re.compile(
     r"^(?:"
     r"dss1:[a-f0-9]{24}:[A-Za-z0-9_-]{43}|"
     r"(?:dashdoc|dashcandidate|dashnotice):[a-f0-9]{64}|"
+    rf"cninfo-no-result-(?:study|admission):{_UUID_V4_PATTERN}:[a-f0-9]{{64}}|"
+    rf"cninfo-no-result-successor:{_UUID_V4_PATTERN}:[a-f0-9]{{64}}|"
     r"[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64}|sha256:[a-f0-9]{64}|"
     rf"{_UUID_V4_PATTERN}|source-fetch-request:{_UUID_V4_PATTERN}"
     r")$"

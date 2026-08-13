@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -26,6 +28,27 @@ from growth_runtime.contracts import (
     TeamRunTerminalV1,
 )
 from growth_runtime.dispatcher import TemporalRuntimeDispatcher
+from growth_runtime.live_research_discovery_round_contracts import (
+    LiveResearchDiscoveryRoundRunInputV2,
+)
+from growth_runtime.live_research_round_scheduler import (
+    LIVE_RESEARCH_DISCOVERY_ROUND_CHILD_LANE_V2,
+)
+from growth_runtime.live_research_supervisor_contracts import (
+    LiveResearchSupervisorControlCommandV1,
+    LiveResearchSupervisorInputV1,
+    LiveResearchSupervisorWakeCommandV1,
+)
+from growth_runtime.live_research_supervisor_names import (
+    LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1,
+)
+from growth_runtime.live_research_team_contracts import LiveResearchTeamRunInputV1
+from growth_runtime.live_research_team_dispatcher import (
+    LiveResearchSupervisorDispatcherV1,
+)
+from growth_runtime.live_shadow_contracts import LiveShadowControlCommandV1
+from growth_runtime.live_shadow_dispatcher import LiveShadowDispatcherV1
+from growth_runtime.live_shadow_names import LIVE_SHADOW_WORKFLOW_TASK_QUEUE_V1
 from growth_runtime.runtime import (
     TemporalWorkflowExecutionDescription,
     connect_runtime_client,
@@ -69,6 +92,29 @@ class PreparedRuntimeDispatch:
     autopilot_wake_command: AutopilotWakeCommandV1 | None = None
     cancel_command: RuntimeCancelCommandV1 | None = None
     terminal: TeamRunTerminalV1 | None = None
+    live_research_supervisor_input: LiveResearchSupervisorInputV1 | None = None
+    live_research_control_command: LiveResearchSupervisorControlCommandV1 | None = None
+    live_research_wake_command: LiveResearchSupervisorWakeCommandV1 | None = None
+    legacy_live_shadow_control_command: LiveShadowControlCommandV1 | None = None
+
+
+LIVE_RESEARCH_RUNTIME_LANE_V2 = "AGENT_LED_LIVE_RESEARCH_V2"
+LEGACY_LIVE_SHADOW_RUNTIME_LANE_V1 = "LEGACY_LIVE_SHADOW_SEARCH_ONLY_V1"
+
+
+class LiveShadowRuntimeLaneError(RuntimeError):
+    """Fail-closed error for an unknown or unavailable LIVE_SHADOW lane."""
+
+
+def _live_shadow_runtime_lane(task_queue: str) -> str:
+    if task_queue == LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1:
+        return LIVE_RESEARCH_RUNTIME_LANE_V2
+    if task_queue == LIVE_SHADOW_WORKFLOW_TASK_QUEUE_V1:
+        return LEGACY_LIVE_SHADOW_RUNTIME_LANE_V1
+    raise LiveShadowRuntimeLaneError(
+        "LIVE_SHADOW_RUNTIME_LANE_UNSUPPORTED: binding task_queue is neither the "
+        "legacy LIVE Shadow queue nor the Agent-led LIVE research queue"
+    )
 
 
 @shared_task(bind=True, max_retries=4, name="growth.runtime.dispatch_outbox")
@@ -133,6 +179,14 @@ def reconcile_runtime_binding(self, binding_id: str) -> dict[str, str]:
                 execution_profile=binding.execution_profile,
             )
         )
+        if (
+            binding.execution_profile == ExecutionProfile.LIVE_SHADOW
+            and _live_shadow_runtime_lane(binding.task_queue) == LEGACY_LIVE_SHADOW_RUNTIME_LANE_V1
+        ):
+            snapshot = _normalize_legacy_live_shadow_snapshot(
+                binding=binding,
+                snapshot=snapshot,
+            )
         apply_supervisor_snapshot(binding_id=binding.id, snapshot=snapshot)
         binding.refresh_from_db(fields=["desired_state", "observed_state"])
         if (
@@ -156,6 +210,97 @@ def reconcile_runtime_binding(self, binding_id: str) -> dict[str, str]:
             }
         raise self.retry(exc=exc, countdown=3) from exc
     return {"status": "reconciled", "binding_id": binding_id}
+
+
+def _normalize_legacy_live_shadow_snapshot(
+    *,
+    binding: TeamRuntimeBinding,
+    snapshot: Mapping[str, Any] | Any,
+) -> dict[str, Any]:
+    """Adapt only a verified legacy snapshot to the common persistence fence.
+
+    The old snapshot schema predates team/binding/epoch fields.  Those fields
+    are therefore recovered from PostgreSQL only after the two identifiers
+    the old Workflow *does* emit (organization and Study) are proven to belong
+    to this exact binding.  Temporal status and run ID are never synthesized.
+    """
+
+    if hasattr(snapshot, "model_dump"):
+        payload = snapshot.model_dump(mode="json")
+    elif isinstance(snapshot, Mapping):
+        payload = dict(snapshot)
+    else:
+        raise LiveShadowRuntimeLaneError(
+            "LEGACY_LIVE_SHADOW_SNAPSHOT_INVALID: legacy Supervisor returned an "
+            "unsupported snapshot shape"
+        )
+
+    try:
+        organization_id = uuid.UUID(str(payload.get("organization_id", "")).rsplit(":", 1)[-1])
+        study_id = uuid.UUID(str(payload.get("study_ref", "")).rsplit(":", 1)[-1])
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise LiveShadowRuntimeLaneError(
+            "LEGACY_LIVE_SHADOW_SNAPSHOT_SCOPE_MISSING: legacy Supervisor did not "
+            "return its UUID organization and Study fence"
+        ) from exc
+    if organization_id != binding.organization_id:
+        raise LiveShadowRuntimeLaneError(
+            "LEGACY_LIVE_SHADOW_SNAPSHOT_SCOPE_MISMATCH: organization fence differs "
+            "from the persisted binding"
+        )
+
+    # Import lazily so the ordinary runtime task worker does not initialize the
+    # market-research model graph unless it is reconciling an old history.
+    from market_research.models import LiveShadowStudy
+
+    study_matches = LiveShadowStudy.objects.filter(
+        id=study_id,
+        organization_id=binding.organization_id,
+        runtime_binding_id=binding.id,
+        runtime_activation_epoch=binding.activation_epoch,
+        runtime_generation=binding.generation,
+    ).exists()
+    if not study_matches:
+        raise LiveShadowRuntimeLaneError(
+            "LEGACY_LIVE_SHADOW_SNAPSHOT_SCOPE_MISMATCH: Study is not pinned to the "
+            "persisted binding epoch and generation"
+        )
+
+    raw_status = str(payload.get("status") or "")
+    status = "STOPPED" if raw_status == "COMPLETED" else raw_status
+    if status not in {
+        "STARTING",
+        "WAITING",
+        "RUNNING",
+        "DRAINING",
+        "PAUSED",
+        "STOPPING",
+        "STOPPED",
+    }:
+        raise LiveShadowRuntimeLaneError(
+            "LEGACY_LIVE_SHADOW_SNAPSHOT_STATUS_INVALID: legacy Supervisor returned "
+            f"unsupported status {raw_status!r}"
+        )
+    workflow_run_id = str(payload.get("workflow_run_id") or "")
+    if not workflow_run_id:
+        raise LiveShadowRuntimeLaneError(
+            "LEGACY_LIVE_SHADOW_SNAPSHOT_RUN_ID_MISSING: legacy Supervisor did not "
+            "return its Temporal run ID"
+        )
+
+    return {
+        **payload,
+        "organization_id": f"organization:{binding.organization_id}",
+        "team_id": f"company-growth-team:{binding.team_id}",
+        "runtime_binding_id": f"runtime-binding:{binding.id}",
+        "activation_epoch": binding.activation_epoch,
+        "binding_generation": binding.generation,
+        "status": status,
+        "workflow_run_id": workflow_run_id,
+        # Legacy histories implemented revision ordering themselves but their
+        # old query contract did not expose the explicit capability marker.
+        "causal_ordering_enabled": False,
+    }
 
 
 async def _describe_workflow_execution(
@@ -221,6 +366,19 @@ def reconcile_open_runtime_bindings(*, batch_size: int = 100) -> int:
     for binding_id in binding_ids:
         reconcile_runtime_binding.delay(str(binding_id))
     return len(binding_ids)
+
+
+@shared_task(name="growth.runtime.materialize_pending_live_research_rounds")
+def materialize_pending_live_research_rounds(*, batch_size: int = 100) -> int:
+    """Recover immutable ITERATE intents into SYSTEM WAKE/outbox rows."""
+
+    # Lazy import keeps generic/legacy runtime workers free from the additive
+    # V2 planning graph until this control-plane task actually runs.
+    from growth_runtime.live_research_round_scheduler import (
+        reconcile_pending_live_research_round_intents_v2,
+    )
+
+    return reconcile_pending_live_research_round_intents_v2(batch_size=batch_size)
 
 
 @transaction.atomic
@@ -303,6 +461,25 @@ def _claim_and_prepare(message_id: uuid.UUID) -> PreparedRuntimeDispatch | None:
                 **base,
                 autopilot_input=_autopilot_input(command),
             )
+        if binding.execution_profile == ExecutionProfile.LIVE_SHADOW:
+            runtime_lane = _live_shadow_runtime_lane(binding.task_queue)
+            _assert_command_runtime_lane(command, runtime_lane=runtime_lane)
+            if runtime_lane == LEGACY_LIVE_SHADOW_RUNTIME_LANE_V1:
+                # No current product path creates a legacy START.  Keeping the
+                # message dispatchable (instead of reinterpreting it as the new
+                # Supervisor input) produces an explicit fail-closed diagnostic
+                # in _dispatch_to_temporal.
+                return PreparedRuntimeDispatch(**base)
+            # Mark the exact START fence before Temporal can schedule the first
+            # child Activity.  A failed dispatch remains reconcilable/retryable
+            # under the same workflow ID and outbox lease.
+            if binding.observed_state == RuntimeObservedState.PROVISIONED:
+                binding.observed_state = RuntimeObservedState.STARTING
+                binding.save(update_fields=["observed_state", "updated_at"])
+            return PreparedRuntimeDispatch(
+                **base,
+                live_research_supervisor_input=_live_research_supervisor_input(command),
+            )
         if binding.execution_profile != ExecutionProfile.RUNTIME_PROBE:
             raise RuntimeError(
                 f"unsupported runtime execution profile: {binding.execution_profile}"
@@ -332,6 +509,72 @@ def _claim_and_prepare(message_id: uuid.UUID) -> PreparedRuntimeDispatch | None:
         binding_generation=binding.generation,
         domain_revision=command.domain_revision,
     )
+    if binding.execution_profile == ExecutionProfile.LIVE_SHADOW:
+        runtime_lane = _live_shadow_runtime_lane(binding.task_queue)
+        _assert_command_runtime_lane(command, runtime_lane=runtime_lane)
+        if runtime_lane == LEGACY_LIVE_SHADOW_RUNTIME_LANE_V1:
+            if message.message_type == RuntimeCommandType.WAKE:
+                raise LiveShadowRuntimeLaneError(
+                    "LEGACY_LIVE_SHADOW_WAKE_UNSUPPORTED: the search-only Supervisor "
+                    "has no Agent-led TeamRun wake signal"
+                )
+            if message.message_type not in {
+                RuntimeCommandType.PAUSE,
+                RuntimeCommandType.RESUME,
+                RuntimeCommandType.STOP,
+            }:
+                raise LiveShadowRuntimeLaneError(
+                    "LEGACY_LIVE_SHADOW_COMMAND_UNSUPPORTED: legacy history accepts "
+                    "only PAUSE, RESUME, and STOP"
+                )
+            return PreparedRuntimeDispatch(
+                **base,
+                legacy_live_shadow_control_command=_legacy_live_shadow_control_command(command),
+            )
+        live_control = _live_research_control_command(command)
+        if message.message_type == RuntimeCommandType.WAKE:
+            try:
+                old_payload = command.payload.get("live_research_run_input")
+                round_payload = command.payload.get("live_research_discovery_round_run_input")
+                if (old_payload is None) == (round_payload is None):
+                    raise ValueError("WAKE must carry exactly one TeamRun input")
+                if round_payload is not None:
+                    if command.payload.get("live_research_child_lane") != (
+                        LIVE_RESEARCH_DISCOVERY_ROUND_CHILD_LANE_V2
+                    ):
+                        raise ValueError("continuation child lane drifted")
+                    run_input = LiveResearchDiscoveryRoundRunInputV2.model_validate_json(
+                        json.dumps(round_payload, ensure_ascii=False, sort_keys=True)
+                    )
+                else:
+                    run_input = LiveResearchTeamRunInputV1.model_validate_json(
+                        json.dumps(old_payload, ensure_ascii=False, sort_keys=True)
+                    )
+                wake_ref = str(command.payload["wake_ref"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RuntimeError(
+                    "Agent-led LIVE research WAKE has no valid frozen TeamRun input"
+                ) from exc
+            return PreparedRuntimeDispatch(
+                **base,
+                live_research_wake_command=LiveResearchSupervisorWakeCommandV1(
+                    **live_control.model_dump(exclude={"schema_version"}),
+                    wake_ref=wake_ref,
+                    run_input=run_input,
+                ),
+            )
+        if message.message_type not in {
+            RuntimeCommandType.PAUSE,
+            RuntimeCommandType.RESUME,
+            RuntimeCommandType.STOP,
+        }:
+            raise RuntimeError(
+                f"unsupported LIVE_SHADOW runtime message type: {message.message_type}"
+            )
+        return PreparedRuntimeDispatch(
+            **base,
+            live_research_control_command=live_control,
+        )
     if message.message_type == RuntimeCommandType.WAKE:
         if binding.execution_profile == ExecutionProfile.OFFLINE_REPLAY:
             return PreparedRuntimeDispatch(
@@ -364,6 +607,75 @@ def _claim_and_prepare(message_id: uuid.UUID) -> PreparedRuntimeDispatch | None:
             ),
         )
     return PreparedRuntimeDispatch(**base, control_command=control)
+
+
+def _assert_command_runtime_lane(command, *, runtime_lane: str) -> None:
+    claimed_lane = command.payload.get("runtime_lane")
+    if claimed_lane is None:
+        return
+    if claimed_lane != runtime_lane:
+        raise LiveShadowRuntimeLaneError(
+            "LIVE_SHADOW_RUNTIME_LANE_MISMATCH: command payload lane conflicts with "
+            "the binding task_queue"
+        )
+
+
+def _live_research_supervisor_input(command) -> LiveResearchSupervisorInputV1:
+    try:
+        value = command.payload["live_research_supervisor_input"]
+        run_input = LiveResearchSupervisorInputV1.model_validate(value)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(
+            "Agent-led LIVE research START has no valid frozen Supervisor input"
+        ) from exc
+    binding = command.runtime_binding
+    if (
+        run_input.organization_id != f"organization:{binding.organization_id}"
+        or run_input.team_id != f"company-growth-team:{binding.team_id}"
+        or run_input.runtime_binding_id != f"runtime-binding:{binding.id}"
+        or run_input.supervisor_workflow_id != binding.workflow_id
+        or run_input.activation_epoch != binding.activation_epoch
+        or run_input.binding_generation != binding.generation
+        or run_input.domain_revision != command.domain_revision
+        or run_input.mandate_ref
+        != f"growth-mandate:{binding.mandate_id}:v{binding.mandate_version}"
+        or run_input.mandate_version != binding.mandate_version
+    ):
+        raise RuntimeError("Agent-led LIVE research START failed its binding fence")
+    return run_input
+
+
+def _live_research_control_command(
+    command,
+) -> LiveResearchSupervisorControlCommandV1:
+    binding = command.runtime_binding
+    return LiveResearchSupervisorControlCommandV1(
+        command_id=f"runtime-command:{command.id}",
+        organization_id=f"organization:{binding.organization_id}",
+        team_id=f"company-growth-team:{binding.team_id}",
+        runtime_binding_id=f"runtime-binding:{binding.id}",
+        supervisor_workflow_id=binding.workflow_id,
+        activation_epoch=binding.activation_epoch,
+        binding_generation=binding.generation,
+        domain_revision=command.domain_revision,
+    )
+
+
+def _legacy_live_shadow_control_command(command) -> LiveShadowControlCommandV1:
+    binding = command.runtime_binding
+    return LiveShadowControlCommandV1(
+        command_id=f"runtime-command:{command.id}",
+        # The frozen V1 Postgres port compared these three references directly
+        # to UUID strings.  Prefixing them would make the historical Workflow
+        # reject an otherwise valid STOP as a lineage mismatch.
+        organization_id=str(binding.organization_id),
+        team_id=str(binding.team_id),
+        runtime_binding_id=str(binding.id),
+        supervisor_workflow_id=binding.workflow_id,
+        activation_epoch=binding.activation_epoch,
+        binding_generation=binding.generation,
+        domain_revision=command.domain_revision,
+    )
 
 
 def _autopilot_input(command) -> AutopilotRootInputV1:
@@ -457,6 +769,90 @@ async def _dispatch_to_temporal(prepared: PreparedRuntimeDispatch) -> dict[str, 
         task_queue=prepared.task_queue,
     )
     client = await connect_runtime_client(runtime_settings)
+    if prepared.execution_profile == ExecutionProfile.LIVE_SHADOW:
+        runtime_lane = _live_shadow_runtime_lane(prepared.task_queue)
+        if runtime_lane == LEGACY_LIVE_SHADOW_RUNTIME_LANE_V1:
+            if prepared.message_type == RuntimeCommandType.START:
+                raise LiveShadowRuntimeLaneError(
+                    "LEGACY_LIVE_SHADOW_START_INPUT_UNAVAILABLE: this old control-plane "
+                    "path did not freeze a replay-safe Supervisor START input; do not "
+                    "reinterpret it as an Agent-led Supervisor"
+                )
+            dispatcher = LiveShadowDispatcherV1(
+                client,
+                task_queue=prepared.task_queue,
+            )
+            command = prepared.legacy_live_shadow_control_command
+            if command is None:
+                raise LiveShadowRuntimeLaneError(
+                    "LEGACY_LIVE_SHADOW_CONTROL_INPUT_MISSING: no fenced legacy control "
+                    "command was prepared"
+                )
+            try:
+                if prepared.message_type == RuntimeCommandType.PAUSE:
+                    await dispatcher.pause(prepared.workflow_id, command)
+                elif prepared.message_type == RuntimeCommandType.RESUME:
+                    await dispatcher.resume(prepared.workflow_id, command)
+                elif prepared.message_type == RuntimeCommandType.STOP:
+                    await dispatcher.stop(prepared.workflow_id, command)
+                else:
+                    raise LiveShadowRuntimeLaneError(
+                        "LEGACY_LIVE_SHADOW_COMMAND_UNSUPPORTED: legacy history accepts "
+                        "only PAUSE, RESUME, and STOP"
+                    )
+            except LiveShadowRuntimeLaneError:
+                raise
+            except Exception as exc:
+                raise LiveShadowRuntimeLaneError(
+                    "LEGACY_LIVE_SHADOW_SUPERVISOR_UNAVAILABLE: Temporal could not "
+                    "deliver the control signal. If this binding was created by the "
+                    "historical search-only setup without a Supervisor, use the "
+                    "explicit legacy retirement command after proving zero in-flight "
+                    "network work."
+                ) from exc
+            return {}
+        dispatcher = LiveResearchSupervisorDispatcherV1(
+            client,
+            task_queue=prepared.task_queue,
+        )
+        if prepared.message_type == RuntimeCommandType.START:
+            assert prepared.live_research_supervisor_input is not None
+            handle = await dispatcher.start_supervisor(
+                prepared.workflow_id,
+                prepared.live_research_supervisor_input,
+            )
+            return {
+                "workflow_run_id": (handle.result_run_id or handle.first_execution_run_id or "")
+            }
+        if prepared.message_type == RuntimeCommandType.PAUSE:
+            assert prepared.live_research_control_command is not None
+            await dispatcher.pause(
+                prepared.workflow_id,
+                prepared.live_research_control_command,
+            )
+        elif prepared.message_type == RuntimeCommandType.RESUME:
+            assert prepared.live_research_control_command is not None
+            await dispatcher.resume(
+                prepared.workflow_id,
+                prepared.live_research_control_command,
+            )
+        elif prepared.message_type == RuntimeCommandType.STOP:
+            assert prepared.live_research_control_command is not None
+            await dispatcher.stop(
+                prepared.workflow_id,
+                prepared.live_research_control_command,
+            )
+        elif prepared.message_type == RuntimeCommandType.WAKE:
+            assert prepared.live_research_wake_command is not None
+            await dispatcher.wake(
+                prepared.workflow_id,
+                prepared.live_research_wake_command,
+            )
+        else:
+            raise RuntimeError(
+                f"unsupported LIVE_SHADOW runtime message type: {prepared.message_type}"
+            )
+        return {}
     if prepared.execution_profile == ExecutionProfile.OFFLINE_REPLAY:
         dispatcher = AutopilotRuntimeDispatcherV1(client, task_queue=prepared.task_queue)
         if prepared.message_type == RuntimeCommandType.START:
@@ -531,6 +927,21 @@ async def _query_supervisor(
         task_queue=task_queue,
     )
     client = await connect_runtime_client(runtime_settings)
+    if execution_profile == ExecutionProfile.LIVE_SHADOW:
+        runtime_lane = _live_shadow_runtime_lane(task_queue)
+        if runtime_lane == LEGACY_LIVE_SHADOW_RUNTIME_LANE_V1:
+            dispatcher = LiveShadowDispatcherV1(client, task_queue=task_queue)
+            try:
+                return await dispatcher.snapshot(workflow_id)
+            except Exception as exc:
+                raise LiveShadowRuntimeLaneError(
+                    "LEGACY_LIVE_SHADOW_SUPERVISOR_UNAVAILABLE: Temporal could not "
+                    "query the historical Supervisor. A supervisor-less search-only "
+                    "binding must be retired only through the explicit zero-in-flight "
+                    "retirement command."
+                ) from exc
+        dispatcher = LiveResearchSupervisorDispatcherV1(client, task_queue=task_queue)
+        return await dispatcher.snapshot(workflow_id)
     if execution_profile == ExecutionProfile.OFFLINE_REPLAY:
         dispatcher = AutopilotRuntimeDispatcherV1(client, task_queue=task_queue)
         return await dispatcher.get_snapshot(workflow_id)

@@ -215,6 +215,23 @@ class ContactKind(models.TextChoices):
     FOLLOWUP = "FOLLOWUP", "Follow-up"
 
 
+class CanonicalSupplementStatus(models.TextChoices):
+    READY = "READY", "Ready"
+    REVIEW = "REVIEW", "Review"
+    BLOCKED = "BLOCKED", "Blocked"
+
+
+class ControlledPrivatePageDisableStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    IN_PROGRESS = "IN_PROGRESS", "In progress"
+    SUCCEEDED = "SUCCEEDED", "Succeeded"
+
+
+class ControlledPrivatePageAdmissionClass(models.TextChoices):
+    RESEARCH_REVIEW = "RESEARCH_REVIEW", "Research review"
+    EVIDENCE_REVIEW = "EVIDENCE_REVIEW", "Evidence review"
+
+
 def _immutable_field_errors(instance, fields: tuple[str, ...]) -> dict[str, str]:
     if not instance.pk:
         return {}
@@ -302,6 +319,555 @@ class JourneyModeBoundModel(TimeStampedUUIDModel):
     def save(self, *args, **kwargs):
         self.clean()
         return super().save(*args, **kwargs)
+
+
+class CanonicalAccountQualificationSupplement(JourneyModeBoundModel):
+    """Immutable deterministic facts that the eight-predicate ledger lacks.
+
+    ``ShadowQualificationDecision`` proves the canonical source-verification
+    predicates.  It deliberately does not classify the account-specific
+    application fit, canonical account type, or exclusion result consumed by
+    the standard Journey evaluator.  This row freezes that separate decision
+    against one exact Study/Product/Hypothesis lineage.  Campaign admission is
+    deliberately downstream: a page-only preparation case may consume this
+    ledger without inventing a send-capable Campaign.  A newer canonical
+    decision produces a new row; an existing row is never edited in place.
+    """
+
+    qualification_decision = models.ForeignKey(
+        "market_research.ShadowQualificationDecision",
+        on_delete=models.PROTECT,
+        related_name="account_qualification_supplements",
+    )
+    study = models.ForeignKey(
+        "market_research.LiveShadowStudy",
+        on_delete=models.PROTECT,
+        related_name="account_qualification_supplements",
+    )
+    product_snapshot = models.ForeignKey(
+        "portfolio.ProductSnapshot",
+        on_delete=models.PROTECT,
+        related_name="canonical_account_qualification_supplements",
+    )
+    product_promotion_assessment = models.ForeignKey(
+        "portfolio.ProductPromotionAssessment",
+        on_delete=models.PROTECT,
+        related_name="canonical_account_qualification_supplements",
+    )
+    product_market_hypothesis = models.ForeignKey(
+        "portfolio.ProductMarketHypothesis",
+        on_delete=models.PROTECT,
+        related_name="canonical_account_qualification_supplements",
+    )
+    supplement_version = models.PositiveBigIntegerField(default=1)
+    product_family = models.CharField(max_length=64)
+    account_business_role = models.CharField(max_length=64)
+    procurement_relationship = models.CharField(max_length=64)
+    application_technical_fit = models.CharField(max_length=64)
+    account_type = models.CharField(max_length=64)
+    exclusion_classification = models.CharField(max_length=64)
+    evidence_snapshot_ids = models.JSONField(default=list)
+    source_bindings = models.JSONField(default=dict)
+    source_bindings_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    status = models.CharField(max_length=16, choices=CanonicalSupplementStatus)
+    reason_codes = models.JSONField(default=list, blank=True)
+    rule_version = models.CharField(max_length=64)
+    evaluated_at = models.DateTimeField()
+    valid_until = models.DateTimeField()
+    supplement_document = models.JSONField(default=dict)
+    supplement_hash = models.CharField(max_length=71, validators=[sha256_validator])
+
+    class Meta(JourneyModeBoundModel.Meta):
+        constraints = [
+            *JourneyModeBoundModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=[
+                    "qualification_decision",
+                    "study",
+                    "rule_version",
+                    "supplement_version",
+                ],
+                name="journey_canonical_supplement_ver_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=[
+                    "qualification_decision",
+                    "study",
+                    "rule_version",
+                    "source_bindings_hash",
+                ],
+                name="journey_canonical_supplement_input_uniq",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    execution_mode=ExecutionMode.LIVE,
+                    simulation=False,
+                    scenario__isnull=True,
+                ),
+                name="journey_canonical_supplement_live",
+            ),
+            models.CheckConstraint(
+                condition=Q(supplement_version__gte=1),
+                name="journey_canonical_supplement_ver_pos",
+            ),
+            models.CheckConstraint(
+                condition=Q(valid_until__gt=models.F("evaluated_at")),
+                name="journey_canonical_supplement_expiry",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "status", "valid_until"],
+                name="journey_canon_supp_status_idx",
+            )
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        for field, related in {
+            "study": self.study,
+            "product_snapshot": self.product_snapshot,
+            "product_promotion_assessment": self.product_promotion_assessment,
+            "product_market_hypothesis": self.product_market_hypothesis,
+        }.items():
+            errors.update(_related_scope_errors(self, field, related))
+        decision = self.qualification_decision
+        if (
+            decision.organization_id != self.organization_id
+            or decision.execution_mode != self.execution_mode
+            or decision.simulation != self.simulation
+        ):
+            errors["qualification_decision"] = (
+                "Qualification decision must share the supplement organization and mode."
+            )
+        study = self.study
+        if (
+            decision.search_run.study_id != study.id
+            or self.product_market_hypothesis.product_promotion_assessment_id
+            != self.product_promotion_assessment_id
+            or self.product_market_hypothesis.product_snapshot_id != self.product_snapshot_id
+            or study.product_snapshot_id != self.product_snapshot_id
+            or study.product_promotion_assessment_id != self.product_promotion_assessment_id
+            or study.product_market_hypothesis_id != self.product_market_hypothesis_id
+        ):
+            errors["study"] = "Supplement must preserve one exact decision/Study product lineage."
+        if self.valid_until <= self.evaluated_at:
+            errors["valid_until"] = "Supplement expiry must be after evaluation."
+        evidence_ids = self.evidence_snapshot_ids
+        if (
+            not isinstance(evidence_ids, list)
+            or any(not isinstance(value, str) or not value for value in evidence_ids)
+            or evidence_ids != sorted(set(evidence_ids))
+        ):
+            errors["evidence_snapshot_ids"] = (
+                "Supplement evidence IDs must be a sorted unique list."
+            )
+        if (
+            not isinstance(self.reason_codes, list)
+            or any(not isinstance(value, str) or not value for value in self.reason_codes)
+            or self.reason_codes != sorted(set(self.reason_codes))
+        ):
+            errors["reason_codes"] = "Supplement reason codes must be sorted and unique."
+        source_bindings = self.source_bindings
+        expected_fact_values = {
+            "ACCOUNT_BUSINESS_ROLE": self.account_business_role,
+            "ACCOUNT_TYPE": self.account_type,
+            "APPLICATION_TECHNICAL_FIT": self.application_technical_fit,
+            "EXCLUSION": self.exclusion_classification,
+            "PROCUREMENT_RELATIONSHIP": self.procurement_relationship,
+            "PRODUCT_FAMILY": self.product_family,
+        }
+        fact_states: dict[str, str] = {}
+        if not isinstance(source_bindings, dict):
+            errors["source_bindings"] = "Supplement source bindings must be a JSON object."
+        else:
+            facts = source_bindings.get("facts")
+            bindings_schema = source_bindings.get("schema_version")
+            if (
+                bindings_schema
+                not in {
+                    "showra.growth.canonical-account-supplement-source-bindings.v1",
+                    "showra.growth.canonical-account-supplement-source-bindings.v2",
+                }
+                or source_bindings.get("qualification_decision_id")
+                != str(self.qualification_decision_id)
+                or source_bindings.get("qualification_decision_hash") != decision.decision_hash
+                or source_bindings.get("live_shadow_study_id") != str(self.study_id)
+                or source_bindings.get("live_shadow_study_scope_hash") != study.research_scope_hash
+                or source_bindings.get("legal_entity_id") != str(decision.legal_entity_id)
+                or source_bindings.get("legal_entity_identity_hash")
+                != decision.legal_entity.identity_hash
+                or source_bindings.get("product_snapshot_id") != str(self.product_snapshot_id)
+                or source_bindings.get("product_snapshot_hash")
+                != self.product_snapshot.content_hash
+                or source_bindings.get("product_promotion_assessment_id")
+                != str(self.product_promotion_assessment_id)
+                or source_bindings.get("product_promotion_assessment_hash")
+                != self.product_promotion_assessment.content_hash
+                or source_bindings.get("product_market_hypothesis_id")
+                != str(self.product_market_hypothesis_id)
+                or source_bindings.get("product_market_hypothesis_hash")
+                != self.product_market_hypothesis.content_hash
+                or not isinstance(facts, dict)
+                or set(facts) != set(expected_fact_values)
+            ):
+                errors["source_bindings"] = (
+                    "Supplement source bindings must contain the exact canonical fact set."
+                )
+            else:
+                bound_evidence_ids: set[str] = set()
+                has_related_evidence = False
+                for fact_code, expected_value in expected_fact_values.items():
+                    fact = facts.get(fact_code)
+                    if not isinstance(fact, dict):
+                        errors["source_bindings"] = "Every canonical fact requires one binding."
+                        continue
+                    state = fact.get("state")
+                    evidence = fact.get("evidence")
+                    related_evidence = fact.get("related_evidence", [])
+                    source_kind = fact.get("source_kind")
+                    product_truth = fact.get("product_truth")
+                    if (
+                        frozenset(fact)
+                        not in {
+                            frozenset(
+                                {
+                                    "evidence",
+                                    "product_truth",
+                                    "source_kind",
+                                    "state",
+                                    "value",
+                                }
+                            ),
+                            frozenset(
+                                {
+                                    "evidence",
+                                    "product_truth",
+                                    "related_evidence",
+                                    "source_kind",
+                                    "state",
+                                    "value",
+                                }
+                            ),
+                        }
+                        or ("related_evidence" in fact) != bool(related_evidence)
+                        or fact.get("value") != expected_value
+                        or state
+                        not in {
+                            "VERIFIED_FACT",
+                            "SUPPORTED_INFERENCE",
+                            "UNKNOWN",
+                        }
+                        or not isinstance(evidence, list)
+                        or evidence
+                        != sorted(
+                            evidence,
+                            key=lambda value: (
+                                value.get("snapshot_id", "") if isinstance(value, dict) else ""
+                            ),
+                        )
+                        or any(
+                            not isinstance(item, dict)
+                            or set(item) != {"snapshot_hash", "snapshot_id"}
+                            or not isinstance(item.get("snapshot_id"), str)
+                            or not item["snapshot_id"]
+                            or not isinstance(item.get("snapshot_hash"), str)
+                            for item in evidence
+                        )
+                        or len(evidence)
+                        != len(
+                            {
+                                item["snapshot_id"]
+                                for item in evidence
+                                if isinstance(item, dict) and "snapshot_id" in item
+                            }
+                        )
+                        or not isinstance(related_evidence, list)
+                        or related_evidence
+                        != sorted(
+                            related_evidence,
+                            key=lambda value: (
+                                value.get("link_id", "") if isinstance(value, dict) else ""
+                            ),
+                        )
+                        or any(
+                            not isinstance(item, dict)
+                            or set(item)
+                            != {
+                                "application_hash",
+                                "evidence_snapshot",
+                                "link_id",
+                                "predicate",
+                                "related_target_discovery_attempt_id",
+                                "related_target_discovery_authority_hash",
+                                "related_target_discovery_lineage_hash",
+                                "related_target_discovery_result_hash",
+                                "target_discovery_receipt_lineage_kind",
+                            }
+                            or not isinstance(item.get("link_id"), str)
+                            or not item["link_id"]
+                            or not isinstance(item.get("application_hash"), str)
+                            or item.get("target_discovery_receipt_lineage_kind")
+                            != "RELATED_TARGET_DISCOVERY"
+                            or not isinstance(item.get("evidence_snapshot"), dict)
+                            or set(item["evidence_snapshot"]) != {"snapshot_hash", "snapshot_id"}
+                            or not isinstance(
+                                item["evidence_snapshot"].get("snapshot_id"),
+                                str,
+                            )
+                            or not item["evidence_snapshot"]["snapshot_id"]
+                            or not isinstance(
+                                item["evidence_snapshot"].get("snapshot_hash"),
+                                str,
+                            )
+                            for item in related_evidence
+                        )
+                        or len(related_evidence)
+                        != len(
+                            {
+                                item["link_id"]
+                                for item in related_evidence
+                                if isinstance(item, dict) and "link_id" in item
+                            }
+                        )
+                        or (state == "UNKNOWN") != (expected_value == "UNKNOWN")
+                    ):
+                        errors["source_bindings"] = (
+                            "Canonical fact values, states, and evidence bindings are inconsistent."
+                        )
+                        continue
+                    if state == "UNKNOWN":
+                        valid_source_shape = (
+                            source_kind == "NONE"
+                            and not evidence
+                            and not related_evidence
+                            and product_truth is None
+                        )
+                    elif fact_code == "PRODUCT_FAMILY":
+                        expected_product_truth = {
+                            "approved_claim_refs": sorted(
+                                {
+                                    item["claim_id"]
+                                    for item in self.product_snapshot.approved_claims
+                                    if isinstance(item, dict)
+                                    and item.get("approval_scope") == "OUTBOUND"
+                                    and isinstance(item.get("claim_id"), str)
+                                    and item["claim_id"]
+                                }
+                            ),
+                            "assessment_evidence": sorted(
+                                self.product_promotion_assessment.evidence_refs,
+                                key=lambda item: (
+                                    item.get("evidence_id", "") if isinstance(item, dict) else ""
+                                ),
+                            ),
+                            "catalog_evidence": sorted(
+                                self.product_snapshot.evidence_refs,
+                                key=lambda item: (
+                                    item.get("evidence_id", "") if isinstance(item, dict) else ""
+                                ),
+                            ),
+                            "product_promotion_assessment_hash": (
+                                self.product_promotion_assessment.content_hash
+                            ),
+                            "product_promotion_assessment_id": str(
+                                self.product_promotion_assessment_id
+                            ),
+                            "product_snapshot_hash": self.product_snapshot.content_hash,
+                            "product_snapshot_id": str(self.product_snapshot_id),
+                        }
+                        valid_source_shape = (
+                            source_kind == "PRODUCT_TRUTH"
+                            and not evidence
+                            and not related_evidence
+                            and product_truth == expected_product_truth
+                            and bool(expected_product_truth["approved_claim_refs"])
+                            and bool(expected_product_truth["catalog_evidence"])
+                            and bool(expected_product_truth["assessment_evidence"])
+                        )
+                    else:
+                        valid_source_shape = (
+                            source_kind == "ACCOUNT_EVIDENCE"
+                            and bool(evidence) != bool(related_evidence)
+                            and product_truth is None
+                        )
+                    if not valid_source_shape:
+                        errors["source_bindings"] = (
+                            "Canonical facts must use their exact authoritative source kind."
+                        )
+                        continue
+                    fact_states[fact_code] = state
+                    bound_evidence_ids.update(item["snapshot_id"] for item in evidence)
+                    has_related_evidence = has_related_evidence or bool(related_evidence)
+                    bound_evidence_ids.update(
+                        item["evidence_snapshot"]["snapshot_id"] for item in related_evidence
+                    )
+                if (
+                    bindings_schema
+                    == "showra.growth.canonical-account-supplement-source-bindings.v1"
+                    and has_related_evidence
+                ) or (
+                    bindings_schema
+                    == "showra.growth.canonical-account-supplement-source-bindings.v2"
+                    and not has_related_evidence
+                ):
+                    errors["source_bindings"] = (
+                        "Supplement source-binding version does not match its evidence ledger."
+                    )
+                if sorted(bound_evidence_ids) != self.evidence_snapshot_ids:
+                    errors["evidence_snapshot_ids"] = (
+                        "Supplement evidence IDs must equal the canonical fact bindings."
+                    )
+            if canonical_sha256(source_bindings) != self.source_bindings_hash:
+                errors["source_bindings_hash"] = "Supplement source binding hash mismatch."
+        predicate_outcomes = decision.predicate_outcomes
+        direct_review_shape = (
+            decision.qualification_level == "VERIFIED_DIRECT_ACCOUNT"
+            and decision.recommendation == "REVIEW"
+            and decision.buyer_signal_id is None
+            and all(
+                predicate_outcomes.get(code) == "PASS"
+                for code in (
+                    "LEGAL_ENTITY_STATUS",
+                    "REGISTRATION_IDENTITY",
+                    "OFFICIAL_DOMAIN_OWNERSHIP",
+                    "DIRECT_ACCOUNT_ROLE",
+                    "ONE_HOP_DOWNSTREAM",
+                    "MAKE_OR_BUY",
+                )
+            )
+            and all(
+                predicate_outcomes.get(code) == "UNKNOWN"
+                for code in ("ACTIVE_BUYER_SIGNAL", "SIGNAL_FRESHNESS")
+            )
+        )
+        if direct_review_shape and isinstance(source_bindings, dict):
+            identity_bundle = source_bindings.get("identity_evidence_bundle")
+            issuer_profile = (
+                identity_bundle.get("issuer_profile") if isinstance(identity_bundle, dict) else None
+            )
+            registry_exact = (
+                identity_bundle.get("registry_exact") if isinstance(identity_bundle, dict) else None
+            )
+            try:
+                from .canonical_account_supplements import (
+                    build_canonical_research_review_source_bindings,
+                )
+
+                if not isinstance(issuer_profile, dict) or not isinstance(
+                    registry_exact,
+                    dict,
+                ):
+                    raise ValueError("exact identity bindings are absent")
+                deterministic = build_canonical_research_review_source_bindings(
+                    organization_id=self.organization_id,
+                    decision_id=self.qualification_decision_id,
+                    registry_attempt_id=registry_exact.get("registry_attempt_id"),
+                    issuer_profile_attempt_id=issuer_profile.get("profile_attempt_id"),
+                    issuer_profile_candidate_observation_id=issuer_profile.get(
+                        "candidate_observation_id"
+                    ),
+                )
+            except Exception:
+                errors["source_bindings"] = (
+                    "Direct-account research facts cannot be rebuilt from canonical rows."
+                )
+            else:
+                if source_bindings.get("facts") != deterministic.model_dump(mode="json").get(
+                    "facts"
+                ):
+                    errors["source_bindings"] = (
+                        "Direct-account research facts must equal the server-built partial set."
+                    )
+        ready_shape = (
+            self.product_family != "UNKNOWN"
+            and self.account_business_role == "MANUFACTURER"
+            and self.procurement_relationship == "VERIFIED_EXTERNAL_BUYER"
+            and self.application_technical_fit == "VERIFIED_COMPATIBLE"
+            and self.account_type != "UNKNOWN"
+            and self.exclusion_classification == "CLEAR"
+            and fact_states
+            and set(fact_states.values()) == {"VERIFIED_FACT"}
+            and self.account_type
+            in {
+                "INDUSTRIAL_IRON_POWDER": {"POWDER_METALLURGY_COMPONENT_MAKER"},
+                "SINTERED_GEAR": {"POWER_TOOL_OEM"},
+                "SINTERED_PUMP_ROTOR": {"HYDRAULIC_EQUIPMENT_OEM"},
+                "SINTERED_BEARING_BUSHING": {"INDUSTRIAL_EQUIPMENT_OEM"},
+            }.get(self.product_family, set())
+        )
+        blocked_shape = (
+            (
+                self.application_technical_fit == "INCOMPATIBLE"
+                and fact_states.get("APPLICATION_TECHNICAL_FIT") == "VERIFIED_FACT"
+            )
+            or (
+                self.exclusion_classification in {"COMPETITOR", "BLOCKLISTED"}
+                and fact_states.get("EXCLUSION") == "VERIFIED_FACT"
+            )
+            or "CANONICAL_ACCOUNT_BLOCKED_BY_CURRENT_POLICY" in self.reason_codes
+        )
+        expected_status = (
+            CanonicalSupplementStatus.BLOCKED
+            if blocked_shape
+            else CanonicalSupplementStatus.READY
+            if ready_shape
+            else CanonicalSupplementStatus.REVIEW
+        )
+        if self.status != expected_status:
+            errors["status"] = "Supplement status must be derived from its classifications."
+        if (self.status == CanonicalSupplementStatus.READY) != (not self.reason_codes):
+            errors["reason_codes"] = "Only READY supplements have no reason codes."
+        expected_document = {
+            "account_business_role": self.account_business_role,
+            "account_type": self.account_type,
+            "application_technical_fit": self.application_technical_fit,
+            "evidence_snapshot_ids": self.evidence_snapshot_ids,
+            "evaluated_at": self.evaluated_at.isoformat(),
+            "exclusion_classification": self.exclusion_classification,
+            "product_family": self.product_family,
+            "product_market_hypothesis_hash": self.product_market_hypothesis.content_hash,
+            "product_market_hypothesis_id": str(self.product_market_hypothesis_id),
+            "product_promotion_assessment_hash": self.product_promotion_assessment.content_hash,
+            "product_promotion_assessment_id": str(self.product_promotion_assessment_id),
+            "product_snapshot_hash": self.product_snapshot.content_hash,
+            "product_snapshot_id": str(self.product_snapshot_id),
+            "procurement_relationship": self.procurement_relationship,
+            "qualification_decision_hash": decision.decision_hash,
+            "qualification_decision_id": str(self.qualification_decision_id),
+            "reason_codes": self.reason_codes,
+            "rule_version": self.rule_version,
+            "schema_version": "showra.growth.canonical-account-supplement.v1",
+            "source_bindings_hash": self.source_bindings_hash,
+            "status": self.status,
+            "study_id": str(self.study_id),
+            "study_scope_hash": self.study.research_scope_hash,
+            "supplement_version": self.supplement_version,
+            "valid_until": self.valid_until.isoformat(),
+        }
+        if self.supplement_document != expected_document:
+            errors["supplement_document"] = "Supplement canonical document mismatch."
+        if canonical_sha256(expected_document) != self.supplement_hash:
+            errors["supplement_hash"] = "Supplement hash does not match its document."
+        errors.update(
+            _immutable_field_errors(
+                self,
+                tuple(
+                    field.attname
+                    for field in self._meta.concrete_fields
+                    if field.name != "updated_at"
+                ),
+            )
+        )
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("CanonicalAccountQualificationSupplement is immutable.")
+        self.full_clean()
+        return models.Model.save(self, *args, **kwargs)
 
 
 class ProspectJourney(JourneyModeBoundModel):
@@ -1906,6 +2472,630 @@ class CampaignDeliveryAuthorization(TimeStampedUUIDModel):
                     "authorized_at",
                     "authorization_document",
                     "content_hash",
+                ),
+            )
+        )
+        if errors:
+            raise ValidationError(errors)
+
+
+class ControlledPrivatePageCase(JourneyModeBoundModel):
+    """Immutable review-only page subject outside the outbound Journey graph."""
+
+    mandate = models.ForeignKey(
+        "teams.GrowthMandate",
+        on_delete=models.PROTECT,
+        related_name="controlled_private_page_cases",
+    )
+    mandate_version = models.PositiveBigIntegerField()
+    runtime_binding = models.ForeignKey(
+        "team_runtime.TeamRuntimeBinding",
+        on_delete=models.PROTECT,
+        related_name="controlled_private_page_cases",
+    )
+    activation_epoch = models.PositiveBigIntegerField()
+    binding_generation = models.PositiveBigIntegerField()
+    study = models.ForeignKey(
+        "market_research.LiveShadowStudy",
+        on_delete=models.PROTECT,
+        related_name="controlled_private_page_cases",
+    )
+    qualification_supplement = models.ForeignKey(
+        CanonicalAccountQualificationSupplement,
+        on_delete=models.PROTECT,
+        related_name="controlled_private_page_cases",
+    )
+    portfolio_snapshot = models.ForeignKey(
+        "portfolio.PortfolioSnapshot",
+        on_delete=models.PROTECT,
+        related_name="controlled_private_page_cases",
+    )
+    product_snapshot = models.ForeignKey(
+        "portfolio.ProductSnapshot",
+        on_delete=models.PROTECT,
+        related_name="controlled_private_page_cases",
+    )
+    product_promotion_assessment = models.ForeignKey(
+        "portfolio.ProductPromotionAssessment",
+        on_delete=models.PROTECT,
+        related_name="controlled_private_page_cases",
+    )
+    product_market_hypothesis = models.ForeignKey(
+        "portfolio.ProductMarketHypothesis",
+        on_delete=models.PROTECT,
+        related_name="controlled_private_page_cases",
+    )
+    legal_entity = models.ForeignKey(
+        "market_research.LegalEntityIdentity",
+        on_delete=models.PROTECT,
+        related_name="controlled_private_page_cases",
+    )
+    case_version = models.PositiveBigIntegerField(default=1)
+    admission_class = models.CharField(
+        max_length=24,
+        choices=ControlledPrivatePageAdmissionClass,
+    )
+    authority_ref = models.CharField(max_length=96)
+    authority_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    qualification_projection_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    internal_budget_allocation_micros = models.PositiveBigIntegerField()
+    approved_claim_refs = models.JSONField(default=list)
+    normalized_account_key = models.CharField(max_length=512)
+    recipient_name = models.CharField(max_length=255)
+    recipient_label = models.CharField(max_length=255, blank=True)
+    account_region = models.CharField(max_length=120)
+    account_type = models.CharField(max_length=120)
+    case_document = models.JSONField(default=dict)
+    case_content_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    expires_at = models.DateTimeField()
+
+    class Meta(JourneyModeBoundModel.Meta):
+        constraints = [
+            *JourneyModeBoundModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(
+                    execution_mode=ExecutionMode.LIVE,
+                    simulation=False,
+                    scenario__isnull=True,
+                ),
+                name="journey_private_page_case_live",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(case_version__gte=1)
+                    & Q(mandate_version__gte=1)
+                    & Q(activation_epoch__gte=1)
+                    & Q(binding_generation__gte=1)
+                    & Q(internal_budget_allocation_micros__gte=10_000)
+                ),
+                name="journey_private_page_case_limits",
+            ),
+            models.CheckConstraint(
+                condition=Q(recipient_label=""),
+                name="jrn_privpg_case_no_label",
+            ),
+            models.UniqueConstraint(
+                fields=["qualification_supplement", "case_version"],
+                name="journey_private_page_case_version_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "case_content_hash"],
+                name="journey_private_page_case_hash_uniq",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "mandate", "created_at"],
+                name="jrn_privpg_case_scope_idx",
+            )
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        for field, related in {
+            "study": self.study,
+            "qualification_supplement": self.qualification_supplement,
+            "portfolio_snapshot": self.portfolio_snapshot,
+            "product_snapshot": self.product_snapshot,
+            "product_promotion_assessment": self.product_promotion_assessment,
+            "product_market_hypothesis": self.product_market_hypothesis,
+            "legal_entity": self.legal_entity,
+            "runtime_binding": self.runtime_binding,
+        }.items():
+            errors.update(_related_scope_errors(self, field, related))
+        study = self.study
+        supplement = self.qualification_supplement
+        hypothesis = self.product_market_hypothesis
+        if (
+            self.mandate.organization_id != self.organization_id
+            or self.mandate.execution_mode != self.execution_mode
+            or self.mandate.version != self.mandate_version
+            or study.mandate_id != self.mandate_id
+            or study.mandate_version != self.mandate_version
+            or study.runtime_binding_id != self.runtime_binding_id
+            or study.runtime_activation_epoch != self.activation_epoch
+            or study.runtime_generation != self.binding_generation
+            or supplement.study_id != study.id
+            or supplement.qualification_decision.legal_entity_id != self.legal_entity_id
+            or supplement.product_snapshot_id != self.product_snapshot_id
+            or supplement.product_promotion_assessment_id != self.product_promotion_assessment_id
+            or supplement.product_market_hypothesis_id != self.product_market_hypothesis_id
+            or study.portfolio_snapshot_id != self.portfolio_snapshot_id
+            or study.product_snapshot_id != self.product_snapshot_id
+            or study.product_promotion_assessment_id != self.product_promotion_assessment_id
+            or study.product_market_hypothesis_id != self.product_market_hypothesis_id
+        ):
+            errors["study"] = "Private page case must preserve the exact Study-bound lineage."
+        try:
+            from growth_runtime.live_research_official_document_authority import (
+                assert_controlled_private_page_mandate_limits_v1,
+                resolve_controlled_private_page_authority_v1,
+            )
+
+            authority = resolve_controlled_private_page_authority_v1(self.mandate.portfolio_scope)
+            if authority is None:
+                raise ValueError("private-page authority is absent")
+            assert_controlled_private_page_mandate_limits_v1(
+                authority,
+                allowed_regions=self.mandate.allowed_regions,
+                allowed_account_types=self.mandate.allowed_account_types,
+                allowed_channels=self.mandate.allowed_channels,
+                daily_delivery_limit=self.mandate.daily_delivery_limit,
+                total_budget=self.mandate.total_budget,
+                max_followups=self.mandate.max_followups,
+                allowed_claim_policy=self.mandate.allowed_claim_policy,
+                allow_auto_create_experiment=self.mandate.allow_auto_create_experiment,
+                allow_auto_promote=self.mandate.allow_auto_promote,
+                max_active_experiments=self.mandate.max_active_experiments,
+                max_active_programs=self.mandate.max_active_programs,
+                experiment_budget_cap=self.mandate.experiment_budget_cap,
+                program_budget_cap=self.mandate.program_budget_cap,
+            )
+        except (AttributeError, TypeError, ValueError):
+            errors["mandate"] = "Private page case requires an exact zero-send page authority."
+        else:
+            account_type_scope_is_safe = (
+                self.account_type in authority.allowed_account_types
+                if self.admission_class == ControlledPrivatePageAdmissionClass.RESEARCH_REVIEW
+                else self.account_type == "UNKNOWN"
+            )
+            if (
+                self.authority_ref != authority.authority_ref
+                or self.authority_hash != authority.content_hash
+                or self.account_region != hypothesis.geographic_region
+                or self.account_region not in authority.allowed_regions
+                or self.account_type != supplement.account_type
+                or not account_type_scope_is_safe
+                or self.internal_budget_allocation_micros != 10_000
+                or self.internal_budget_allocation_micros > authority.internal_budget_limit_micros
+            ):
+                errors["authority_hash"] = (
+                    "Case region, account type, quota, and authority hash must stay frozen."
+                )
+        catalog_product_id = str(self.product_snapshot.catalog_product_id)
+        allowed_products = self.mandate.allowed_product_ids
+        if (
+            (allowed_products is not None and catalog_product_id not in allowed_products)
+            or catalog_product_id in self.mandate.excluded_product_ids
+            or self.account_region in self.mandate.blocked_regions
+            or hypothesis.downstream_industry in self.mandate.blocked_industries
+        ):
+            errors["product_snapshot"] = "Case product or target market is outside the Mandate."
+        if (
+            study.budget_limit_micros != 0
+            or study.reserved_cost_micros != 0
+            or study.charged_cost_micros != 0
+        ):
+            errors["study"] = "Research Study budget cannot authorize page materialization."
+        if self.expires_at > supplement.valid_until or self.expires_at > study.expires_at:
+            errors["expires_at"] = "Case expiry must fit the Study and supplement windows."
+        if (
+            not isinstance(self.approved_claim_refs, list)
+            or not self.approved_claim_refs
+            or self.approved_claim_refs != sorted(set(self.approved_claim_refs))
+            or any(
+                not isinstance(value, str) or not value or value != value.strip()
+                for value in self.approved_claim_refs
+            )
+        ):
+            errors["approved_claim_refs"] = "Approved Claim refs must be sorted and unique."
+        if (
+            not isinstance(self.case_document, dict)
+            or canonical_sha256(self.case_document) != self.case_content_hash
+        ):
+            errors["case_content_hash"] = "Case hash must match its frozen document."
+        elif (
+            self.case_document.get("schema_version")
+            != "showra.growth.controlled-private-page-case.v1"
+            or self.case_document.get("case_version") != self.case_version
+            or self.case_document.get("authority_ref") != self.authority_ref
+            or self.case_document.get("authority_hash") != self.authority_hash
+            or self.case_document.get("qualification_projection_hash")
+            != self.qualification_projection_hash
+            or self.case_document.get("account_region") != self.account_region
+            or self.case_document.get("account_type") != self.account_type
+            or self.case_document.get("admission_class") != self.admission_class
+            or self.case_document.get("unknown_gate_codes")
+            != (
+                ["APPLICATION_TECHNICAL_FIT"]
+                if self.admission_class == ControlledPrivatePageAdmissionClass.RESEARCH_REVIEW
+                else ["ACCOUNT_TYPE", "APPLICATION_TECHNICAL_FIT", "EXCLUSION"]
+            )
+            or self.case_document.get("delivery_authorization") != "NONE"
+            or self.case_document.get("buyer_label_authorization") != "NONE"
+            or self.case_document.get("customer_side_effects") is not False
+            or self.case_document.get("active_buyer_signal_required") is not False
+        ):
+            errors["case_document"] = "Case document crossed its private-page authority."
+        facts = (
+            supplement.source_bindings.get("facts")
+            if isinstance(supplement.source_bindings, dict)
+            else None
+        )
+        if self.admission_class == ControlledPrivatePageAdmissionClass.RESEARCH_REVIEW:
+            expected_verified = {
+                "ACCOUNT_BUSINESS_ROLE",
+                "ACCOUNT_TYPE",
+                "EXCLUSION",
+                "PROCUREMENT_RELATIONSHIP",
+                "PRODUCT_FAMILY",
+            }
+            if (
+                supplement.status != CanonicalSupplementStatus.REVIEW
+                or supplement.application_technical_fit != "UNKNOWN"
+                or not isinstance(facts, dict)
+                or not isinstance(facts.get("APPLICATION_TECHNICAL_FIT"), dict)
+                or facts["APPLICATION_TECHNICAL_FIT"].get("state") != "UNKNOWN"
+                or facts["APPLICATION_TECHNICAL_FIT"].get("value") != "UNKNOWN"
+                or any(
+                    not isinstance(facts.get(code), dict)
+                    or facts[code].get("state") != "VERIFIED_FACT"
+                    for code in expected_verified
+                )
+            ):
+                errors["admission_class"] = (
+                    "Research-review cases permit only an UNKNOWN application-fit gate."
+                )
+            else:
+                try:
+                    from .canonical_account_supplements import (
+                        project_canonical_supplement_research_review,
+                    )
+
+                    review = project_canonical_supplement_research_review(supplement)
+                except Exception:
+                    errors["qualification_projection_hash"] = (
+                        "Research-review projection is no longer safe."
+                    )
+                else:
+                    if (
+                        self.qualification_projection_hash != review.projection_hash
+                        or self.account_region != review.account_region
+                        or self.account_type != review.account_type
+                        or self.approved_claim_refs != list(review.approved_claim_refs)
+                    ):
+                        errors["qualification_projection_hash"] = (
+                            "Case must preserve the exact research-review projection."
+                        )
+        elif self.admission_class == ControlledPrivatePageAdmissionClass.EVIDENCE_REVIEW:
+            expected_verified = {
+                "ACCOUNT_BUSINESS_ROLE",
+                "PROCUREMENT_RELATIONSHIP",
+                "PRODUCT_FAMILY",
+            }
+            expected_unknown = {
+                "ACCOUNT_TYPE",
+                "APPLICATION_TECHNICAL_FIT",
+                "EXCLUSION",
+            }
+            if (
+                supplement.status != CanonicalSupplementStatus.REVIEW
+                or supplement.account_type != "UNKNOWN"
+                or supplement.application_technical_fit != "UNKNOWN"
+                or supplement.exclusion_classification != "UNKNOWN"
+                or not isinstance(facts, dict)
+                or any(
+                    not isinstance(facts.get(code), dict)
+                    or facts[code].get("state") != "VERIFIED_FACT"
+                    for code in expected_verified
+                )
+                or any(
+                    not isinstance(facts.get(code), dict)
+                    or facts[code].get("state") != "UNKNOWN"
+                    or facts[code].get("value") != "UNKNOWN"
+                    for code in expected_unknown
+                )
+            ):
+                errors["admission_class"] = (
+                    "Evidence-review cases require the exact three-verified/"
+                    "three-unknown projection."
+                )
+            else:
+                try:
+                    from .canonical_account_supplements import (
+                        project_canonical_supplement_evidence_review,
+                    )
+
+                    review = project_canonical_supplement_evidence_review(supplement)
+                except Exception:
+                    errors["qualification_projection_hash"] = (
+                        "Evidence-review projection is no longer safe."
+                    )
+                else:
+                    if (
+                        self.qualification_projection_hash != review.projection_hash
+                        or self.account_region != review.account_region
+                        or self.account_type != review.account_type
+                        or self.approved_claim_refs != list(review.approved_claim_refs)
+                    ):
+                        errors["qualification_projection_hash"] = (
+                            "Case must preserve the exact evidence-review projection."
+                        )
+        else:
+            errors["admission_class"] = "Private page admission class is invalid."
+        for field_name in (
+            "authority_ref",
+            "admission_class",
+            "normalized_account_key",
+            "recipient_name",
+            "account_region",
+            "account_type",
+        ):
+            value = getattr(self, field_name)
+            if not value or value != value.strip():
+                errors[field_name] = "Private page case text must be canonical and non-empty."
+        if self.recipient_label != "":
+            errors["recipient_label"] = (
+                "Controlled private page cases cannot carry a buyer or recipient label."
+            )
+        errors.update(
+            _immutable_field_errors(
+                self,
+                tuple(
+                    field.attname
+                    for field in self._meta.concrete_fields
+                    if field.name != "updated_at"
+                ),
+            )
+        )
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("ControlledPrivatePageCase is immutable.")
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class ControlledPrivatePagePreviewVersion(JourneyModeBoundModel):
+    """Catalog-controlled preview version for a private page case only."""
+
+    page_case = models.ForeignKey(
+        ControlledPrivatePageCase,
+        on_delete=models.PROTECT,
+        related_name="preview_versions",
+    )
+    product_snapshot = models.ForeignKey(
+        "portfolio.ProductSnapshot",
+        on_delete=models.PROTECT,
+        related_name="controlled_private_page_preview_versions",
+    )
+    version = models.PositiveBigIntegerField(default=1)
+    subject_type = models.CharField(
+        max_length=48,
+        default="CONTROLLED_PRIVATE_PAGE_CASE",
+        editable=False,
+    )
+    subject_version = models.PositiveBigIntegerField()
+    subject_content_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    authority_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    content_plan_artifact_ref = models.CharField(max_length=160)
+    content_plan_artifact_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    content_plan_application_ref = models.CharField(max_length=160)
+    content_plan_application_hash = models.CharField(
+        max_length=71,
+        validators=[sha256_validator],
+    )
+    provider_binding_version = models.CharField(max_length=128)
+    provider_page_version_ref = models.CharField(max_length=512)
+    template_version = models.CharField(max_length=128)
+    approved_claim_refs = models.JSONField(default=list)
+    content_ref = models.CharField(max_length=1024)
+    content_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    public_access = models.BooleanField(default=False, editable=False)
+    delivery_authorization = models.CharField(max_length=16, default="NONE", editable=False)
+    buyer_label_authorization = models.CharField(max_length=16, default="NONE", editable=False)
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+    token_digest = models.CharField(max_length=128)
+    status = models.CharField(max_length=16, choices=PageStatus, default=PageStatus.GENERATED)
+    ready_at = models.DateTimeField(null=True, blank=True)
+    disabled_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+
+    class Meta(JourneyModeBoundModel.Meta):
+        constraints = [
+            *JourneyModeBoundModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(
+                    execution_mode=ExecutionMode.LIVE,
+                    simulation=False,
+                    scenario__isnull=True,
+                    public_access=False,
+                    delivery_authorization="NONE",
+                    buyer_label_authorization="NONE",
+                    customer_side_effects=False,
+                ),
+                name="journey_private_preview_zero_effect",
+            ),
+            models.CheckConstraint(
+                condition=Q(version__gte=1) & Q(subject_version__gte=1),
+                name="journey_private_preview_versions",
+            ),
+            models.UniqueConstraint(
+                fields=["page_case", "version"],
+                name="journey_private_preview_version_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "provider_page_version_ref"],
+                name="journey_private_preview_provider_uniq",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "status", "expires_at"],
+                name="jrn_privpg_prev_status_idx",
+            )
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors = _related_scope_errors(self, "page_case", self.page_case)
+        errors.update(_related_scope_errors(self, "product_snapshot", self.product_snapshot))
+        if (
+            self.product_snapshot_id != self.page_case.product_snapshot_id
+            or self.subject_type != "CONTROLLED_PRIVATE_PAGE_CASE"
+            or self.subject_version != self.page_case.case_version
+            or self.subject_content_hash != self.page_case.case_content_hash
+            or self.authority_hash != self.page_case.authority_hash
+            or not isinstance(self.approved_claim_refs, list)
+            or not self.approved_claim_refs
+            or self.approved_claim_refs != sorted(set(self.approved_claim_refs))
+            or not set(self.approved_claim_refs).issubset(set(self.page_case.approved_claim_refs))
+            or self.expires_at > self.page_case.expires_at
+            or self.public_access
+            or self.delivery_authorization != "NONE"
+            or self.buyer_label_authorization != "NONE"
+            or self.customer_side_effects
+        ):
+            errors["page_case"] = "Preview must preserve the zero-effect private page case."
+        if (
+            (self.status == PageStatus.READY and self.ready_at is None)
+            or (self.status == PageStatus.DISABLED and self.disabled_at is None)
+            or (self.status != PageStatus.DISABLED and self.disabled_at is not None)
+        ):
+            errors["status"] = "Preview status timestamps are incoherent."
+        errors.update(
+            _immutable_field_errors(
+                self,
+                (
+                    "page_case_id",
+                    "product_snapshot_id",
+                    "version",
+                    "subject_type",
+                    "subject_version",
+                    "subject_content_hash",
+                    "authority_hash",
+                    "content_plan_artifact_ref",
+                    "content_plan_artifact_hash",
+                    "content_plan_application_ref",
+                    "content_plan_application_hash",
+                    "provider_binding_version",
+                    "provider_page_version_ref",
+                    "template_version",
+                    "approved_claim_refs",
+                    "content_ref",
+                    "content_hash",
+                    "public_access",
+                    "delivery_authorization",
+                    "buyer_label_authorization",
+                    "customer_side_effects",
+                    "token_digest",
+                    "expires_at",
+                ),
+            )
+        )
+        if errors:
+            raise ValidationError(errors)
+
+
+class ControlledPrivatePageDisableOutbox(JourneyModeBoundModel):
+    """Recoverable Provider-disable request after local preview eligibility closes."""
+
+    preview_version = models.OneToOneField(
+        ControlledPrivatePagePreviewVersion,
+        on_delete=models.PROTECT,
+        related_name="disable_outbox",
+    )
+    page_case = models.ForeignKey(
+        ControlledPrivatePageCase,
+        on_delete=models.PROTECT,
+        related_name="disable_outbox_rows",
+    )
+    provider_page_version_ref = models.CharField(max_length=512)
+    reason_code = models.CharField(max_length=64)
+    status = models.CharField(
+        max_length=16,
+        choices=ControlledPrivatePageDisableStatus,
+        default=ControlledPrivatePageDisableStatus.PENDING,
+    )
+    attempt_count = models.PositiveSmallIntegerField(default=0)
+    requested_at = models.DateTimeField()
+    next_attempt_at = models.DateTimeField()
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    last_error_code = models.CharField(max_length=120, blank=True)
+
+    class Meta(JourneyModeBoundModel.Meta):
+        constraints = [
+            *JourneyModeBoundModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(
+                    execution_mode=ExecutionMode.LIVE,
+                    simulation=False,
+                    scenario__isnull=True,
+                ),
+                name="journey_privpg_outbox_live",
+            ),
+            models.CheckConstraint(
+                condition=Q(attempt_count__lte=100),
+                name="journey_privpg_outbox_attempts",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "status", "next_attempt_at"],
+                name="jrn_privpg_outbox_due_idx",
+            )
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors = _related_scope_errors(self, "preview_version", self.preview_version)
+        errors.update(_related_scope_errors(self, "page_case", self.page_case))
+        if (
+            self.preview_version.page_case_id != self.page_case_id
+            or self.provider_page_version_ref != self.preview_version.provider_page_version_ref
+            or self.preview_version.status not in {PageStatus.BLOCKED, PageStatus.DISABLED}
+            or not self.reason_code
+            or self.reason_code != self.reason_code.strip()
+            or self.requested_at > self.next_attempt_at
+            or (
+                self.status == ControlledPrivatePageDisableStatus.SUCCEEDED
+                and self.completed_at is None
+            )
+            or (
+                self.status != ControlledPrivatePageDisableStatus.SUCCEEDED
+                and self.completed_at is not None
+            )
+        ):
+            errors["preview_version"] = "Disable outbox must bind a locally closed preview."
+        errors.update(
+            _immutable_field_errors(
+                self,
+                (
+                    "preview_version_id",
+                    "page_case_id",
+                    "provider_page_version_ref",
+                    "reason_code",
+                    "requested_at",
                 ),
             )
         )

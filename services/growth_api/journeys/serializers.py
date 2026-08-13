@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
+from urllib.parse import urlsplit
 
+from django.conf import settings
+from django.utils import timezone
 from rest_framework import serializers
 
 from audit.models import AuditEvent
@@ -15,7 +19,8 @@ from experiments.models import (
     MarketExperimentStatus,
 )
 from portfolio.pagination import MAX_PAGE_LIMIT
-from teams.models import ExecutionMode
+from team_runtime.models import RuntimeDesiredState, RuntimeObservedState
+from teams.models import ExecutionMode, MandateStatus
 
 from .models import (
     AiRecommendation,
@@ -39,6 +44,88 @@ from .models import (
     ScoreComponent,
 )
 from .state_machines import HandoffResolutionAction
+
+_CONTROLLED_PREVIEW_PATH = re.compile(r"^/s/[A-Za-z0-9_-]{20,200}$")
+
+
+def _controlled_live_preview_url(
+    page: PersonalizedPageVersion,
+    *,
+    journey: ProspectJourney | None = None,
+) -> str | None:
+    """Return only a current, deployment-bound private Showroom URL."""
+
+    now = timezone.now()
+    journey = journey or page.journey
+    campaign = journey.campaign
+    mandate = journey.mandate
+    binding = journey.runtime_binding
+    if (
+        page.execution_mode != ExecutionMode.LIVE
+        or page.simulation
+        or page.public_access
+        or page.status != "READY"
+        or page.ready_at is None
+        or page.ready_at > now
+        or page.disabled_at is not None
+        or page.expires_at <= now
+        or page.journey_id != journey.id
+        or journey.personalized_page_version_id != page.id
+        or journey.status != JourneyStatus.ELIGIBLE
+        or campaign.status != AutopilotCampaignStatus.RUNNING
+        or campaign.id != page.campaign_id
+        or campaign.mandate_id != mandate.id
+        or campaign.mandate_version != mandate.version
+        or campaign.runtime_binding_id != binding.id
+        or campaign.activation_epoch != binding.activation_epoch
+        or campaign.binding_generation != binding.generation
+        or journey.mandate_version != mandate.version
+        or journey.runtime_binding_id != binding.id
+        or journey.activation_epoch != binding.activation_epoch
+        or journey.binding_generation != binding.generation
+        or mandate.status != MandateStatus.ACTIVE
+        or mandate.effective_from > now
+        or (mandate.expires_at is not None and mandate.expires_at <= now)
+        or not isinstance(mandate.portfolio_scope, Mapping)
+        or mandate.portfolio_scope.get("page_publish") is not True
+        or mandate.portfolio_scope.get("research_only") is True
+        or binding.desired_state != RuntimeDesiredState.RUNNING
+        or binding.observed_state != RuntimeObservedState.RUNNING
+    ):
+        return None
+    configured_origin = getattr(settings, "GROWTH_SHOWROOM_PUBLIC_ORIGIN", "")
+    if not isinstance(configured_origin, str) or configured_origin != configured_origin.strip():
+        return None
+    try:
+        origin = urlsplit(configured_origin)
+        preview = urlsplit(page.content_ref)
+        origin_port = origin.port
+        preview_port = preview.port
+    except (TypeError, ValueError):
+        return None
+    if (
+        origin.scheme != "https"
+        or preview.scheme != "https"
+        or not origin.hostname
+        or not preview.hostname
+        or origin.username is not None
+        or origin.password is not None
+        or preview.username is not None
+        or preview.password is not None
+        or origin.query
+        or origin.fragment
+        or origin.path not in {"", "/"}
+        or preview.query
+        or preview.fragment
+        or origin.hostname.rstrip(".").lower() != preview.hostname.rstrip(".").lower()
+        or (origin_port or 443) != (preview_port or 443)
+        or _CONTROLLED_PREVIEW_PATH.fullmatch(preview.path) is None
+    ):
+        return None
+    canonical_origin = f"https://{origin.hostname.rstrip('.').lower()}"
+    if (origin_port or 443) != 443:
+        canonical_origin = f"{canonical_origin}:{origin_port}"
+    return f"{canonical_origin}{preview.path}"
 
 
 class RejectUnknownFieldsMixin:
@@ -470,6 +557,15 @@ class ChannelEndpointSerializer(serializers.ModelSerializer):
 
 
 class PersonalizedPageVersionSerializer(serializers.ModelSerializer):
+    preview_url = serializers.SerializerMethodField()
+    preview_allowed = serializers.SerializerMethodField()
+
+    def get_preview_url(self, obj):
+        return _controlled_live_preview_url(obj, journey=self.context.get("journey"))
+
+    def get_preview_allowed(self, obj):
+        return _controlled_live_preview_url(obj, journey=self.context.get("journey")) is not None
+
     class Meta:
         model = PersonalizedPageVersion
         fields = [
@@ -488,6 +584,8 @@ class PersonalizedPageVersionSerializer(serializers.ModelSerializer):
             "ready_at",
             "disabled_at",
             "expires_at",
+            "preview_url",
+            "preview_allowed",
             "created_at",
         ]
         read_only_fields = fields
@@ -819,7 +917,9 @@ class ProspectJourneyDetailSerializer(ProspectJourneySummarySerializer):
 
     def get_page_versions(self, obj):
         return PersonalizedPageVersionSerializer(
-            getattr(obj, "api_page_versions", ()), many=True
+            getattr(obj, "api_page_versions", ()),
+            many=True,
+            context={**self.context, "journey": obj},
         ).data
 
     def get_message_versions(self, obj):

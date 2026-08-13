@@ -134,6 +134,12 @@ class PageStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class PageCtaIntent(StrEnum):
+    TECHNICAL_REQUIREMENTS = "TECHNICAL_REQUIREMENTS"
+    DRAWING_REVIEW = "DRAWING_REVIEW"
+    SAMPLE_REQUEST = "SAMPLE_REQUEST"
+
+
 class DeliveryStatusCode(StrEnum):
     SUBMITTED = "SUBMITTED"
     SENT = "SENT"
@@ -534,6 +540,7 @@ class PageCreateRequest(StrictProviderDTO):
     recipient_name: StrictStr = Field(min_length=1, max_length=255)
     recipient_label: StrictStr = Field(default="", max_length=255)
     language: Literal["zh-CN", "en"] = "zh-CN"
+    cta_intent: PageCtaIntent | None = None
     expires_at: AwareDatetime | None = None
 
     @model_validator(mode="after")
@@ -548,6 +555,75 @@ class PageCreateRequest(StrictProviderDTO):
         return self
 
 
+class ControlledPrivatePageCreateRequestV1(StrictProviderDTO):
+    """Versioned Catalog request for a page-case subject, never a Journey.
+
+    The explicit subject type prevents a six-gate research account from being
+    represented as a send-capable Campaign/Journey.  This DTO carries no
+    channel, message, delivery, or buyer-label authority.
+    """
+
+    contract_version: Literal["2.0"] = "2.0"
+    execution_mode: Literal[ExecutionMode.LIVE] = ExecutionMode.LIVE
+    scenario_id: Literal[None] = None
+    organization_id: Identifier
+    subject_type: Literal["CONTROLLED_PRIVATE_PAGE_CASE"] = "CONTROLLED_PRIVATE_PAGE_CASE"
+    subject_id: Identifier
+    subject_version: StrictInt = Field(ge=1)
+    subject_content_hash: ContentHash
+    authority_ref: Identifier
+    authority_hash: ContentHash
+    study_ref: Identifier
+    study_research_scope_hash: ContentHash
+    qualification_supplement_ref: Identifier
+    qualification_supplement_hash: ContentHash
+    content_plan_artifact_ref: Identifier
+    content_plan_artifact_hash: ContentHash
+    content_plan_application_ref: Identifier
+    content_plan_application_hash: ContentHash
+    admission_class: Literal["RESEARCH_REVIEW", "EVIDENCE_REVIEW"] = "RESEARCH_REVIEW"
+    unknown_gate_codes: tuple[
+        Literal["ACCOUNT_TYPE", "APPLICATION_TECHNICAL_FIT", "EXCLUSION"], ...
+    ] = ("APPLICATION_TECHNICAL_FIT",)
+    review_intent: Literal["DRAWING_REVIEW"] = "DRAWING_REVIEW"
+    application_fit_gate_outcome: Literal["UNKNOWN"] = "UNKNOWN"
+    product_snapshot_id: Identifier
+    template_version: Identifier
+    approved_claim_refs: tuple[Identifier, ...] = Field(min_length=1, max_length=32)
+    modules: tuple[PageModule, ...] = Field(min_length=1, max_length=16)
+    logical_operation_id: Identifier
+    action_version: StrictInt = Field(ge=1)
+    idempotency_key: Identifier
+    recipient_name: StrictStr = Field(min_length=1, max_length=255)
+    recipient_label: StrictStr = Field(default="", max_length=255)
+    language: Literal["zh-CN", "en"] = "zh-CN"
+    public_access: Literal[False] = False
+    delivery_authorization: Literal["NONE"] = "NONE"
+    buyer_label_authorization: Literal["NONE"] = "NONE"
+    customer_side_effects: Literal[False] = False
+    interaction_authorization: Literal["NONE"] = "NONE"
+    expires_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def valid_controlled_private_page_request(
+        self,
+    ) -> ControlledPrivatePageCreateRequestV1:
+        _unique(self.approved_claim_refs, field_name="approved_claim_refs")
+        if self.approved_claim_refs != tuple(sorted(self.approved_claim_refs)):
+            raise ValueError("approved_claim_refs must be sorted")
+        _unique(tuple(item.module_key for item in self.modules), field_name="page module keys")
+        if self.recipient_label != "":
+            raise ValueError("controlled private pages cannot carry a recipient/buyer label")
+        expected_unknowns = (
+            ("APPLICATION_TECHNICAL_FIT",)
+            if self.admission_class == "RESEARCH_REVIEW"
+            else ("ACCOUNT_TYPE", "APPLICATION_TECHNICAL_FIT", "EXCLUSION")
+        )
+        if self.unknown_gate_codes != expected_unknowns:
+            raise ValueError("unknown_gate_codes do not match admission_class")
+        return self
+
+
 class PageVersionResult(StrictProviderDTO):
     page_version_id: Identifier
     provider_id: Identifier
@@ -559,6 +635,50 @@ class PageVersionResult(StrictProviderDTO):
     controlled_preview_ref: NonEmptyText
     simulation: StrictBool
     created_at: AwareDatetime
+
+
+class ControlledPrivatePageVersionResultV1(StrictProviderDTO):
+    page_version_id: Identifier
+    provider_id: Identifier
+    subject_type: Literal["CONTROLLED_PRIVATE_PAGE_CASE"] = "CONTROLLED_PRIVATE_PAGE_CASE"
+    subject_id: Identifier
+    subject_version: StrictInt = Field(ge=1)
+    subject_content_hash: ContentHash
+    authority_hash: ContentHash
+    study_research_scope_hash: ContentHash
+    qualification_supplement_hash: ContentHash
+    content_plan_artifact_ref: Identifier
+    content_plan_artifact_hash: ContentHash
+    content_plan_application_ref: Identifier
+    content_plan_application_hash: ContentHash
+    admission_class: Literal["RESEARCH_REVIEW", "EVIDENCE_REVIEW"]
+    unknown_gate_codes: tuple[
+        Literal["ACCOUNT_TYPE", "APPLICATION_TECHNICAL_FIT", "EXCLUSION"], ...
+    ]
+    review_intent: Literal["DRAWING_REVIEW"]
+    application_fit_gate_outcome: Literal["UNKNOWN"]
+    status: PageStatus
+    template_version: Identifier
+    content_hash: ContentHash
+    public_access: Literal[False] = False
+    controlled_preview_ref: NonEmptyText
+    delivery_authorization: Literal["NONE"] = "NONE"
+    buyer_label_authorization: Literal["NONE"] = "NONE"
+    customer_side_effects: Literal[False] = False
+    interaction_authorization: Literal["NONE"] = "NONE"
+    simulation: Literal[False] = False
+    created_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def valid_unknown_gate_codes(self) -> ControlledPrivatePageVersionResultV1:
+        expected_unknowns = (
+            ("APPLICATION_TECHNICAL_FIT",)
+            if self.admission_class == "RESEARCH_REVIEW"
+            else ("ACCOUNT_TYPE", "APPLICATION_TECHNICAL_FIT", "EXCLUSION")
+        )
+        if self.unknown_gate_codes != expected_unknowns:
+            raise ValueError("unknown_gate_codes do not match admission_class")
+        return self
 
 
 class PublishedPage(StrictProviderDTO):
@@ -771,6 +891,22 @@ class ShowraPageProvider(Protocol):
     def disable(self, page_version_id: str, reason: str) -> None: ...
 
     def handle_webhook(self, payload: PageWebhookEnvelope) -> PageEvent: ...
+
+
+@runtime_checkable
+class ControlledPrivatePageProvider(Protocol):
+    def capabilities(self) -> PageCapabilities: ...
+
+    def create_controlled_private_page(
+        self,
+        request: ControlledPrivatePageCreateRequestV1,
+    ) -> ControlledPrivatePageVersionResultV1: ...
+
+    def publish(self, page_version_id: str) -> PublishedPage: ...
+
+    def validate(self, page_version_id: str) -> PageValidationResult: ...
+
+    def disable(self, page_version_id: str, reason: str) -> None: ...
 
 
 @runtime_checkable

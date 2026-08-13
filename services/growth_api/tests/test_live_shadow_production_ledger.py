@@ -223,7 +223,13 @@ def test_canonical_production_query_id_rejects_wrong_loaded_study_lineage(
         )
 
 
-def _admission(organization, binding, *, request_limit_per_minute: int = 2):
+def _admission(
+    organization,
+    binding,
+    *,
+    request_limit_per_minute: int = 2,
+    max_cost_micros_per_request: int = 1_000,
+):
     return issue_search_provider_admission(
         organization_id=organization.id,
         provider_binding_id=binding.id,
@@ -231,8 +237,8 @@ def _admission(organization, binding, *, request_limit_per_minute: int = 2):
         issuer_id="platform-policy-authority-v1",
         expires_at=timezone.now() + timedelta(days=1),
         request_limit_per_minute=request_limit_per_minute,
-        cost_limit_micros_per_minute=2_000,
-        max_cost_micros_per_request=1_000,
+        cost_limit_micros_per_minute=(max_cost_micros_per_request * request_limit_per_minute),
+        max_cost_micros_per_request=max_cost_micros_per_request,
         reservation_ttl_seconds=30,
     )
 

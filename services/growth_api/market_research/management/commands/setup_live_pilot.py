@@ -1,4 +1,4 @@
-"""搭建真实 Live Pilot 数据链（Demo 路径）。
+"""搭建旧版 search-only Pilot 诊断数据链。
 
 在真实组织上建立：LIVE research-only Mandate → LIVE_SHADOW RuntimeBinding →
 真实 Catalog 产品事实物化 → 研究假设选择 → DashScope 搜索 binding/admission →
@@ -63,7 +63,7 @@ def _key(organization, step: str) -> str:
 
 
 class Command(BaseCommand):
-    help = "搭建真实 Live Pilot 数据链（mandate/binding/truth/hypothesis/study）"
+    help = "仅供旧账本诊断；正式获客由 Agent-led LIVE research Supervisor 启动"
 
     def add_arguments(self, parser):
         parser.add_argument("--organization-slug", default="sintera-pm")
@@ -78,8 +78,19 @@ class Command(BaseCommand):
         )
         parser.add_argument("--downstream-industry", default="液压设备")
         parser.add_argument("--account-type", default="液压设备 OEM")
+        parser.add_argument(
+            "--legacy-search-only-diagnostic",
+            action="store_true",
+            help="显式确认只创建旧版 search-only 诊断对象，不代表正式 Agent 团队运行",
+        )
 
     def handle(self, *args, **options):
+        if not options.get("legacy_search_only_diagnostic", False):
+            raise CommandError(
+                "LEGACY_LIVE_PILOT_SETUP_DISABLED: 请从产品的‘授权并启动’入口启动 "
+                "Agent-led LIVE research Supervisor；如仅复核历史账本，必须显式传入 "
+                "--legacy-search-only-diagnostic。"
+            )
         # 事务边界：mandate 建图（含 select_for_update）用短事务；materialize
         # 是 asyncio 多线程，绝不能包在外层 atomic 里（跨线程 ORM 会开新连接
         # 抢同一行锁而互相等待）；selection/binding/study 服务自带事务。
@@ -406,6 +417,6 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"study: {study.id} rounds={study.planned_round_count} "
-                f"state={study.lineage_state} — ready for run_production_search_round"
+                f"state={study.lineage_state} — legacy search-only diagnostic ready"
             )
         )

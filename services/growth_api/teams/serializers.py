@@ -3,6 +3,15 @@ from collections.abc import Mapping
 from django.utils import timezone
 from rest_framework import serializers
 
+from growth_runtime.live_research_official_document_authority import (
+    CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1,
+    OFFICIAL_PUBLIC_DOCUMENT_FETCH_SCOPE_KEY_V1,
+    OFFICIAL_RESEARCH_CYCLE_SCOPE_KEY_V1,
+    assert_controlled_private_page_mandate_limits_v1,
+    resolve_controlled_private_page_authority_v1,
+    resolve_live_research_official_authorities_v1,
+)
+
 from .models import CompanyGrowthTeam, ExecutionMode, GrowthMandate
 
 
@@ -124,6 +133,90 @@ class GrowthMandateWritableSerializer(RejectUnknownFieldsMixin, serializers.Seri
 
     def validate(self, attrs):
         instance = getattr(self, "instance", None)
+        portfolio_scope = attrs.get(
+            "portfolio_scope",
+            getattr(instance, "portfolio_scope", None),
+        )
+        if isinstance(portfolio_scope, Mapping) and (
+            OFFICIAL_PUBLIC_DOCUMENT_FETCH_SCOPE_KEY_V1 in portfolio_scope
+            or OFFICIAL_RESEARCH_CYCLE_SCOPE_KEY_V1 in portfolio_scope
+            or CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1 in portfolio_scope
+        ):
+            try:
+                resolve_live_research_official_authorities_v1(portfolio_scope)
+            except ValueError as exc:
+                raise serializers.ValidationError(
+                    {
+                        "portfolio_scope": [
+                            "Official research scope must match its closed one-shot "
+                            "or cycle schema."
+                        ]
+                    }
+                ) from exc
+        if isinstance(portfolio_scope, Mapping) and (
+            CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1 in portfolio_scope
+        ):
+            try:
+                authority = resolve_controlled_private_page_authority_v1(portfolio_scope)
+                if authority is None:  # pragma: no cover - defensive contract guard
+                    raise ValueError("controlled private-page authority is missing")
+                assert_controlled_private_page_mandate_limits_v1(
+                    authority,
+                    allowed_regions=attrs.get(
+                        "allowed_regions", getattr(instance, "allowed_regions", None)
+                    ),
+                    allowed_account_types=attrs.get(
+                        "allowed_account_types",
+                        getattr(instance, "allowed_account_types", None),
+                    ),
+                    allowed_channels=attrs.get(
+                        "allowed_channels", getattr(instance, "allowed_channels", None)
+                    ),
+                    daily_delivery_limit=attrs.get(
+                        "daily_delivery_limit",
+                        getattr(instance, "daily_delivery_limit", None),
+                    ),
+                    total_budget=attrs.get("total_budget", getattr(instance, "total_budget", None)),
+                    max_followups=attrs.get(
+                        "max_followups", getattr(instance, "max_followups", None)
+                    ),
+                    allowed_claim_policy=attrs.get(
+                        "allowed_claim_policy",
+                        getattr(instance, "allowed_claim_policy", None),
+                    ),
+                    allow_auto_create_experiment=attrs.get(
+                        "allow_auto_create_experiment",
+                        getattr(instance, "allow_auto_create_experiment", None),
+                    ),
+                    allow_auto_promote=attrs.get(
+                        "allow_auto_promote", getattr(instance, "allow_auto_promote", None)
+                    ),
+                    max_active_experiments=attrs.get(
+                        "max_active_experiments",
+                        getattr(instance, "max_active_experiments", None),
+                    ),
+                    max_active_programs=attrs.get(
+                        "max_active_programs",
+                        getattr(instance, "max_active_programs", None),
+                    ),
+                    experiment_budget_cap=attrs.get(
+                        "experiment_budget_cap",
+                        getattr(instance, "experiment_budget_cap", None),
+                    ),
+                    program_budget_cap=attrs.get(
+                        "program_budget_cap",
+                        getattr(instance, "program_budget_cap", None),
+                    ),
+                )
+            except ValueError as exc:
+                raise serializers.ValidationError(
+                    {
+                        "portfolio_scope": [
+                            "Controlled private-page scope requires its exact internal "
+                            "page quota and zero-send Mandate limits."
+                        ]
+                    }
+                ) from exc
         effective_from = attrs.get(
             "effective_from",
             getattr(instance, "effective_from", None) or timezone.now(),

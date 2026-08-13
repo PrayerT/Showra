@@ -1,13 +1,17 @@
 """P2-4: deterministic qualification gate and LIVE Journey admission.
 
-The gate chain is exercised end to end with fetch-verified evidence only:
+The downstream gate chain is exercised with fetch-verified evidence only:
 a ``REGISTRY_RECORD`` fetch commit sinks the legal-group facts, an
-``ORIGIN_FETCH_RECEIPT`` commit sinks the direct/signal-group facts,
-``derive_shadow_qualification`` derives the eight predicate outcomes
-deterministically from those ledger facts, and
-``admit_qualified_prospect_journey`` materialises CANARY_CANDIDATE entities
-as idempotent LIVE ``ProspectJourney`` records under the
+``ORIGIN_FETCH_RECEIPT`` commit supplies evidence for an accepted independent
+SourceVerifier WorkItem/Artifact, the deterministic service creates its
+``ArtifactApplication`` to the eight-predicate decision, and
+``admit_qualified_prospect_journey``
+materialises CANARY_CANDIDATE entities as idempotent LIVE ``ProspectJourney``
+records under the
 ``(campaign, normalized_account_key)`` unique key.
+
+The legacy derivation path is tested separately and must not infer direct
+account, one-hop or make-or-buy facts from the existence of a buyer signal.
 
 No browser or public API ever sees candidates, evidence bodies or
 qualification state here: admission is a pure server-side ledger path.
@@ -24,8 +28,18 @@ from django.utils import timezone
 
 from audit.models import AuditEvent
 from experiments.services import create_live_shadow_campaign
+from growth_runtime.journey_contracts import canonical_payload_hash
 from growth_runtime.live_shadow_encrypted_transfer import (
     ImmutableEncryptedTransferStoreV1,
+)
+from growth_runtime.source_verifier_contracts import (
+    REFETCH_AND_VERIFY_ACCOUNT_SOURCES,
+    SOURCE_VERIFICATION,
+    SOURCE_VERIFIER_PROPOSAL_REASON_BY_STATUS_V3,
+    SOURCE_VERIFIER_QUALIFICATION_PREDICATE_ORDER_V3,
+    SourceVerificationArtifactV3,
+    SourceVerifierPredicateProposalV3,
+    SourceVerifierProposalStatusV3,
 )
 from journeys.models import (
     DeliveryReadiness,
@@ -43,16 +57,20 @@ from market_research.models import (
     BuyerSignalType,
     EvidenceLevel,
     LegalEntityOperatingStatus,
+    PredicateOutcome,
     QualificationPredicate,
     ShadowRecommendation,
     SourceEvidenceSnapshot,
     canonical_sha256,
 )
 from market_research.services import (
+    SOURCE_VERIFICATION_ARTIFACT_SCHEMA_V3,
+    MarketResearchQualificationError,
     MarketResearchScopeError,
     _reserve_production_source_fetch_attempt,
     complete_search_run,
     derive_shadow_qualification,
+    evaluate_shadow_qualification,
     record_buyer_signal,
     record_candidate_observation,
     record_source_evidence_snapshot,
@@ -61,6 +79,18 @@ from market_research.services import (
 from providers.live_search_contracts import LiveEvidenceLevel
 from providers.live_source_fetch_contracts import (
     SourceFetchSnapshotV1,
+)
+from team_runtime.models import (
+    AgentArtifact,
+    AgentArtifactStatus,
+    AgentRole,
+    ArtifactApplication,
+    EpistemicClassification,
+    TeamRun,
+    TeamRunStatus,
+    TeamRunTriggerType,
+    TeamWorkItem,
+    TeamWorkItemStatus,
 )
 from teams.models import ExecutionMode
 from tests.test_live_shadow_production_ledger import _admission
@@ -172,11 +202,16 @@ def _qualification_graph(
     operating_status=LegalEntityOperatingStatus.ACTIVE,
     fetch_registry: bool = True,
     with_signal: bool = True,
+    controlled_private_page: bool = False,
 ):
     organization = _organization(slug)
     binding = _binding(organization)
     now = timezone.now()
-    study, scheduled_for = _study(organization, now=now)
+    study, scheduled_for = _study(
+        organization,
+        now=now,
+        controlled_private_page=controlled_private_page,
+    )
     run = _start_search(
         organization=organization,
         binding=binding,
@@ -191,7 +226,13 @@ def _qualification_graph(
         source_refs=(notice_ref, registry_ref),
         published_at=notice_ref.published_at,
     )
-    page = _commit_page(run=run, now=now, observations=(observation,))
+    page = _commit_page(
+        run=run,
+        now=now,
+        observations=(observation,),
+        reserved_cost_micros=(0 if controlled_private_page else 100),
+        actual_cost_micros=(0 if controlled_private_page else 80),
+    )
     candidate = record_candidate_observation(
         organization_id=organization.id,
         search_run_id=run.id,
@@ -210,7 +251,11 @@ def _qualification_graph(
         sanitized_snippet=None,
         source_refs=(notice_ref, registry_ref),
     )
-    _admission(organization, binding)
+    _admission(
+        organization,
+        binding,
+        max_cost_micros_per_request=(0 if controlled_private_page else 1_000),
+    )
     origin_evidence = _commit_fetched_evidence(
         organization=organization,
         run=run,
@@ -273,7 +318,227 @@ def _qualification_graph(
     return organization, binding, study, run, entity, now
 
 
+def _qualification_inputs(*, entity):
+    signal = entity.buyer_signal_observations.select_related("source_evidence").get()
+    registry_evidence = entity.verification_evidence
+    outcomes = {code: "PASS" for code in QualificationPredicate.values}
+    evidence_by_predicate = {
+        QualificationPredicate.LEGAL_ENTITY_STATUS: (registry_evidence.id,),
+        QualificationPredicate.REGISTRATION_IDENTITY: (registry_evidence.id,),
+        QualificationPredicate.OFFICIAL_DOMAIN_OWNERSHIP: (registry_evidence.id,),
+        QualificationPredicate.DIRECT_ACCOUNT_ROLE: (signal.source_evidence_id,),
+        QualificationPredicate.ONE_HOP_DOWNSTREAM: (signal.source_evidence_id,),
+        QualificationPredicate.MAKE_OR_BUY: (signal.source_evidence_id,),
+        QualificationPredicate.ACTIVE_BUYER_SIGNAL: (signal.source_evidence_id,),
+        QualificationPredicate.SIGNAL_FRESHNESS: (signal.source_evidence_id,),
+    }
+    return signal, outcomes, evidence_by_predicate
+
+
+def _source_verification_artifact(*, organization, run, entity, now):
+    """Persist the accepted LIVE SourceVerifier lineage consumed by the gate."""
+
+    signal, _, evidence_by_predicate = _qualification_inputs(entity=entity)
+    candidate = run.candidate_observations.get(resolved_identity=entity)
+    existing = (
+        AgentArtifact.objects.filter(
+            organization=organization,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            work_item__work_type=REFETCH_AND_VERIFY_ACCOUNT_SOURCES,
+            work_item__subject_id=candidate.id,
+            team_run__runtime_binding=run.runtime_binding,
+            status=AgentArtifactStatus.ACCEPTED,
+        )
+        .order_by("created_at", "id")
+        .first()
+    )
+    if existing is not None:
+        return existing
+    team_run = TeamRun.objects.create(
+        organization=organization,
+        execution_mode=ExecutionMode.LIVE,
+        correlation_id=run.correlation_id,
+        simulation=False,
+        scenario_id=None,
+        team=run.runtime_binding.team,
+        runtime_binding=run.runtime_binding,
+        trigger_type=TeamRunTriggerType.MANUAL_WAKE,
+        mandate=run.mandate,
+        mandate_version=run.mandate_version,
+        portfolio_snapshot_id=run.study.portfolio_snapshot_id,
+        limits={"max_work_items": 2, "max_agent_turns": 1},
+        status=TeamRunStatus.RUNNING,
+        child_workflow_id=f"source-verifier-qualification:{run.id}",
+        deadline_at=now + timedelta(minutes=5),
+    )
+    candidate_ref = f"search-candidate-observation:{candidate.id}"
+    run_ref = f"search-run:{run.id}"
+    evidence_index_ref = f"source-verifier-evidence-index:{candidate.id}"
+    account_item = TeamWorkItem.objects.create(
+        organization=organization,
+        execution_mode=ExecutionMode.LIVE,
+        correlation_id=run.correlation_id,
+        simulation=False,
+        scenario_id=None,
+        team_run=team_run,
+        assigned_role=AgentRole.ACCOUNT_RESEARCHER,
+        work_type="DISCOVER_AND_SCREEN_ACCOUNTS",
+        subject_type="SEARCH_CANDIDATE_OBSERVATION",
+        subject_id=candidate.id,
+        input_refs=[run_ref, candidate_ref],
+        required_artifact_schema={"schema_version": "account-discovery-artifact.v1"},
+        idempotency_key=f"account-discovery:{run.id}:{candidate.id}",
+        status=TeamWorkItemStatus.SUCCEEDED,
+        attempt_count=1,
+        max_attempts=1,
+        not_before=now,
+        deadline_at=now + timedelta(minutes=4),
+        agent_definition_version="account-researcher-v1",
+        prompt_version="account-researcher-prompts-v1",
+        model_snapshot="account-researcher-model-v1",
+        toolset_version="account-discovery-tools-v1",
+    )
+    account_item_ref = f"team-work-item:{account_item.id}"
+    verifier_item = TeamWorkItem.objects.create(
+        organization=organization,
+        execution_mode=ExecutionMode.LIVE,
+        correlation_id=run.correlation_id,
+        simulation=False,
+        scenario_id=None,
+        team_run=team_run,
+        parent_work_item=account_item,
+        assigned_role=AgentRole.SOURCE_VERIFIER,
+        work_type=REFETCH_AND_VERIFY_ACCOUNT_SOURCES,
+        subject_type="SEARCH_CANDIDATE_OBSERVATION",
+        subject_id=candidate.id,
+        input_refs=[run_ref, candidate_ref, account_item_ref, evidence_index_ref],
+        required_artifact_schema={"schema_version": SOURCE_VERIFICATION_ARTIFACT_SCHEMA_V3},
+        idempotency_key=f"source-verification:{run.id}:{candidate.id}",
+        status=TeamWorkItemStatus.SUCCEEDED,
+        attempt_count=1,
+        max_attempts=1,
+        not_before=now,
+        deadline_at=now + timedelta(minutes=4),
+        agent_definition_version="source-verifier-v3",
+        prompt_version="source-verifier-prompts-v3",
+        model_snapshot="source-verifier-model-v3",
+        toolset_version="source-fetch-tools-v3",
+    )
+    verifier_item_ref = f"team-work-item:{verifier_item.id}"
+    proposals: list[SourceVerifierPredicateProposalV3] = []
+    for predicate in SOURCE_VERIFIER_QUALIFICATION_PREDICATE_ORDER_V3:
+        evidence = SourceEvidenceSnapshot.objects.get(id=evidence_by_predicate[predicate.value][0])
+        proposals.append(
+            SourceVerifierPredicateProposalV3(
+                predicate=predicate,
+                status=SourceVerifierProposalStatusV3.SUPPORTED,
+                source_fetch_attempt_refs=(
+                    f"source-fetch-attempt:{evidence.source_fetch_attempt_id}",
+                ),
+                evidence_snapshot_refs=(f"source-evidence-snapshot:{evidence.id}",),
+                evidence_content_hashes=(evidence.source_content_hash.removeprefix("sha256:"),),
+                reason_codes=(
+                    SOURCE_VERIFIER_PROPOSAL_REASON_BY_STATUS_V3[
+                        SourceVerifierProposalStatusV3.SUPPORTED
+                    ],
+                ),
+            )
+        )
+    aggregate_attempt_refs = tuple(
+        value for proposal in proposals for value in proposal.source_fetch_attempt_refs
+    )
+    aggregate_evidence_refs = tuple(
+        value for proposal in proposals for value in proposal.evidence_snapshot_refs
+    )
+    aggregate_content_hashes = tuple(
+        value for proposal in proposals for value in proposal.evidence_content_hashes
+    )
+    payload = SourceVerificationArtifactV3(
+        organization_id=str(organization.id),
+        team_run_id=str(team_run.id),
+        source_verifier_work_item_ref=verifier_item_ref,
+        candidate_observation_ref=candidate_ref,
+        search_run_ref=run_ref,
+        evidence_index_ref=evidence_index_ref,
+        evidence_index_hash="a" * 64,
+        prompt_bundle_version=verifier_item.prompt_version,
+        model_bundle_version=verifier_item.model_snapshot,
+        source_fetch_attempt_refs=aggregate_attempt_refs,
+        evidence_snapshot_refs=aggregate_evidence_refs,
+        evidence_content_hashes=aggregate_content_hashes,
+        predicate_proposals=tuple(proposals),
+        reason_codes=(
+            "SOURCE_VERIFIER_PROPOSAL_ONLY",
+            "DETERMINISTIC_APPLICATION_REQUIRED",
+        ),
+    )
+    source_refs = [
+        run_ref,
+        candidate_ref,
+        account_item_ref,
+        verifier_item_ref,
+        evidence_index_ref,
+        *dict.fromkeys(aggregate_attempt_refs),
+    ]
+    artifact = AgentArtifact(
+        organization=organization,
+        execution_mode=ExecutionMode.LIVE,
+        correlation_id=run.correlation_id,
+        simulation=False,
+        scenario_id=None,
+        team_run=team_run,
+        work_item=verifier_item,
+        producer_role=AgentRole.SOURCE_VERIFIER,
+        artifact_type=SOURCE_VERIFICATION,
+        schema_version=SOURCE_VERIFICATION_ARTIFACT_SCHEMA_V3,
+        structured_payload=payload.model_dump(mode="json"),
+        source_refs=source_refs,
+        evidence_refs=list(aggregate_evidence_refs),
+        epistemic_classification=EpistemicClassification.SUPPORTED_INFERENCE,
+        model_snapshot=verifier_item.model_snapshot,
+        prompt_version=verifier_item.prompt_version,
+        toolset_version=verifier_item.toolset_version,
+        policy_version="source-verifier-policy-v3",
+        status=AgentArtifactStatus.ACCEPTED,
+        reason_codes=list(payload.reason_codes),
+        content_hash=canonical_payload_hash(payload),
+    )
+    artifact.full_clean()
+    artifact.save()
+    verifier_item.output_artifact_ids = [str(artifact.id)]
+    verifier_item.save(update_fields=["output_artifact_ids", "updated_at"])
+    assert (
+        signal.source_evidence_id
+        in evidence_by_predicate[QualificationPredicate.ACTIVE_BUYER_SIGNAL]
+    )
+    return artifact
+
+
 def _qualify(*, organization, run, entity, now, rule_version: str = RULE_VERSION):
+    """Apply the SourceVerifier proposal through the deterministic gate."""
+
+    signal, outcomes, evidence_by_predicate = _qualification_inputs(entity=entity)
+    artifact = _source_verification_artifact(
+        organization=organization,
+        run=run,
+        entity=entity,
+        now=now,
+    )
+    return evaluate_shadow_qualification(
+        organization_id=organization.id,
+        search_run_id=run.id,
+        legal_entity_id=entity.id,
+        predicate_outcomes=outcomes,
+        evidence_by_predicate=evidence_by_predicate,
+        rule_version=rule_version,
+        evaluated_at=now,
+        buyer_signal_id=signal.id,
+        source_verification_artifact_id=artifact.id,
+    )
+
+
+def _derive(*, organization, run, entity, now, rule_version: str = RULE_VERSION):
     return derive_shadow_qualification(
         organization_id=organization.id,
         search_run_id=run.id,
@@ -317,6 +582,13 @@ def test_full_pass_chain_admits_one_journey_and_replays_idempotently(tmp_path) -
     assert decision.customer_side_effects is False
     assert decision.buyer_signal is not None
     assert decision.evidence_links.count() == 8
+    application = ArtifactApplication.objects.get(
+        target_entity_type="ShadowQualificationDecision",
+        target_entity_id=decision.id,
+        target_version=decision.decision_version,
+    )
+    assert application.artifact.producer_role == AgentRole.SOURCE_VERIFIER
+    assert application.artifact.work_item.assigned_role == AgentRole.SOURCE_VERIFIER
 
     registry_evidence = SourceEvidenceSnapshot.objects.get(
         organization_id=organization.id,
@@ -421,6 +693,158 @@ def test_full_pass_chain_admits_one_journey_and_replays_idempotently(tmp_path) -
     )
 
 
+def test_direct_and_domain_pass_cannot_be_self_asserted_without_verifier_artifact(
+    tmp_path,
+) -> None:
+    organization, binding, study, run, entity, now = _qualification_graph(
+        "gate-no-verifier-artifact", tmp_path
+    )
+    signal, outcomes, evidence_by_predicate = _qualification_inputs(entity=entity)
+
+    with pytest.raises(
+        MarketResearchQualificationError,
+        match="SOURCE_VERIFICATION_ARTIFACT_REQUIRED",
+    ):
+        evaluate_shadow_qualification(
+            organization_id=organization.id,
+            search_run_id=run.id,
+            legal_entity_id=entity.id,
+            predicate_outcomes=outcomes,
+            evidence_by_predicate=evidence_by_predicate,
+            rule_version=RULE_VERSION,
+            evaluated_at=now,
+            buyer_signal_id=signal.id,
+        )
+
+    assert run.qualification_decisions.count() == 0
+    assert ArtifactApplication.objects.count() == 0
+
+
+def test_caller_cannot_override_source_verifier_predicate_proposal(tmp_path) -> None:
+    organization, binding, study, run, entity, now = _qualification_graph(
+        "gate-verifier-proposal-mismatch", tmp_path
+    )
+    signal, outcomes, evidence_by_predicate = _qualification_inputs(entity=entity)
+    artifact = _source_verification_artifact(
+        organization=organization,
+        run=run,
+        entity=entity,
+        now=now,
+    )
+    outcomes[QualificationPredicate.DIRECT_ACCOUNT_ROLE] = PredicateOutcome.UNKNOWN
+
+    with pytest.raises(
+        MarketResearchQualificationError,
+        match="SOURCE_VERIFICATION_PREDICATE_OUTCOME_MISMATCH",
+    ):
+        evaluate_shadow_qualification(
+            organization_id=organization.id,
+            search_run_id=run.id,
+            legal_entity_id=entity.id,
+            predicate_outcomes=outcomes,
+            evidence_by_predicate=evidence_by_predicate,
+            rule_version=RULE_VERSION,
+            evaluated_at=now,
+            buyer_signal_id=signal.id,
+            source_verification_artifact_id=artifact.id,
+        )
+
+    assert run.qualification_decisions.count() == 0
+
+
+def test_artifact_evidence_hash_must_match_the_fetch_verified_snapshot(tmp_path) -> None:
+    organization, binding, study, run, entity, now = _qualification_graph(
+        "gate-verifier-evidence-hash-mismatch", tmp_path
+    )
+    signal, outcomes, evidence_by_predicate = _qualification_inputs(entity=entity)
+    artifact = _source_verification_artifact(
+        organization=organization,
+        run=run,
+        entity=entity,
+        now=now,
+    )
+    payload = SourceVerificationArtifactV3.model_validate(artifact.structured_payload)
+    proposals = list(payload.predicate_proposals)
+    first = proposals[0]
+    proposals[0] = SourceVerifierPredicateProposalV3(
+        **{
+            **first.model_dump(mode="json"),
+            "evidence_content_hashes": ("b" * 64,),
+        }
+    )
+    tampered_hashes = tuple(
+        value for proposal in proposals for value in proposal.evidence_content_hashes
+    )
+    tampered = SourceVerificationArtifactV3(
+        **{
+            **payload.model_dump(mode="json"),
+            "predicate_proposals": tuple(proposals),
+            "evidence_content_hashes": tampered_hashes,
+        }
+    )
+    AgentArtifact.objects.filter(id=artifact.id).update(
+        structured_payload=tampered.model_dump(mode="json"),
+        content_hash=canonical_payload_hash(tampered),
+    )
+
+    with pytest.raises(
+        MarketResearchQualificationError,
+        match="SOURCE_VERIFICATION_PREDICATE_EVIDENCE_INVALID:LEGAL_ENTITY_STATUS",
+    ):
+        evaluate_shadow_qualification(
+            organization_id=organization.id,
+            search_run_id=run.id,
+            legal_entity_id=entity.id,
+            predicate_outcomes=outcomes,
+            evidence_by_predicate=evidence_by_predicate,
+            rule_version=RULE_VERSION,
+            evaluated_at=now,
+            buyer_signal_id=signal.id,
+            source_verification_artifact_id=artifact.id,
+        )
+
+    assert run.qualification_decisions.count() == 0
+
+
+def test_admission_requires_the_source_verifier_application_to_still_exist(tmp_path) -> None:
+    organization, binding, study, run, entity, now = _qualification_graph(
+        "gate-application-required", tmp_path
+    )
+    decision = _qualify(organization=organization, run=run, entity=entity, now=now)
+    ArtifactApplication.objects.filter(target_entity_id=decision.id).delete()
+    complete_search_run(organization_id=organization.id, search_run_id=run.id, completed_at=now)
+    campaign = _live_campaign(organization=organization, study=study)
+
+    with pytest.raises(
+        JourneyApplicationError,
+        match="ADMISSION_SOURCE_VERIFICATION_APPLICATION_REQUIRED",
+    ):
+        _admit(organization=organization, campaign_id=campaign.campaign_id, run=run, entity=entity)
+
+    assert ProspectJourney.objects.filter(campaign_id=campaign.campaign_id).count() == 0
+
+
+def test_admission_rechecks_the_applied_artifact_acceptance_state(tmp_path) -> None:
+    organization, binding, study, run, entity, now = _qualification_graph(
+        "gate-application-artifact-drift", tmp_path
+    )
+    decision = _qualify(organization=organization, run=run, entity=entity, now=now)
+    application = ArtifactApplication.objects.get(target_entity_id=decision.id)
+    AgentArtifact.objects.filter(id=application.artifact_id).update(
+        status=AgentArtifactStatus.REJECTED
+    )
+    complete_search_run(organization_id=organization.id, search_run_id=run.id, completed_at=now)
+    campaign = _live_campaign(organization=organization, study=study)
+
+    with pytest.raises(
+        JourneyApplicationError,
+        match="ADMISSION_SOURCE_VERIFICATION_APPLICATION_INVALID",
+    ):
+        _admit(organization=organization, campaign_id=campaign.campaign_id, run=run, entity=entity)
+
+    assert ProspectJourney.objects.filter(campaign_id=campaign.campaign_id).count() == 0
+
+
 def test_replay_with_different_decision_inputs_fails_closed(tmp_path) -> None:
     organization, binding, study, run, entity, now = _qualification_graph(
         "gate-replay-conflict", tmp_path
@@ -448,8 +872,8 @@ def test_missing_fetch_verified_signal_derives_review_and_cannot_admit(tmp_path)
     organization, binding, study, run, entity, now = _qualification_graph(
         "gate-no-signal", tmp_path, with_signal=False
     )
-    decision = _qualify(organization=organization, run=run, entity=entity, now=now)
-    assert decision.qualification_level == "VERIFIED_LEGAL_ENTITY"
+    decision = _derive(organization=organization, run=run, entity=entity, now=now)
+    assert decision.qualification_level == "UNVERIFIED"
     assert decision.recommendation == ShadowRecommendation.REVIEW
     complete_search_run(organization_id=organization.id, search_run_id=run.id, completed_at=now)
     campaign = _live_campaign(organization=organization, study=study)
@@ -458,11 +882,36 @@ def test_missing_fetch_verified_signal_derives_review_and_cannot_admit(tmp_path)
     assert ProspectJourney.objects.filter(campaign_id=campaign.campaign_id).count() == 0
 
 
+def test_buyer_signal_does_not_imply_direct_account_or_make_buy(tmp_path) -> None:
+    organization, binding, study, run, entity, now = _qualification_graph(
+        "gate-signal-is-not-direct-proof", tmp_path
+    )
+
+    decision = _derive(organization=organization, run=run, entity=entity, now=now)
+
+    assert decision.qualification_level == "UNVERIFIED"
+    assert decision.recommendation == ShadowRecommendation.REVIEW
+    assert (
+        decision.predicate_outcomes[QualificationPredicate.OFFICIAL_DOMAIN_OWNERSHIP] == "UNKNOWN"
+    )
+    assert decision.predicate_outcomes[QualificationPredicate.DIRECT_ACCOUNT_ROLE] == "UNKNOWN"
+    assert decision.predicate_outcomes[QualificationPredicate.ONE_HOP_DOWNSTREAM] == "UNKNOWN"
+    assert decision.predicate_outcomes[QualificationPredicate.MAKE_OR_BUY] == "UNKNOWN"
+    assert decision.predicate_outcomes[QualificationPredicate.ACTIVE_BUYER_SIGNAL] == "PASS"
+    assert decision.predicate_outcomes[QualificationPredicate.SIGNAL_FRESHNESS] == "PASS"
+    assert {link.predicate_code for link in decision.evidence_links.all()} == {
+        QualificationPredicate.LEGAL_ENTITY_STATUS,
+        QualificationPredicate.REGISTRATION_IDENTITY,
+        QualificationPredicate.ACTIVE_BUYER_SIGNAL,
+        QualificationPredicate.SIGNAL_FRESHNESS,
+    }
+
+
 def test_unverified_registry_record_cannot_pass_the_legal_group(tmp_path) -> None:
     organization, binding, study, run, entity, now = _qualification_graph(
         "gate-unverified-registry", tmp_path, fetch_registry=False
     )
-    decision = _qualify(organization=organization, run=run, entity=entity, now=now)
+    decision = _derive(organization=organization, run=run, entity=entity, now=now)
     assert decision.qualification_level == "UNVERIFIED"
     assert decision.recommendation == ShadowRecommendation.REVIEW
     assert decision.predicate_outcomes[QualificationPredicate.LEGAL_ENTITY_STATUS] == "UNKNOWN"
@@ -478,7 +927,7 @@ def test_inactive_entity_derives_block_and_cannot_admit(tmp_path) -> None:
         tmp_path,
         operating_status=LegalEntityOperatingStatus.INACTIVE,
     )
-    decision = _qualify(organization=organization, run=run, entity=entity, now=now)
+    decision = _derive(organization=organization, run=run, entity=entity, now=now)
     assert decision.qualification_level == "UNVERIFIED"
     assert decision.recommendation == ShadowRecommendation.BLOCK
     complete_search_run(organization_id=organization.id, search_run_id=run.id, completed_at=now)
@@ -601,4 +1050,4 @@ def test_derive_rejects_entity_outside_the_run(tmp_path) -> None:
         status=SearchRunStatus.RUNNING,
     )
     with pytest.raises(MarketResearchScopeError, match="QUALIFICATION_ENTITY_OUTSIDE_RUN"):
-        _qualify(organization=organization, run=second_run, entity=entity, now=now)
+        _derive(organization=organization, run=second_run, entity=entity, now=now)

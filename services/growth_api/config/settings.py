@@ -18,6 +18,10 @@ env = environ.Env(
     GROWTH_CATALOG_HTTP_TIMEOUT_SECONDS=(float, 10.0),
     GROWTH_CATALOG_HTTP_MAX_RESPONSE_BYTES=(int, 2_000_000),
     GROWTH_CATALOG_TLS_REQUIRED=(bool, False),
+    GROWTH_LIVE_PAGE_CONTENT_ENABLED=(bool, False),
+    GROWTH_CANONICAL_QUALIFICATION_JOURNEY_ENABLED=(bool, False),
+    GROWTH_CANONICAL_QUALIFICATION_COMMIT_BATCH_SIZE=(int, 25),
+    GROWTH_OFFICIAL_CANONICAL_SINK_READINESS_ENABLED=(bool, False),
 )
 disable_repository_dotenv = (
     os.environ.get("GROWTH_DISABLE_DOTENV", "").strip().lower()
@@ -27,6 +31,7 @@ disable_repository_dotenv = (
         "yes",
     }
     or "run_growth_agent_worker" in sys.argv
+    or "run_growth_live_research_worker" in sys.argv
 )
 if not disable_repository_dotenv:
     environ.Env.read_env(REPO_ROOT / ".env")
@@ -169,6 +174,9 @@ CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 15 * 60
 CELERY_TASK_ALWAYS_EAGER = env.bool("GROWTH_CELERY_EAGER", default=False)
+# This independently gated module only dispatches/reconciles short commands;
+# Temporal remains the sole owner of Agent and page-Activity execution.
+CELERY_IMPORTS = ("growth_runtime.tasks",)
 CELERY_BEAT_SCHEDULE = {
     "growth-runtime-dispatch-outbox": {
         "task": "growth.runtime.dispatch_pending_outbox",
@@ -177,6 +185,30 @@ CELERY_BEAT_SCHEDULE = {
     "growth-runtime-reconcile-bindings": {
         "task": "growth.runtime.reconcile_open_bindings",
         "schedule": 5.0,
+    },
+    "growth-runtime-materialize-live-research-rounds": {
+        "task": "growth.runtime.materialize_pending_live_research_rounds",
+        "schedule": 2.0,
+    },
+    "growth-runtime-reconcile-live-page-content-orphans": {
+        "task": "growth.runtime.reconcile_live_page_content_orphans",
+        "schedule": 30.0,
+    },
+    "growth-runtime-reconcile-live-page-content-lifecycle": {
+        "task": "growth.runtime.reconcile_live_page_content_lifecycle",
+        "schedule": 30.0,
+    },
+    "growth-runtime-reconcile-live-page-content-dispatches": {
+        "task": "growth.runtime.reconcile_pending_live_page_content_dispatches",
+        "schedule": 30.0,
+    },
+    "growth-runtime-reconcile-official-canonical-sink-readiness": {
+        "task": "growth.runtime.reconcile_official_canonical_sink_readiness",
+        "schedule": 60.0,
+    },
+    "growth-journeys-reconcile-canonical-qualifications": {
+        "task": "growth.journeys.reconcile_canonical_qualifications",
+        "schedule": 60.0,
     },
     "growth-portfolio-reconcile-catalog": {
         "task": "growth.portfolio.dispatch_catalog_reconciliations",
@@ -202,6 +234,15 @@ GROWTH_TEMPORAL_TASK_QUEUE = env(
 )
 GROWTH_RUNTIME_AUTODISPATCH = env("GROWTH_RUNTIME_AUTODISPATCH")
 GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY = env("GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY")
+GROWTH_CANONICAL_QUALIFICATION_JOURNEY_ENABLED = env(
+    "GROWTH_CANONICAL_QUALIFICATION_JOURNEY_ENABLED"
+)
+GROWTH_CANONICAL_QUALIFICATION_COMMIT_BATCH_SIZE = env(
+    "GROWTH_CANONICAL_QUALIFICATION_COMMIT_BATCH_SIZE"
+)
+GROWTH_OFFICIAL_CANONICAL_SINK_READINESS_ENABLED = env(
+    "GROWTH_OFFICIAL_CANONICAL_SINK_READINESS_ENABLED"
+)
 # Advisory LLM (GROWTH_LLM_PROVIDER/API_KEY/BASE_URL/MODEL) 由
 # growth_runtime.llm 直接从 os.environ 读取——Temporal workflow 沙箱内模块
 # 导入期不得访问 LazySettings 代理对象，故不在此定义（配置见 .env.example）。
@@ -218,6 +259,11 @@ GROWTH_CATALOG_SERVICE_TOKEN_TTL_SECONDS = env("GROWTH_CATALOG_SERVICE_TOKEN_TTL
 GROWTH_CATALOG_HTTP_TIMEOUT_SECONDS = env("GROWTH_CATALOG_HTTP_TIMEOUT_SECONDS")
 GROWTH_CATALOG_HTTP_MAX_RESPONSE_BYTES = env("GROWTH_CATALOG_HTTP_MAX_RESPONSE_BYTES")
 GROWTH_CATALOG_TLS_REQUIRED = env("GROWTH_CATALOG_TLS_REQUIRED")
+GROWTH_SHOWROOM_PUBLIC_ORIGIN = env(
+    "GROWTH_SHOWROOM_PUBLIC_ORIGIN",
+    default="",
+)
+GROWTH_LIVE_PAGE_CONTENT_ENABLED = env("GROWTH_LIVE_PAGE_CONTENT_ENABLED")
 
 # Corporate SMTP ChannelProvider deployment binding.  The adapter factory must
 # still validate the complete immutable binding with ``SmtpChannelConfig``;

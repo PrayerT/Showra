@@ -18,6 +18,8 @@ from django.core import signing
 from pydantic import ValidationError
 
 from .contracts import (
+    ControlledPrivatePageCreateRequestV1,
+    ControlledPrivatePageVersionResultV1,
     ExecutionMode,
     Identifier,
     NonEmptyText,
@@ -58,6 +60,11 @@ class CatalogGrowthPageTokenProvider(Protocol):
 
 
 class _CatalogPageVersionResponse(PageVersionResult):
+    catalog_organization_id: Identifier
+    execution_mode: ExecutionMode
+
+
+class _CatalogControlledPrivatePageVersionResponse(ControlledPrivatePageVersionResultV1):
     catalog_organization_id: Identifier
     execution_mode: ExecutionMode
 
@@ -189,6 +196,8 @@ class CatalogShowraPageProvider:
             mode="json",
             exclude={"organization_id", "idempotency_key"},
         )
+        if request.cta_intent is None:
+            payload.pop("cta_intent", None)
         payload["contract_version"] = "1.0"
         payload["growth_organization_id"] = request.organization_id
         result = self._post(
@@ -209,6 +218,53 @@ class CatalogShowraPageProvider:
             or page.status is not PageStatus.GENERATED
         ):
             raise _protocol_error("PAGE_CREATE_LINEAGE_MISMATCH")
+        return page
+
+    def create_controlled_private_page(
+        self,
+        request: ControlledPrivatePageCreateRequestV1,
+    ) -> ControlledPrivatePageVersionResultV1:
+        """Create a v2 page-case preview without a Campaign/Journey identity."""
+
+        request = self._revalidate_controlled_private_create_request(request)
+        self._assert_request_scope(request)
+        payload = request.model_dump(
+            mode="json",
+            exclude={"organization_id", "idempotency_key"},
+        )
+        payload["growth_organization_id"] = request.organization_id
+        result = self._post(
+            "catalog/growth-pages",
+            payload=payload,
+            idempotency_key=request.idempotency_key,
+            expected_status_code=201,
+        )
+        page = self._decode(
+            _CatalogControlledPrivatePageVersionResponse,
+            result,
+            code="CONTROLLED_PRIVATE_PAGE_CREATE_RESPONSE_INVALID",
+        )
+        self._assert_page_result(page, expected_page_id=None)
+        if (
+            page.subject_type != request.subject_type
+            or page.subject_id != request.subject_id
+            or page.subject_version != request.subject_version
+            or page.subject_content_hash != request.subject_content_hash
+            or page.authority_hash != request.authority_hash
+            or page.study_research_scope_hash != request.study_research_scope_hash
+            or page.qualification_supplement_hash != request.qualification_supplement_hash
+            or page.content_plan_artifact_ref != request.content_plan_artifact_ref
+            or page.content_plan_artifact_hash != request.content_plan_artifact_hash
+            or page.content_plan_application_ref != request.content_plan_application_ref
+            or page.content_plan_application_hash != request.content_plan_application_hash
+            or page.admission_class != request.admission_class
+            or page.unknown_gate_codes != request.unknown_gate_codes
+            or page.review_intent != request.review_intent
+            or page.application_fit_gate_outcome != request.application_fit_gate_outcome
+            or page.template_version != request.template_version
+            or page.status is not PageStatus.GENERATED
+        ):
+            raise _protocol_error("CONTROLLED_PRIVATE_PAGE_CREATE_LINEAGE_MISMATCH")
         return page
 
     def publish(self, page_version_id: str) -> PublishedPage:
@@ -296,6 +352,20 @@ class CatalogShowraPageProvider:
             ) from exc
 
     @staticmethod
+    def _revalidate_controlled_private_create_request(
+        request: ControlledPrivatePageCreateRequestV1,
+    ) -> ControlledPrivatePageCreateRequestV1:
+        try:
+            return ControlledPrivatePageCreateRequestV1.model_validate_json(
+                request.model_dump_json()
+            )
+        except (AttributeError, TypeError, ValueError, ValidationError) as exc:
+            raise input_error(
+                "CONTROLLED_PRIVATE_PAGE_CREATE_REQUEST_INVALID",
+                "private page-case request violates the frozen Provider contract",
+            ) from exc
+
+    @staticmethod
     def _revalidate_webhook(payload: PageWebhookEnvelope) -> PageWebhookEnvelope:
         try:
             return PageWebhookEnvelope.model_validate_json(payload.model_dump_json())
@@ -305,7 +375,10 @@ class CatalogShowraPageProvider:
                 "page webhook violates the frozen Provider contract",
             ) from exc
 
-    def _assert_request_scope(self, request: PageCreateRequest) -> None:
+    def _assert_request_scope(
+        self,
+        request: PageCreateRequest | ControlledPrivatePageCreateRequestV1,
+    ) -> None:
         if request.execution_mode is not self._execution_mode:
             raise input_error("PAGE_EXECUTION_MODE_MISMATCH", "page request mode is not admitted")
         if request.template_version != CATALOG_GROWTH_PAGE_TEMPLATE:
@@ -315,6 +388,7 @@ class CatalogShowraPageProvider:
         self,
         page: (
             _CatalogPageVersionResponse
+            | _CatalogControlledPrivatePageVersionResponse
             | _CatalogPublishedPageResponse
             | _CatalogPageValidationResponse
         ),

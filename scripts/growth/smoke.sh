@@ -86,14 +86,14 @@ wait_for_agent_worker() {
 
   while [ "$attempt" -le "$max_attempts" ]; do
     if "$repo_dir/scripts/growth/agent-worker.sh" health >/dev/null 2>&1; then
-      echo "✓ Growth Agent Worker"
+      echo "✓ Growth Runtime Probe Worker"
       return 0
     fi
     sleep "$retry_interval"
     attempt=$((attempt + 1))
   done
 
-  echo "✗ Growth Agent Worker 或 Temporal runtime 健康检查未通过" >&2
+  echo "✗ Growth Runtime Probe Worker 或 Temporal runtime 健康检查未通过" >&2
   return 1
 }
 
@@ -111,6 +111,37 @@ wait_for_company_worker() {
 
   echo "✗ Growth Company OFFLINE_REPLAY Worker 健康检查未通过" >&2
   return 1
+}
+
+wait_for_live_research_worker() {
+  attempt=1
+
+  while [ "$attempt" -le "$max_attempts" ]; do
+    if "$repo_dir/scripts/growth/live-research-worker.sh" health >/dev/null 2>&1; then
+      echo "✓ Agent-led LIVE research Supervisor + ProductTruth + V2 Team Worker"
+      return 0
+    fi
+    sleep "$retry_interval"
+    attempt=$((attempt + 1))
+  done
+
+  echo "✗ Agent-led LIVE research root/product-truth/team Worker 健康检查未通过" >&2
+  return 1
+}
+
+check_live_research_lane() {
+  case "$GROWTH_LIVE_RESEARCH_WORKER_MODE" in
+    required)
+      wait_for_live_research_worker
+      ;;
+    disabled)
+      echo "⚠ Agent-led LIVE research Worker 已显式禁用；真实买家 E2E 未就绪。" >&2
+      ;;
+    *)
+      echo "GROWTH_LIVE_RESEARCH_WORKER_MODE 只允许 required 或 disabled。" >&2
+      return 2
+      ;;
+  esac
 }
 
 require_command curl
@@ -208,13 +239,15 @@ wait_for_http "Growth API readiness" "$api_base_url/health/ready" '"status":"rea
 wait_for_worker
 wait_for_agent_worker
 wait_for_company_worker
+check_live_research_lane
 GROWTH_SUPERVISOR_CONTINUE_AS_NEW_EVERY=1 \
   uv run --project services/growth_api \
   python services/growth_api/manage.py run_growth_runtime_probe_smoke
-echo "✓ Growth Runtime RUNTIME_PROBE"
+echo "✓ Growth Runtime RUNTIME_PROBE + Continue-As-New"
 uv run --project services/growth_api \
   python services/growth_api/manage.py replay_growth_runtime_history --latest
 echo "✓ Growth Runtime Replay"
 wait_for_http "Growth Web" "$web_url" "Showra Growth"
 
-echo "Growth Slice 1 本地运行时冒烟检查通过。"
+echo "ℹ SourceVerifier V3 production Worker 未注册：production SourceFetch/evidence port 尚未就绪。"
+echo "Growth 本地运行时基础冒烟检查通过；该结论不表示真实买家 E2E 已验收。"

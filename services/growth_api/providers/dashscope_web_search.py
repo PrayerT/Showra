@@ -43,12 +43,19 @@ from .errors import (
 from .http_safety import require_safe_source_url, sanitize_search_text
 from .live_account_discovery_contracts import (
     LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION,
+    LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2,
     LIVE_ACCOUNT_DISCOVERY_NOTICE_TITLE,
     LiveAccountDiscoveryCandidateObservationV1,
+    LiveAccountDiscoveryCapabilitiesV2,
+    LiveAccountDiscoveryCursorStrategyV2,
     LiveAccountDiscoveryExecutionRequestV1,
+    LiveAccountDiscoveryExecutionRequestV2,
+    LiveAccountDiscoveryQueryV2,
     LiveAccountDiscoveryRejectionReasonCountV1,
     LiveAccountDiscoveryResultPageV1,
+    LiveAccountDiscoveryResultPageV2,
     LiveAccountDiscoverySourceRefV1,
+    LiveAccountDiscoverySourceTypeV2,
 )
 from .live_search_contracts import (
     LIVE_SEARCH_CONTRACT_VERSION,
@@ -84,6 +91,7 @@ _MODEL = "qwen-plus"
 _MAX_RAW_RESULTS = 100
 _SEARCH_RECEIPT_HMAC_DOMAIN = b"showra-live-search-result-v1\0"
 _ACCOUNT_DISCOVERY_RECEIPT_HMAC_DOMAIN = b"showra-live-account-discovery-result-v1\0"
+_ACCOUNT_DISCOVERY_RECEIPT_HMAC_DOMAIN_V2 = b"showra-live-account-discovery-result-v2\0"
 _LEGAL_ENTITY = re.compile(
     r"[\u4e00-\u9fffA-Za-z0-9（）()·&\-]{2,80}"
     r"(?:股份有限公司|有限责任公司|集团有限公司|有限公司)"
@@ -121,6 +129,10 @@ class _NormalizedResult:
 
 @dataclass(frozen=True, slots=True)
 class _NormalizedAccountDiscoveryResult:
+    # The exact locator is deliberately process-local.  It is never included
+    # in ``stable_document`` or in a Provider DTO; the normal AccountDiscovery
+    # output continues to expose only the public origin plus an opaque HMAC.
+    source_locator: str
     source_uri: str
     source_locator_receipt: str
     legal_name_hint: str
@@ -137,6 +149,39 @@ class _NormalizedAccountDiscoveryResult:
             "expires_at": None,
             "buyer_signal_type": LiveBuyerSignalType.UNKNOWN.value,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class AccountDiscoveryLocatorHandoffV1:
+    """One operator-only, in-process locator handoff for the LIVE Pilot.
+
+    This object is intentionally not a Pydantic Provider DTO and must never be
+    serialized into candidate records or returned by an API.  It exists only
+    so a synchronous, zero-send Pilot orchestrator can independently refetch
+    an accepted public source before the exact URL is discarded.
+    """
+
+    candidate_ref: str
+    source_ref: str
+    legal_name_hint: str
+    exact_source_uri: str
+    source_locator_hash: str
+    source_locator_receipt: str
+    query_id: str
+    query_plan_ref: str
+    query_plan_hash: str
+    query_plan_artifact_ref: str
+    query_plan_artifact_hash: str
+    variant_id: str
+    search_attempt_ref: str
+    provider_id: str
+    provider_version: str
+    provider_receipt_payload_hash: str
+    provider_receipt_ref: str
+    result_set_hash: str
+    query_hash: str
+    execution_prompt_hash: str
+    captured_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +231,10 @@ class DashScopeWebSearchProvider:
         transport: httpx.BaseTransport | None = None,
         now: Callable[[], datetime] | None = None,
         monotonic: Callable[[], float] | None = None,
+        operator_locator_handoff: bool = False,
+        operator_locator_sink: (
+            Callable[[tuple[AccountDiscoveryLocatorHandoffV1, ...]], None] | None
+        ) = None,
     ) -> None:
         if (
             not isinstance(api_key, str)
@@ -233,6 +282,10 @@ class DashScopeWebSearchProvider:
             if isinstance(value, str)
         ):
             raise ValueError("provider regions and languages cannot contain personal data")
+        if operator_locator_handoff != (operator_locator_sink is not None):
+            raise ValueError(
+                "operator_locator_handoff and operator_locator_sink must be enabled together"
+            )
 
         self._api_key = api_key
         self._hmac_key = hmac_key
@@ -243,6 +296,8 @@ class DashScopeWebSearchProvider:
         self._max_requests_per_minute = max_requests_per_minute
         self._now = now or (lambda: datetime.now(UTC))
         self._monotonic = monotonic or time.monotonic
+        self._operator_locator_handoff = operator_locator_handoff
+        self._operator_locator_sink = operator_locator_sink
         self._request_times: deque[float] = deque()
         self._rate_lock = threading.Lock()
         self._capabilities = LiveSearchCapabilitiesV1(
@@ -287,6 +342,33 @@ class DashScopeWebSearchProvider:
             response_receipt_key_id=response_receipt_key_id,
             response_receipt_key_version=response_receipt_key_version,
         )
+        self._account_discovery_capabilities_v2 = LiveAccountDiscoveryCapabilitiesV2(
+            descriptor=self._capabilities.descriptor,
+            source_policies=tuple(
+                LiveSourcePolicyV1.model_validate(
+                    {
+                        **policy.model_dump(mode="python"),
+                        "policy_version": "dashscope-account-discovery-source-policy-v2",
+                        "allowed_purposes": ("account-discovery-research",),
+                    }
+                )
+                for policy in self._capabilities.source_policies
+            ),
+            supported_source_types=(
+                LiveAccountDiscoverySourceTypeV2.OFFICIAL_REGISTRY,
+                LiveAccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,
+                LiveAccountDiscoverySourceTypeV2.REGULATORY_DISCLOSURE,
+                LiveAccountDiscoverySourceTypeV2.PUBLIC_PROCUREMENT,
+                LiveAccountDiscoverySourceTypeV2.INDUSTRY_STANDARD,
+            ),
+            supported_languages=tuple(
+                language for language in languages if language in ("zh-CN", "en")
+            ),
+            max_page_size=max_page_size,
+            max_cost_micros_per_execution=100_000_000,
+            response_receipt_key_id=response_receipt_key_id,
+            response_receipt_key_version=response_receipt_key_version,
+        )
         timeout = httpx.Timeout(
             timeout_seconds,
             connect=min(timeout_seconds, 10.0),
@@ -303,6 +385,22 @@ class DashScopeWebSearchProvider:
 
     def capabilities(self) -> LiveSearchCapabilitiesV1:
         return self._capabilities
+
+    def account_discovery_capabilities_v2(self) -> LiveAccountDiscoveryCapabilitiesV2:
+        return self._account_discovery_capabilities_v2
+
+    def account_discovery_execution_prompt_hash_v2(
+        self,
+        query: LiveAccountDiscoveryQueryV2,
+    ) -> str:
+        """Hash the exact deterministic prompt without exposing its text."""
+
+        validated = LiveAccountDiscoveryQueryV2.model_validate(query.model_dump(mode="python"))
+        request_body = self._build_account_discovery_request_v2(validated)
+        prompt = request_body["input"]["messages"][0]["content"]  # type: ignore[index]
+        if not isinstance(prompt, str):
+            raise RuntimeError("account discovery V2 prompt must be text")
+        return f"sha256:{hashlib.sha256(prompt.encode()).hexdigest()}"
 
     def close(self) -> None:
         self._client.close()
@@ -479,6 +577,129 @@ class DashScopeWebSearchProvider:
             provider_receipt_hmac=provider_receipt_hmac,
         )
 
+    def discover_accounts_v2(
+        self,
+        request: LiveAccountDiscoveryExecutionRequestV2,
+    ) -> LiveAccountDiscoveryResultPageV2:
+        """Execute exactly one frozen Agent-owned V2 query variant."""
+
+        request = self._fully_validated_account_discovery_request_v2(request)
+        capabilities = self._account_discovery_capabilities_v2
+        if request.provider_capabilities_hash != canonical_sha256(capabilities):
+            raise input_error(
+                "LIVE_ACCOUNT_DISCOVERY_V2_PROVIDER_BINDING_MISMATCH",
+                "account discovery V2 attempt does not match this exact configuration",
+            )
+        query = request.query
+        self._validate_account_discovery_query_v2(query)
+        request_body = self._build_account_discovery_request_v2(query)
+        execution_prompt_hash = self.account_discovery_execution_prompt_hash_v2(query)
+        response_payload = self._post_once(request_body)
+        raw_results = self._structured_search_results(response_payload)
+        captured_at = aware_datetime(self._now()).astimezone(UTC)
+        batch = self._normalize_account_discovery_results(
+            raw_results,
+            query=query,
+            captured_at=captured_at,
+        )
+        observations = tuple(
+            self._account_discovery_observation(item, query=query, captured_at=captured_at)
+            for item in batch.accepted
+        )
+        result_document = {
+            "contract_version": LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2,
+            "query_id": query.query_id,
+            "query_plan_ref": query.query_plan_ref,
+            "query_plan_hash": query.query_plan_hash,
+            "query_plan_artifact_ref": query.query_plan_artifact_ref,
+            "query_plan_artifact_hash": query.query_plan_artifact_hash,
+            "variant_id": query.variant_id,
+            "provider_id": DASHSCOPE_WEB_SEARCH_PROVIDER_ID,
+            "execution_mode": ExecutionMode.LIVE.value,
+            "scenario_id": None,
+            "buyer_signal_type": LiveBuyerSignalType.UNKNOWN.value,
+            "qualification_status": "UNVERIFIED",
+            "observations": [item.model_dump(mode="json") for item in observations],
+            "next_cursor": None,
+            "raw_hit_count": batch.raw_hit_count,
+            "accepted_hit_count": len(observations),
+            "rejected_hit_count": batch.rejected_hit_count,
+            "rejection_reason_counts": [
+                item.model_dump(mode="json") for item in batch.rejection_reason_counts
+            ],
+            "provider_response_hash": batch.provider_response_hash,
+        }
+        result_set_hash = canonical_sha256(result_document)
+        page_payload = {
+            **result_document,
+            "search_attempt_ref": request.search_attempt_ref,
+            "provider_binding_ref": request.provider_binding_ref,
+            "request_nonce": request.request_nonce,
+            "provider_capabilities_hash": request.provider_capabilities_hash,
+            "query_hash": request.query_hash,
+            "captured_at": captured_at,
+            "response_receipt_key_id": capabilities.response_receipt_key_id,
+            "response_receipt_key_version": capabilities.response_receipt_key_version,
+            "execution_mode": ExecutionMode.LIVE,
+            "buyer_signal_type": LiveBuyerSignalType.UNKNOWN,
+            "observations": observations,
+            "rejection_reason_counts": batch.rejection_reason_counts,
+            "result_set_hash": result_set_hash,
+        }
+        provider_receipt_payload_hash = canonical_sha256(page_payload)
+        provider_receipt_hmac = (
+            "hmac-sha256:"
+            + hmac.new(
+                self._receipt_hmac_key,
+                _ACCOUNT_DISCOVERY_RECEIPT_HMAC_DOMAIN_V2
+                + provider_receipt_payload_hash.encode("ascii"),
+                hashlib.sha256,
+            ).hexdigest()
+        )
+        page = LiveAccountDiscoveryResultPageV2(
+            **page_payload,
+            provider_receipt_payload_hash=provider_receipt_payload_hash,
+            provider_receipt_hmac=provider_receipt_hmac,
+        )
+        if self._operator_locator_handoff:
+            assert self._operator_locator_sink is not None
+            handoffs = tuple(
+                AccountDiscoveryLocatorHandoffV1(
+                    candidate_ref=observation.candidate_ref,
+                    source_ref=observation.source_refs[0].source_ref,
+                    legal_name_hint=observation.legal_name_hint,
+                    exact_source_uri=item.source_locator,
+                    source_locator_hash=canonical_sha256(
+                        {
+                            "schema_version": "showra.growth.pilot-source-locator.v1",
+                            "source_uri": item.source_locator,
+                        }
+                    ),
+                    source_locator_receipt=item.source_locator_receipt,
+                    query_id=query.query_id,
+                    query_plan_ref=query.query_plan_ref,
+                    query_plan_hash=query.query_plan_hash,
+                    query_plan_artifact_ref=query.query_plan_artifact_ref,
+                    query_plan_artifact_hash=query.query_plan_artifact_hash,
+                    variant_id=query.variant_id,
+                    search_attempt_ref=request.search_attempt_ref,
+                    provider_id=DASHSCOPE_WEB_SEARCH_PROVIDER_ID,
+                    provider_version=self._capabilities.descriptor.provider_version,
+                    provider_receipt_payload_hash=page.provider_receipt_payload_hash,
+                    provider_receipt_ref=(
+                        "dashaccountreceipt:"
+                        f"{page.provider_receipt_payload_hash.removeprefix('sha256:')[:32]}"
+                    ),
+                    result_set_hash=page.result_set_hash,
+                    query_hash=page.query_hash,
+                    execution_prompt_hash=execution_prompt_hash,
+                    captured_at=page.captured_at,
+                )
+                for item, observation in zip(batch.accepted, page.observations, strict=True)
+            )
+            self._operator_locator_sink(handoffs)
+        return page
+
     def verify_search_receipt(self, page: LiveSearchResultPageV1) -> bool:
         try:
             verified = LiveSearchResultPageV1.model_validate(page.model_dump(mode="python"))
@@ -531,6 +752,54 @@ class DashScopeWebSearchProvider:
             ).hexdigest()
         )
         return hmac.compare_digest(expected, verified.provider_receipt_hmac)
+
+    def verify_account_discovery_receipt_v2(
+        self,
+        page: LiveAccountDiscoveryResultPageV2,
+    ) -> bool:
+        try:
+            verified = LiveAccountDiscoveryResultPageV2.model_validate(
+                page.model_dump(mode="python")
+            )
+        except (AttributeError, TypeError, ValueError, ValidationError):
+            return False
+        capabilities = self._account_discovery_capabilities_v2
+        if (
+            verified.provider_id != capabilities.descriptor.provider_id
+            or verified.provider_capabilities_hash != canonical_sha256(capabilities)
+            or verified.response_receipt_key_id != capabilities.response_receipt_key_id
+            or verified.response_receipt_key_version != capabilities.response_receipt_key_version
+        ):
+            return False
+        expected = (
+            "hmac-sha256:"
+            + hmac.new(
+                self._receipt_hmac_key,
+                _ACCOUNT_DISCOVERY_RECEIPT_HMAC_DOMAIN_V2
+                + verified.provider_receipt_payload_hash.encode("ascii"),
+                hashlib.sha256,
+            ).hexdigest()
+        )
+        return hmac.compare_digest(expected, verified.provider_receipt_hmac)
+
+    @classmethod
+    def _fully_validated_account_discovery_request_v2(
+        cls,
+        request: object,
+    ) -> LiveAccountDiscoveryExecutionRequestV2:
+        try:
+            if isinstance(request, LiveAccountDiscoveryExecutionRequestV2):
+                raw_request: object = request.model_dump(mode="python")
+            elif isinstance(request, Mapping):
+                raw_request = dict(request)
+            else:
+                raise TypeError("request must be an account discovery V2 execution request")
+            return LiveAccountDiscoveryExecutionRequestV2.model_validate(raw_request)
+        except (AttributeError, TypeError, ValueError, ValidationError):
+            raise input_error(
+                "LIVE_ACCOUNT_DISCOVERY_V2_EXECUTION_REQUEST_INVALID",
+                "account discovery V2 request failed complete boundary validation",
+            ) from None
 
     @classmethod
     def _fully_validated_account_discovery_request(
@@ -738,6 +1007,58 @@ class DashScopeWebSearchProvider:
                 "query region is outside the admitted source policy",
             )
 
+    def _validate_account_discovery_query_v2(
+        self,
+        query: LiveAccountDiscoveryQueryV2,
+    ) -> None:
+        capabilities = self._account_discovery_capabilities_v2
+        if query.execution_mode is not ExecutionMode.LIVE or query.scenario_id is not None:
+            raise input_error(
+                "LIVE_ACCOUNT_DISCOVERY_V2_MODE_INVALID",
+                "DashScope account discovery V2 accepts LIVE queries only",
+            )
+        if query.source_ids != (DASHSCOPE_WEB_SEARCH_SOURCE_ID,):
+            raise input_error(
+                "LIVE_ACCOUNT_DISCOVERY_V2_SOURCE_NOT_ADMITTED",
+                "query source IDs do not match the admitted DashScope source policy",
+            )
+        if query.page_size > capabilities.max_page_size:
+            raise input_error(
+                "LIVE_ACCOUNT_DISCOVERY_V2_PAGE_SIZE_EXCEEDED",
+                "query page size exceeds the admitted V2 capability",
+            )
+        if (
+            query.cursor_strategy is not LiveAccountDiscoveryCursorStrategyV2.FIRST_PAGE_ONLY
+            or query.cursor is not None
+            or query.max_pages > capabilities.max_pages_per_execution
+            or query.max_calls > capabilities.max_calls_per_execution
+        ):
+            raise input_error(
+                "DASHSCOPE_ACCOUNT_DISCOVERY_V2_CURSOR_UNSUPPORTED",
+                "DashScope V2 executes one frozen first page and has no stable cursor",
+            )
+        if query.max_cost_micros > capabilities.max_cost_micros_per_execution:
+            raise input_error(
+                "LIVE_ACCOUNT_DISCOVERY_V2_COST_LIMIT_EXCEEDED",
+                "query cost ceiling exceeds the admitted V2 capability",
+            )
+        if query.language not in capabilities.supported_languages:
+            raise input_error(
+                "LIVE_ACCOUNT_DISCOVERY_V2_LANGUAGE_NOT_ADMITTED",
+                "query language is outside the admitted V2 capability",
+            )
+        if not set(query.source_types).issubset(capabilities.supported_source_types):
+            raise input_error(
+                "LIVE_ACCOUNT_DISCOVERY_V2_SOURCE_TYPE_NOT_ADMITTED",
+                "query source types are outside the admitted V2 capability",
+            )
+        allowed_regions = capabilities.source_policies[0].regions
+        if any(not self._region_is_allowed(region, allowed_regions) for region in query.regions):
+            raise input_error(
+                "LIVE_ACCOUNT_DISCOVERY_V2_REGION_NOT_ADMITTED",
+                "query region is outside the admitted source policy",
+            )
+
     @staticmethod
     def _region_is_allowed(region: str, allowed_regions: tuple[str, ...]) -> bool:
         return any(
@@ -796,6 +1117,47 @@ class DashScopeWebSearchProvider:
             "优先返回企业官方网站首页、公司介绍或公开企业档案等常青页面。"
             "标题或摘要必须明确包含完整企业名称（如有限公司或股份有限公司）。"
             "这只是企业主体发现，不要把企业存在、产品介绍或行业文章描述为采购意向。"
+        )
+        return {
+            "model": _MODEL,
+            "input": {"messages": [{"role": "user", "content": prompt}]},
+            "parameters": {
+                "result_format": "message",
+                "enable_search": True,
+                "search_options": {
+                    "forced_search": True,
+                    "enable_source": True,
+                    "search_strategy": "turbo",
+                },
+            },
+        }
+
+    @staticmethod
+    def _build_account_discovery_request_v2(
+        query: LiveAccountDiscoveryQueryV2,
+    ) -> dict[str, object]:
+        """Explain and execute the exact, Agent-owned query without expanding it."""
+
+        query_document = json.dumps(
+            query.model_dump(mode="json"),
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        prompt = (
+            "你是只读企业公开来源检索执行器。FROZEN_QUERY_JSON 是 AccountResearcher "
+            "已经冻结的唯一查询变体；只能逐字段执行，不得修改、补充、合并或推测其中的产品词、"
+            "应用词、直接客户角色词、排除词、地区、语言和来源类型，也不得加入已知企业种子。\n"
+            "请用 product_terms、application_terms 与 direct_account_role_terms 的交集寻找可能直接"
+            "使用或采购该品类的企业主体，并严格排除 negative_terms。source_types 决定优先来源："
+            "REGULATORY_DISCLOSURE 优先证券交易所或法定披露平台的原始 PDF，PUBLIC_PROCUREMENT "
+            "优先采购方官方公告，OFFICIAL_WEBSITE 优先企业官网，OFFICIAL_REGISTRY 优先官方登记。\n"
+            "只返回搜索系统的结构化来源。每条来源的标题或摘要必须明确包含完整企业法人名称（例如"
+            "以“有限公司”或“股份有限公司”结尾），URL 必须是该具体公开页面或 PDF 的 HTTPS 地址。"
+            "不得生成联系人、邮箱、手机号，不得把供应商、经销商、行业文章或搜索摘要说成买家事实；"
+            "找不到时返回空结果。\n"
+            f"FROZEN_QUERY_JSON={query_document}"
         )
         return {
             "model": _MODEL,
@@ -1114,7 +1476,7 @@ class DashScopeWebSearchProvider:
         self,
         raw_results: list[dict[str, object]],
         *,
-        query: LiveBuyerEvidenceSearchQueryV1,
+        query: LiveBuyerEvidenceSearchQueryV1 | LiveAccountDiscoveryQueryV2,
         captured_at: datetime,
     ) -> _AccountDiscoveryNormalizationBatch:
         normalized: list[_NormalizedAccountDiscoveryResult] = []
@@ -1152,7 +1514,11 @@ class DashScopeWebSearchProvider:
         )
         provider_response_hash = canonical_sha256(
             {
-                "projection_version": "dashscope-account-discovery-redaction-v1",
+                "projection_version": (
+                    "dashscope-account-discovery-redaction-v2"
+                    if isinstance(query, LiveAccountDiscoveryQueryV2)
+                    else "dashscope-account-discovery-redaction-v1"
+                ),
                 "provider_id": DASHSCOPE_WEB_SEARCH_PROVIDER_ID,
                 "search_results": redacted_projection,
             }
@@ -1168,7 +1534,7 @@ class DashScopeWebSearchProvider:
         self,
         raw: Mapping[str, object],
         *,
-        query: LiveBuyerEvidenceSearchQueryV1,
+        query: LiveBuyerEvidenceSearchQueryV1 | LiveAccountDiscoveryQueryV2,
         captured_at: datetime,
     ) -> tuple[_NormalizedAccountDiscoveryResult | None, str | None]:
         source_locator = require_safe_source_url(raw.get("url", raw.get("link")))
@@ -1223,6 +1589,7 @@ class DashScopeWebSearchProvider:
         )
         return (
             _NormalizedAccountDiscoveryResult(
+                source_locator=source_locator,
                 source_uri=source_uri,
                 source_locator_receipt=source_locator_receipt,
                 legal_name_hint=legal_name,
@@ -1238,7 +1605,7 @@ class DashScopeWebSearchProvider:
         self,
         raw: Mapping[str, object],
         *,
-        query: LiveBuyerEvidenceSearchQueryV1,
+        query: LiveBuyerEvidenceSearchQueryV1 | LiveAccountDiscoveryQueryV2,
         ordinal: int,
     ) -> dict[str, object]:
         source_locator = require_safe_source_url(raw.get("url", raw.get("link")))
@@ -1462,7 +1829,7 @@ class DashScopeWebSearchProvider:
     def _registration_identifier_hint(
         raw: Mapping[str, object],
         *,
-        query: LiveBuyerEvidenceSearchQueryV1,
+        query: LiveBuyerEvidenceSearchQueryV1 | LiveAccountDiscoveryQueryV2,
     ) -> str | None:
         if not query.geographic_regions or any(
             region != "CN" and not region.startswith("CN-") for region in query.geographic_regions
@@ -1614,7 +1981,7 @@ class DashScopeWebSearchProvider:
         self,
         item: _NormalizedAccountDiscoveryResult,
         *,
-        query: LiveBuyerEvidenceSearchQueryV1,
+        query: LiveBuyerEvidenceSearchQueryV1 | LiveAccountDiscoveryQueryV2,
         captured_at: datetime,
     ) -> LiveAccountDiscoveryCandidateObservationV1:
         stable_hash = canonical_sha256(item.stable_document())

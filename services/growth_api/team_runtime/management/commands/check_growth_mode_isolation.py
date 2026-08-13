@@ -69,6 +69,10 @@ MODE_TABLES = (
     "journeys_followupschedule",
     "journeys_handoff",
     "journeys_airecommendation",
+    "journeys_canonicalaccountqualificationsupplement",
+    "journeys_controlledprivatepagecase",
+    "journeys_controlledprivatepagepreviewversion",
+    "journeys_controlledprivatepagedisableoutbox",
     "journeys_budgetreservation",
     "journeys_frequencyreservation",
     "journeys_campaigndeliveryauthorization",
@@ -127,6 +131,113 @@ LIVE_SHADOW_BROKER_PRIVATE_TABLES = (
     "market_research_searchnetworkdispatchenvelopebinding",
 )
 
+# Migration 0026 persists opaque source locator capabilities in control-plane
+# private tables.  No Worker identity, including the broker login, may access
+# these rows directly; redemption remains restricted to the fixed database
+# capability path.  Keep this category separate from the exact two-table
+# broker-private dispatch surface above.
+LIVE_SHADOW_LOCATOR_PRIVATE_TABLES = (
+    "market_research_encryptedsourcelocator",
+    "market_research_sourcelocatorredemptiongrant",
+    "market_research_sourcelocatorrevocation",
+    "market_research_canonicalsourcefetchv2authoritypin",
+    "market_research_cninfoissuerprofileattempt",
+    "market_research_jiangsuofficialregistryattempt",
+    "market_research_relatedentityobservationattempt",
+    "market_research_legalentityidentityevidencebundle",
+    "market_research_relatedtargetdiscoveryattempt",
+    "market_research_qualificationrelatedentityevidencelink",
+    "market_research_jiangsuregistryidentifierdiscoveryattempt",
+    "market_research_relatedentityshortnamevalidationattempt",
+)
+
+LIVE_SHADOW_LOCATOR_PRIVATE_EXTRA_TRIGGERS = {
+    "market_research_jiangsuofficialregistryattempt": {
+        "market_jiangsu_registry_guard": (
+            "growth_guard_jiangsu_registry_attempt_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
+        "market_jiangsu_registry_identifier_lineage": (
+            "growth_guard_jiangsu_registry_identifier_lineage_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
+        "market_jiangsu_registry_reject_delete": (
+            "growth_reject_jiangsu_registry_delete_v1",
+            "BEFORE DELETE",
+        ),
+    },
+    "market_research_jiangsuregistryidentifierdiscoveryattempt": {
+        "market_jiangsu_identifier_guard": (
+            "growth_guard_jiangsu_identifier_attempt_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
+        "market_jiangsu_identifier_reject_delete": (
+            "growth_reject_jiangsu_identifier_delete_v1",
+            "BEFORE DELETE",
+        ),
+    },
+    "market_research_relatedentityobservationattempt": {
+        "market_related_entity_guard": (
+            "growth_guard_related_entity_observation_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
+        "market_related_entity_reject_delete": (
+            "growth_reject_related_entity_delete_v1",
+            "BEFORE DELETE",
+        ),
+        "market_related_short_name_observation_guard": (
+            "growth_guard_related_short_name_observation_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
+        "market_related_short_name_observation_triad": (
+            "growth_validate_related_short_name_triad_v1",
+            "AFTER INSERT OR UPDATE",
+        ),
+    },
+    "market_research_relatedentityshortnamevalidationattempt": {
+        "market_related_short_name_validation_guard": (
+            "growth_guard_related_short_name_validation_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
+        "market_related_short_name_validation_reject_delete": (
+            "growth_reject_related_short_name_delete_v1",
+            "BEFORE DELETE",
+        ),
+        "market_related_short_name_validation_triad": (
+            "growth_validate_related_short_name_triad_v1",
+            "AFTER INSERT OR UPDATE",
+        ),
+    },
+    "market_research_relatedtargetdiscoveryattempt": {
+        "market_related_target_discovery_guard": (
+            "growth_guard_related_target_discovery_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
+        "market_related_target_discovery_reject_delete": (
+            "growth_reject_related_target_delete_v1",
+            "BEFORE DELETE",
+        ),
+        "market_related_short_name_discovery_guard": (
+            "growth_guard_related_short_name_discovery_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
+        "market_related_short_name_discovery_triad": (
+            "growth_validate_related_short_name_triad_v1",
+            "AFTER INSERT OR UPDATE",
+        ),
+    },
+    "market_research_qualificationrelatedentityevidencelink": {
+        "market_qualification_related_evidence_guard": (
+            "growth_guard_qualification_related_evidence_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
+        "market_qualification_related_evidence_reject_delete": (
+            "growth_reject_qualification_related_evidence_delete_v1",
+            "BEFORE DELETE",
+        ),
+    },
+}
+
 # These LIVE pre-mandate materializations are control-plane truth, not Worker
 # work ledgers.  Every Worker identity (including both LIVE Shadow split
 # roles) must have zero table privileges.  Keeping this category separate is
@@ -151,6 +262,32 @@ CONTROL_PLANE_ONLY_POLICY_EXPRESSION = (
     "THEN current_setting('showra.organization_id', true)::uuid "
     "ELSE NULL::uuid END"
 )
+RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION = (
+    "execution_mode = 'LIVE' AND NOT simulation "
+    "AND organization_id = CASE "
+    "WHEN current_setting('showra.organization_id', true) ~ "
+    "'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' "
+    "THEN current_setting('showra.organization_id', true)::uuid "
+    "ELSE NULL::uuid END"
+)
+LIVE_SHADOW_LOCATOR_PRIVATE_POLICIES = {
+    "market_research_relatedtargetdiscoveryattempt": {
+        "name": "growth_related_target_control_plane",
+        "expression": RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION,
+    },
+    "market_research_qualificationrelatedentityevidencelink": {
+        "name": "growth_qualification_related_control_plane",
+        "expression": RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION,
+    },
+    "market_research_jiangsuregistryidentifierdiscoveryattempt": {
+        "name": "growth_jiangsu_identifier_control_plane",
+        "expression": RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION,
+    },
+    "market_research_relatedentityshortnamevalidationattempt": {
+        "name": "growth_related_short_name_validation_control_plane",
+        "expression": RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION,
+    },
+}
 
 LIVE_ONLY_TENANT_TABLES = tuple(
     table for table in LIVE_ONLY_TABLES if table != "market_research_liveproviderquotawindow"
@@ -306,11 +443,25 @@ LIVE_ONLY_EXTRA_TRIGGERS = {
             "growth_validate_market_research_study_accounting",
             "AFTER INSERT OR UPDATE",
         ),
+        "market_study_multiround_authority_guard": (
+            "growth_guard_study_multiround_authority_v3",
+            "BEFORE INSERT OR UPDATE",
+        ),
     },
     "market_research_sourcefetchattempt": {
         "growth_market_research_fetch_study_accounting": (
             "growth_validate_market_research_study_accounting",
             "AFTER INSERT OR UPDATE",
+        ),
+    },
+    "market_research_sourceevidencesnapshot": {
+        "market_source_evidence_text_span_guard": (
+            "growth_guard_source_evidence_text_spans_v1",
+            "BEFORE INSERT OR UPDATE",
+        ),
+        "market_registry_evidence_lineage_guard": (
+            "growth_guard_registry_evidence_lineage_v1",
+            "BEFORE INSERT OR UPDATE",
         ),
     },
     "market_research_searchattempt": {
@@ -419,12 +570,42 @@ LIVE_ONLY_BINDING_ADMISSION_TRIGGER = (
 
 SHARED_TABLES = (
     "organizations_organization",
+    "organizations_membership",
     "teams_companygrowthteam",
     "portfolio_catalogorganizationlink",
     "portfolio_catalogportfoliosyncstate",
     "portfolio_catalogeventreceipt",
     "portfolio_portfolioreadmodel",
 )
+
+# The formal ProductTruth Activity runs under the ordinary LIVE mode role.  It
+# may verify operator membership and consume the Celery-owned sync lease, but it
+# cannot mutate either control-plane table.  Its additional write surface is
+# limited to the mode-RLS-protected idempotency record, TeamRun snapshot pointer,
+# and the formal SourceVerifier's PRODUCED -> ACCEPTED Artifact transition.
+LIVE_PRODUCT_TRUTH_READ_TABLES = {
+    "organizations_membership",
+    "portfolio_catalogportfoliosyncstate",
+    "team_runtime_idempotencyrecord",
+}
+LIVE_PRODUCT_TRUTH_INSERT_TABLES = {"team_runtime_idempotencyrecord"}
+LIVE_PRODUCT_TRUTH_UPDATE_COLUMNS = {
+    "team_runtime_agentartifact": {
+        "status",
+        "updated_at",
+    },
+    "team_runtime_idempotencyrecord": {
+        "status",
+        "target_entity_id",
+        "result_ref",
+        "error_code",
+        "started_at",
+        "completed_at",
+        "expires_at",
+        "updated_at",
+    },
+    "team_runtime_teamrun": {"portfolio_snapshot_id"},
+}
 
 READ_TABLES = {
     "audit_auditevent",
@@ -473,6 +654,10 @@ READ_TABLES = {
     "journeys_followupschedule",
     "journeys_handoff",
     "journeys_airecommendation",
+    "journeys_canonicalaccountqualificationsupplement",
+    "journeys_controlledprivatepagecase",
+    "journeys_controlledprivatepagepreviewversion",
+    "journeys_controlledprivatepagedisableoutbox",
     "journeys_budgetreservation",
     "journeys_frequencyreservation",
     "journeys_campaigndeliveryauthorization",
@@ -514,6 +699,10 @@ INSERT_TABLES = {
     "journeys_followupschedule",
     "journeys_handoff",
     "journeys_airecommendation",
+    "journeys_canonicalaccountqualificationsupplement",
+    "journeys_controlledprivatepagecase",
+    "journeys_controlledprivatepagepreviewversion",
+    "journeys_controlledprivatepagedisableoutbox",
     "journeys_budgetreservation",
     "journeys_frequencyreservation",
     "journeys_campaigndeliveryauthorization",
@@ -719,6 +908,21 @@ UPDATE_COLUMNS = {
         "revoke_reason",
         "updated_at",
     },
+    "journeys_controlledprivatepagepreviewversion": {
+        "status",
+        "ready_at",
+        "disabled_at",
+        "updated_at",
+    },
+    "journeys_controlledprivatepagedisableoutbox": {
+        "status",
+        "attempt_count",
+        "next_attempt_at",
+        "claimed_at",
+        "completed_at",
+        "last_error_code",
+        "updated_at",
+    },
 }
 
 ALL_TABLES = (
@@ -727,6 +931,7 @@ ALL_TABLES = (
     *LIVE_ONLY_TABLES,
     *LIVE_SHADOW_TENANT_CAPABILITY_TABLES,
     *LIVE_SHADOW_BROKER_PRIVATE_TABLES,
+    *LIVE_SHADOW_LOCATOR_PRIVATE_TABLES,
     *CONTROL_PLANE_ONLY_TABLES,
 )
 
@@ -752,6 +957,7 @@ def expected_column_privileges(
         *CONTROL_PLANE_ONLY_TABLES,
         *LIVE_SHADOW_TENANT_CAPABILITY_TABLES,
         *LIVE_SHADOW_BROKER_PRIVATE_TABLES,
+        *LIVE_SHADOW_LOCATOR_PRIVATE_TABLES,
     ):
         return {
             "SELECT": False,
@@ -787,10 +993,17 @@ def expected_column_privileges(
             "UPDATE": sandbox_role and column in UPDATE_COLUMNS.get(table, set()),
             "REFERENCES": False,
         }
+    live_product_truth_role = expected_role == LIVE_ROLE
     return {
-        "SELECT": table in READ_TABLES,
-        "INSERT": table in INSERT_TABLES,
-        "UPDATE": column in UPDATE_COLUMNS.get(table, set()),
+        "SELECT": table in READ_TABLES
+        or (live_product_truth_role and table in LIVE_PRODUCT_TRUTH_READ_TABLES),
+        "INSERT": table in INSERT_TABLES
+        or (live_product_truth_role and table in LIVE_PRODUCT_TRUTH_INSERT_TABLES),
+        "UPDATE": column in UPDATE_COLUMNS.get(table, set())
+        or (
+            live_product_truth_role
+            and column in LIVE_PRODUCT_TRUTH_UPDATE_COLUMNS.get(table, set())
+        ),
         "REFERENCES": False,
     }
 
@@ -1231,6 +1444,296 @@ class BaseModeIsolationCommand(BaseCommand):
             ):
                 raise CommandError("LIVE Shadow organization scope still trusts a caller GUC.")
 
+    def _assert_live_worker_monotonic_clock_capability(self, cursor) -> None:
+        signature = "public.growth_live_shadow_monotonic_now()"
+        denied_roles = (
+            ROLE_BY_MODE["DRY_RUN"],
+            ROLE_BY_MODE["SANDBOX"],
+            LIVE_SHADOW_NETWORK_ROLE,
+            LIVE_SHADOW_LEDGER_ROLE,
+            LIVE_SHADOW_BROKER_ROLE,
+        )
+        cursor.execute(
+            "SELECT proc.prosecdef, proc.proconfig, "
+            "EXISTS (SELECT 1 FROM aclexplode(COALESCE("
+            "proc.proacl, acldefault('f', proc.proowner))) AS acl "
+            "WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'), "
+            "has_function_privilege(%s, proc.oid, 'EXECUTE'), "
+            "ARRAY(SELECT has_function_privilege(role_name, proc.oid, 'EXECUTE') "
+            "FROM unnest(%s::text[]) AS role_name ORDER BY role_name) "
+            "FROM pg_proc AS proc "
+            "JOIN pg_namespace AS namespace ON namespace.oid = proc.pronamespace "
+            "WHERE namespace.nspname = 'public' AND proc.oid = %s::regprocedure",
+            [LIVE_ROLE, list(denied_roles), signature],
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise CommandError("LIVE monotonic clock capability function is missing.")
+        security_definer, settings, public_execute, live_execute, denied_execute = row
+        if (
+            security_definer is not True
+            or set(settings or ()) != {"search_path=pg_catalog, public", "row_security=off"}
+            or public_execute
+            or not live_execute
+            or any(denied_execute)
+        ):
+            raise CommandError("LIVE monotonic clock capability privilege mismatch.")
+
+    def _assert_live_worker_exact_preparation_capability(self, cursor) -> None:
+        signature = "public.growth_live_exact_preparation_provider_rows_absent_v1(uuid, uuid, uuid)"
+        denied_roles = (
+            ROLE_BY_MODE["DRY_RUN"],
+            ROLE_BY_MODE["SANDBOX"],
+            LIVE_SHADOW_NETWORK_ROLE,
+            LIVE_SHADOW_LEDGER_ROLE,
+            LIVE_SHADOW_BROKER_ROLE,
+        )
+        cursor.execute(
+            "SELECT proc.prosecdef, proc.proconfig, proc.provolatile, proc.proparallel, "
+            "pg_get_functiondef(proc.oid), pg_get_userbyid(proc.proowner), "
+            "EXISTS (SELECT 1 FROM aclexplode(COALESCE("
+            "proc.proacl, acldefault('f', proc.proowner))) AS acl "
+            "WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'), "
+            "has_function_privilege(%s, proc.oid, 'EXECUTE'), "
+            "ARRAY(SELECT has_function_privilege(role_name, proc.oid, 'EXECUTE') "
+            "FROM unnest(%s::text[]) AS role_name ORDER BY role_name), "
+            "ARRAY(SELECT role.rolname FROM aclexplode(COALESCE("
+            "proc.proacl, acldefault('f', proc.proowner))) AS acl "
+            "JOIN pg_roles AS role ON role.oid = acl.grantee "
+            "WHERE acl.privilege_type = 'EXECUTE' ORDER BY role.rolname) "
+            "FROM pg_proc AS proc "
+            "JOIN pg_namespace AS namespace ON namespace.oid = proc.pronamespace "
+            "WHERE namespace.nspname = 'public' AND proc.oid = %s::regprocedure",
+            [LIVE_ROLE, list(denied_roles), signature],
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise CommandError("LIVE exact-preparation absence capability is missing.")
+        (
+            security_definer,
+            settings,
+            volatility,
+            parallel_safety,
+            definition,
+            owner_name,
+            public_execute,
+            live_execute,
+            denied_execute,
+            explicit_execute_roles,
+        ) = row
+        required_fragments = (
+            "team_runtime_teamrun",
+            "team_runtime_teamruntimebinding",
+            "teams_growthmandate",
+            "market_research_searchrun",
+            "market_research_sourcefetchattempt",
+            "SESSION_USER::text <> 'showra_growth_live'",
+            "invoker_role <> 'showra_growth_live'",
+            "binding.organization_id = p_organization_id",
+            "binding.mandate_id = p_mandate_id",
+            "binding.scenario_id IS NULL",
+            "binding.execution_profile = 'LIVE_SHADOW'",
+            "team_run.organization_id = p_organization_id",
+            "team_run.mandate_id = p_mandate_id",
+            "team_run.runtime_binding_id = target_binding_id",
+            "team_run.team_id = binding.team_id",
+            "team_run.team_id = mandate.company_growth_team_id",
+            "binding.team_id = mandate.company_growth_team_id",
+            "team_run.scenario_id IS NULL",
+            "team_run.status = 'RUNNING'",
+            "team_run.mandate_version = mandate.version",
+            "mandate.organization_id = p_organization_id",
+            "binding.mandate_version = mandate.version",
+            "search_run.mandate_id = p_mandate_id",
+            "fetch_search_run.mandate_id = p_mandate_id",
+        )
+        if (
+            security_definer is not True
+            or set(settings or ()) != {"search_path=pg_catalog", "row_security=off"}
+            or volatility != "v"
+            or parallel_safety != "u"
+            or any(fragment not in definition for fragment in required_fragments)
+            or definition.count("FOR UPDATE") != 2
+            or public_execute
+            or not live_execute
+            or any(denied_execute)
+            or owner_name in {*denied_roles, LIVE_ROLE}
+            or set(explicit_execute_roles or ()) != {owner_name, LIVE_ROLE}
+        ):
+            raise CommandError("LIVE exact-preparation absence capability contract mismatch.")
+        cursor.execute(
+            "SELECT runtime_binding_column.attnotnull, EXISTS ("
+            "SELECT 1 FROM pg_constraint AS constraint_row "
+            "WHERE constraint_row.contype = 'f' "
+            "AND constraint_row.convalidated "
+            "AND constraint_row.conrelid = "
+            "'public.market_research_searchrun'::regclass "
+            "AND constraint_row.confrelid = "
+            "'public.team_runtime_teamruntimebinding'::regclass "
+            "AND constraint_row.conkey = ARRAY[runtime_binding_column.attnum]::smallint[] "
+            "AND constraint_row.confkey = ARRAY[binding_id_column.attnum]::smallint[]"
+            ") FROM pg_attribute AS runtime_binding_column "
+            "JOIN pg_attribute AS binding_id_column ON "
+            "binding_id_column.attrelid = "
+            "'public.team_runtime_teamruntimebinding'::regclass "
+            "AND binding_id_column.attname = 'id' "
+            "AND NOT binding_id_column.attisdropped "
+            "WHERE runtime_binding_column.attrelid = "
+            "'public.market_research_searchrun'::regclass "
+            "AND runtime_binding_column.attname = 'runtime_binding_id' "
+            "AND NOT runtime_binding_column.attisdropped",
+        )
+        if cursor.fetchone() != (True, True):
+            raise CommandError("LIVE exact-preparation absence capability lock authority drifted.")
+
+    def _assert_live_shadow_locator_private_contracts(self, cursor) -> None:
+        worker_roles = (
+            *ROLE_BY_MODE.values(),
+            *LIVE_SHADOW_SPLIT_ROLES,
+            LIVE_SHADOW_BROKER_ROLE,
+        )
+        for role in worker_roles:
+            self._assert_role_hardening(cursor, expected_role=role)
+            self._assert_privilege_matrix(
+                cursor,
+                expected_role=role,
+                tables=LIVE_SHADOW_LOCATOR_PRIVATE_TABLES,
+            )
+        for table, expected in LIVE_SHADOW_LOCATOR_PRIVATE_EXTRA_TRIGGERS.items():
+            cursor.execute(
+                "SELECT trg.tgname, function_namespace.nspname, proc.proname, "
+                "trg.tgenabled, pg_get_triggerdef(trg.oid, true) "
+                "FROM pg_trigger AS trg "
+                "JOIN pg_class AS relation ON relation.oid = trg.tgrelid "
+                "JOIN pg_namespace AS table_namespace "
+                "ON table_namespace.oid = relation.relnamespace "
+                "JOIN pg_proc AS proc ON proc.oid = trg.tgfoid "
+                "JOIN pg_namespace AS function_namespace "
+                "ON function_namespace.oid = proc.pronamespace "
+                "WHERE trg.tgrelid = %s::regclass "
+                "AND table_namespace.nspname = current_schema() "
+                "AND NOT trg.tgisinternal ORDER BY trg.tgname",
+                [table],
+            )
+            rows = cursor.fetchall()
+            if len(rows) != len(expected) or {row[0] for row in rows} != set(expected):
+                raise CommandError(f"LIVE Shadow private trigger set mismatch for {table}.")
+            for name, function_schema, function, enabled, definition in rows:
+                expected_function, expected_event = expected[name]
+                normalized_definition = " ".join(definition.upper().split())
+                if (
+                    function_schema != "public"
+                    or function != expected_function
+                    or enabled != "O"
+                    or expected_event not in normalized_definition
+                    or "FOR EACH ROW" not in normalized_definition
+                ):
+                    raise CommandError(f"LIVE Shadow private trigger mismatch for {table}.{name}.")
+        private_guard_fragments = {
+            "growth_guard_jiangsu_identifier_attempt_v1": (
+                "NEW.authority_hash <> public.growth_canonical_sha256",
+                "public.growth_jsonb_object_length(NEW.authority_document) <> 17",
+                "NEW.operation_key <> 'jiangsu-identifier:'",
+                "NEW.request_nonce <> public.growth_canonical_sha256",
+                "discovery.result_hash = public.growth_canonical_sha256",
+                "discovery.lineage_hash = public.growth_canonical_sha256",
+                "profile.result_hash = public.growth_canonical_sha256",
+                "NEW.request_hash <> public.growth_canonical_sha256",
+                "NEW.identifier_document_hash <> public.growth_canonical_sha256",
+                "NEW.provider_receipt_payload_hash <> public.growth_canonical_sha256",
+                "NEW.result_hash <> public.growth_canonical_sha256",
+            ),
+            "growth_guard_jiangsu_registry_identifier_lineage_v1": (
+                "market_research_jiangsuregistryidentifierdiscoveryattempt",
+                "identifier.status = 'SUCCEEDED'",
+                "identifier.target_candidate_observation_id =",
+                "identifier.target_profile_attempt_id =",
+                "identifier.result_hash = public.growth_canonical_sha256",
+                "identifier.result_document ->> 'registration_identifier' =",
+                "'OFFICIAL_REGISTRY_IDENTIFIER_DISCOVERY'",
+            ),
+            "growth_guard_related_short_name_validation_v1": (
+                "NEW.predicted_observation_result_hash <>",
+                "public.growth_canonical_sha256(expected_observation)",
+                "NEW.target_query_hash <> public.growth_canonical_sha256",
+                "NEW.related_target_authority_hash <>",
+                "NEW.authority_hash <> public.growth_canonical_sha256",
+                "profile.result_document ->> 'security_short_name' = target_text",
+                "OLD.status = 'PROFILE_VERIFIED' AND NEW.status = 'SUCCEEDED'",
+                "Short-name validation immutable preclaim changed",
+            ),
+            "growth_guard_related_short_name_observation_v1": (
+                "validation.predicted_observation_id = NEW.id",
+                "validation_row.predicted_observation_result_hash <> NEW.result_hash",
+                "NEW.target_name_kind <> 'DISCLOSED_NAME'",
+            ),
+            "growth_guard_related_short_name_discovery_v1": (
+                "validation.predicted_related_target_discovery_id = NEW.id",
+                "validation.related_target_authority_hash = NEW.authority_hash",
+                "validation.target_profile_attempt_id = NEW.target_profile_attempt_id",
+            ),
+            "growth_validate_related_short_name_triad_v1": (
+                "validation_row.status = 'SUCCEEDED'",
+                "discovery_row.short_name_validation_attempt_id <> validation_row.id",
+                "Short-name fact/discovery committed without final validation",
+            ),
+        }
+        for function_name, fragments in private_guard_fragments.items():
+            cursor.execute(
+                "SELECT pg_get_functiondef(proc.oid) FROM pg_proc AS proc "
+                "JOIN pg_namespace AS namespace ON namespace.oid = proc.pronamespace "
+                "WHERE namespace.nspname = 'public' AND proc.proname = %s "
+                "AND proc.pronargs = 0",
+                [function_name],
+            )
+            row = cursor.fetchone()
+            definition = " ".join((row[0] if row else "").split())
+            if any(fragment not in definition for fragment in fragments):
+                raise CommandError(f"LIVE Shadow private guard body mismatch for {function_name}.")
+        for table, expected in LIVE_SHADOW_LOCATOR_PRIVATE_POLICIES.items():
+            cursor.execute(
+                "SELECT relation.relrowsecurity, relation.relforcerowsecurity, "
+                "pg_get_userbyid(relation.relowner) FROM pg_class AS relation "
+                "WHERE relation.oid = %s::regclass",
+                [table],
+            )
+            row = cursor.fetchone()
+            if row is None or row[0] is not True or row[1] is not True or row[2] in worker_roles:
+                raise CommandError(f"LIVE Shadow private RLS/owner mismatch for {table}.")
+            owner = row[2]
+            cursor.execute(
+                "SELECT has_table_privilege(%s, %s, 'SELECT'), "
+                "has_table_privilege(%s, %s, 'INSERT'), "
+                "has_table_privilege(%s, %s, 'UPDATE'), "
+                "has_table_privilege(%s, %s, 'DELETE')",
+                [owner, table, owner, table, owner, table, owner, table],
+            )
+            if cursor.fetchone() != (True, True, True, True):
+                raise CommandError(
+                    f"LIVE Shadow private control-plane owner privilege mismatch for {table}."
+                )
+            cursor.execute(
+                "SELECT policyname, permissive, roles, cmd, qual, with_check "
+                "FROM pg_policies WHERE schemaname = current_schema() "
+                "AND tablename = %s",
+                [table],
+            )
+            policies = cursor.fetchall()
+            if len(policies) != 1:
+                raise CommandError(f"LIVE Shadow private policy set mismatch for {table}.")
+            name, permissive, roles, command, using, with_check = policies[0]
+            normalized_roles = (roles,) if isinstance(roles, str) else tuple(roles)
+            expected_expression = canonical_live_only_policy_expression(str(expected["expression"]))
+            if (
+                name != expected["name"]
+                or permissive != "PERMISSIVE"
+                or normalized_roles != ("public",)
+                or command != "ALL"
+                or canonical_live_only_policy_expression(using) != expected_expression
+                or canonical_live_only_policy_expression(with_check) != expected_expression
+            ):
+                raise CommandError(f"LIVE Shadow private tenant policy mismatch for {table}.")
+
     def _assert_control_plane_only_contracts(self, cursor, *, current_user: str) -> None:
         worker_roles = (*ROLE_BY_MODE.values(), *LIVE_SHADOW_SPLIT_ROLES)
         for role in worker_roles:
@@ -1344,6 +1847,172 @@ class BaseModeIsolationCommand(BaseCommand):
                     raise CommandError(
                         f"LIVE-only market research trigger mismatch for {table}.{name}."
                     )
+        cursor.execute(
+            "SELECT proc.prosecdef, proc.proconfig, pg_get_functiondef(proc.oid), "
+            "pg_get_userbyid(proc.proowner), "
+            "EXISTS (SELECT 1 FROM aclexplode(COALESCE("
+            "proc.proacl, acldefault('f', proc.proowner))) AS acl "
+            "WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'), "
+            "ARRAY(SELECT role.rolname FROM aclexplode(COALESCE("
+            "proc.proacl, acldefault('f', proc.proowner))) AS acl "
+            "JOIN pg_roles AS role ON role.oid = acl.grantee "
+            "WHERE acl.privilege_type = 'EXECUTE' ORDER BY role.rolname) "
+            "FROM pg_proc AS proc "
+            "JOIN pg_namespace AS namespace ON namespace.oid = proc.pronamespace "
+            "WHERE namespace.nspname = 'public' "
+            "AND proc.oid = "
+            "'public.growth_guard_study_multiround_authority_v3()'::regprocedure"
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise CommandError("LIVE-only Study QueryPlan authority guard is missing.")
+        (
+            security_definer,
+            settings,
+            definition,
+            owner_name,
+            public_execute,
+            explicit_execute_roles,
+        ) = row
+        normalized_guard = " ".join(definition.split())
+        guard_fragments = (
+            "growth_jsonb_object_length(authority) = 46",
+            "growth_jsonb_object_length(authority) = 48",
+            "live-shadow-research-scope-v1",
+            "live-shadow-research-scope-v2",
+            "approved_query_plan_scope_document",
+            "approved_query_plan_scope_hash",
+            "'query_plan_ref'",
+            "'query_plan_hash'",
+            "'product_terms'",
+            "'application_terms'",
+            "'published_after'",
+            "'published_before'",
+            "'query_plan_ref', NEW.research_scope_document -> 'query_plan_ref'",
+            "'query_plan_hash', NEW.research_scope_document -> 'query_plan_hash'",
+            "'product_terms', NEW.research_scope_document -> 'product_terms'",
+            "'application_terms', NEW.research_scope_document -> 'application_terms'",
+            "'published_after', NEW.research_scope_document -> 'published_after'",
+            "'published_before', NEW.research_scope_document -> 'published_before'",
+            "public.growth_canonical_sha256( authority -> 'approved_query_plan_scope_document' )",
+        )
+        worker_roles = {*ROLE_BY_MODE.values(), *LIVE_SHADOW_HARDENED_ROLES}
+        if (
+            security_definer
+            or set(settings or ()) != {"search_path=pg_catalog, public"}
+            or owner_name in worker_roles
+            or public_execute
+            or set(explicit_execute_roles) != {owner_name}
+            or any(fragment not in normalized_guard for fragment in guard_fragments)
+            or normalized_guard.count("growth_jsonb_object_length(authority) = 46") != 1
+            or normalized_guard.count("growth_jsonb_object_length(authority) = 48") != 1
+            or "growth_jsonb_object_length(authority) <> 46" in normalized_guard
+        ):
+            raise CommandError("LIVE-only Study QueryPlan authority guard contract mismatch.")
+
+        cursor.execute(
+            "SELECT proc.proname, pg_get_functiondef(proc.oid) "
+            "FROM pg_proc AS proc "
+            "JOIN pg_namespace AS namespace ON namespace.oid = proc.pronamespace "
+            "WHERE namespace.nspname = 'public' "
+            "AND proc.proname = ANY(%s) AND proc.pronargs = 0",
+            [
+                [
+                    "growth_enforce_market_research_study_scope",
+                    "growth_enforce_market_research_run_scope",
+                ]
+            ],
+        )
+        query_plan_scope_functions = dict(cursor.fetchall())
+        study_definition = " ".join(
+            query_plan_scope_functions.get("growth_enforce_market_research_study_scope", "").split()
+        )
+        run_definition = " ".join(
+            query_plan_scope_functions.get("growth_enforce_market_research_run_scope", "").split()
+        )
+        if any(
+            fragment not in study_definition
+            for fragment in (
+                "live-shadow-research-scope-v2",
+                "approved_query_plan_scope_document",
+                "approved_query_plan_scope_hash",
+                "published_after",
+                "published_before",
+            )
+        ) or any(
+            fragment not in run_definition
+            for fragment in (
+                "live-shadow-research-scope-v2",
+                "NEW.query_document ->> 'published_after' = "
+                "study.research_scope_document ->> 'published_after'",
+                "NEW.query_document ->> 'published_before' = "
+                "study.research_scope_document ->> 'published_before'",
+            )
+        ):
+            raise CommandError("LIVE-only QueryPlan Study/SearchRun scope contract mismatch.")
+        cursor.execute(
+            "SELECT pg_get_functiondef(proc.oid) FROM pg_proc AS proc "
+            "JOIN pg_namespace AS namespace ON namespace.oid = proc.pronamespace "
+            "WHERE namespace.nspname = 'public' "
+            "AND proc.proname = 'growth_enforce_market_research_page_scope' "
+            "AND proc.pronargs = 0"
+        )
+        row = cursor.fetchone()
+        definition = row[0] if row else ""
+        if (
+            definition.count("public.growth_live_shadow_monotonic_now()") != 1
+            or "clock_timestamp()" in definition
+            or "statement_timestamp()" in definition
+            or "NEW.provider_receipt_verified_at > logical_now_value" not in definition
+            or "NEW.provider_receipt_verified_at < logical_now_value - interval '5 minutes'"
+            not in definition
+        ):
+            raise CommandError(
+                "LIVE-only SearchPageReceipt trigger does not use one logical DB clock."
+            )
+        cursor.execute(
+            "SELECT pg_get_functiondef(proc.oid) FROM pg_proc AS proc "
+            "JOIN pg_namespace AS namespace ON namespace.oid = proc.pronamespace "
+            "WHERE namespace.nspname = 'public' "
+            "AND proc.proname = 'growth_enforce_market_research_candidate_scope' "
+            "AND proc.pronargs = 0"
+        )
+        row = cursor.fetchone()
+        definition = row[0] if row else ""
+        normalized_definition = " ".join(definition.split())
+        required_related_target_identity_fragments = (
+            "related_target_identity_resolution boolean := false",
+            "OLD.resolved_identity_id IS NULL",
+            "NEW.resolved_identity_id IS NOT NULL",
+            "candidate_run_status = 'COMPLETED'",
+            "market_research_relatedtargetdiscoveryattempt",
+            "market_research_cninfoissuerprofileattempt",
+            "market_research_jiangsuofficialregistryattempt",
+            "market_research_sourceevidencesnapshot",
+            "market_research_legalentityidentity",
+            "discovery.lineage_hash = public.growth_canonical_sha256",
+            "discovery.result_hash = public.growth_canonical_sha256",
+            "profile.result_hash = public.growth_canonical_sha256",
+            "registry.result_hash = public.growth_canonical_sha256",
+            "snapshot.receipt_lineage_kind = 'JIANGSU_OFFICIAL_REGISTRY'",
+            "registry.request_document ->> 'registration_identifier'",
+            "profile.result_document ->> 'allowlisted_profile_hash' = "
+            "public.growth_canonical_sha256",
+            "snapshot.snapshot_hash = public.growth_canonical_sha256",
+            "entity.identity_hash = public.growth_canonical_sha256",
+            "target_run.query_contract_version = 'live-related-target-search-query-v1'",
+            "run.status = 'RUNNING' OR related_target_identity_resolution",
+        )
+        if (
+            any(
+                fragment not in normalized_definition
+                for fragment in required_related_target_identity_fragments
+            )
+            or "current_setting(" in normalized_definition
+        ):
+            raise CommandError(
+                "LIVE-only Candidate trigger lacks the exact related-target identity closure."
+            )
 
     def _assert_live_only_rls(self, cursor, *, current_user: str) -> None:
         for table in LIVE_ONLY_TABLES:
@@ -1439,6 +2108,9 @@ class Command(BaseModeIsolationCommand):
             self._assert_privilege_matrix(cursor, expected_role=expected_role)
             self._assert_live_only_role_contracts(cursor)
             self._assert_live_shadow_tenant_capability_contracts(cursor)
+            self._assert_live_worker_monotonic_clock_capability(cursor)
+            self._assert_live_worker_exact_preparation_capability(cursor)
+            self._assert_live_shadow_locator_private_contracts(cursor)
             self._assert_control_plane_only_contracts(cursor, current_user=current_user)
             self._assert_live_only_policies(cursor)
             self._assert_live_only_triggers(cursor)
@@ -1473,7 +2145,12 @@ class Command(BaseModeIsolationCommand):
                 if cursor.fetchone()[0] is not True:
                     raise CommandError(f"RLS is not active for {table} under {current_user}.")
                 if (
-                    table not in READ_TABLES
+                    (
+                        table not in READ_TABLES
+                        and not (
+                            expected_role == LIVE_ROLE and table in LIVE_PRODUCT_TRUTH_READ_TABLES
+                        )
+                    )
                     or expected_role in LIVE_SHADOW_SPLIT_ROLES
                     or (table in SANDBOX_ONLY_TABLES and expected_role != ROLE_BY_MODE["SANDBOX"])
                 ):

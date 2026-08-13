@@ -26,6 +26,7 @@ from growth_runtime.live_shadow_encrypted_transfer import (
 )
 from market_research.models import (
     EvidenceLevel,
+    EvidenceReceiptLineageKind,
     LiveShadowStrategyAction,
     SearchAttemptStatus,
     SourceEvidenceSnapshot,
@@ -467,6 +468,25 @@ def test_reserve_source_fetch_rejects_unfrozen_source_ref() -> None:
             source_locator_capability_hash=canonical_sha256(
                 _frozen_ref_document(candidate, SOURCE_REF)
             ),
+        )
+
+
+def test_search_run_cannot_complete_while_source_fetch_is_active() -> None:
+    organization, binding, study, run, candidate, _ = _fetch_graph(
+        "source-fetch-blocks-run-completion"
+    )
+    _reserve_fetch(
+        organization=organization,
+        run=run,
+        candidate=candidate,
+        binding=binding,
+    )
+
+    with pytest.raises(MarketResearchConflict, match="SEARCH_RUN_HAS_ACTIVE_SOURCE_FETCH"):
+        complete_search_run(
+            organization_id=organization.id,
+            search_run_id=run.id,
+            completed_at=timezone.now(),
         )
 
 
@@ -1033,6 +1053,7 @@ def test_fetch_verified_evidence_lineage_requires_exact_source_document() -> Non
         correlation_id=attempt.correlation_id,
         candidate_observation=attempt.candidate_observation,
         source_fetch_attempt=attempt,
+        receipt_lineage_kind=EvidenceReceiptLineageKind.SOURCE_FETCH,
         source_ref=SOURCE_REF,
         source_ref_document_hash=canonical_sha256(frozen),
         source_id=binding.source_id,

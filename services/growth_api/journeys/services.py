@@ -6,6 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
+from django.conf import settings
 from django.db import models, transaction
 from django.utils import timezone
 
@@ -208,6 +209,36 @@ def _existing_creation_result(
         score_component_count=journey.score_components.count(),
         handoff_id=journey.handoff_id,
     )
+
+
+def _schedule_live_page_content_for_new_eligible_journey(
+    journey: ProspectJourney,
+) -> None:
+    """Dispatch the dedicated ContentSpecialist lane only after commit.
+
+    The callback deliberately imports the Celery task lazily: ordinary Journey
+    creation must not load the LIVE model/Temporal runtime while the deployment
+    gate is disabled.  PostgreSQL creation remains the source of truth; Celery
+    only submits the stable, idempotent Workflow prepared by that task.
+    """
+
+    if (
+        not settings.GROWTH_LIVE_PAGE_CONTENT_ENABLED
+        or journey.execution_mode != ExecutionMode.LIVE
+        or journey.simulation
+        or journey.scenario_id is not None
+        or journey.status != JourneyStatus.ELIGIBLE
+    ):
+        return
+    organization_id = str(journey.organization_id)
+    journey_id = str(journey.id)
+
+    def dispatch() -> None:
+        from growth_runtime.tasks import dispatch_live_page_content_task
+
+        dispatch_live_page_content_task.delay(organization_id, journey_id)
+
+    transaction.on_commit(dispatch)
 
 
 @transaction.atomic
@@ -431,6 +462,8 @@ def create_prospect_journey_from_decision(
         journey.version += 1
         journey.save(update_fields=["handoff", "version", "updated_at"])
 
+    _schedule_live_page_content_for_new_eligible_journey(journey)
+
     return JourneyCreationResult(
         journey_id=journey.id,
         status=journey.status,
@@ -507,13 +540,14 @@ def admit_qualified_prospect_journey(
     Admission consumes the *latest* ``ShadowQualificationDecision`` of the
     given LIVE search run for the given legal entity.  The hard gate is
     deterministic: the recommendation must be ``CANARY_CANDIDATE`` (all eight
-    qualification predicates PASS with fetch-verified evidence) and the
-    campaign must share the study's LIVE lineage (mandate / hypothesis /
-    product snapshot / runtime binding).  One qualified entity yields exactly
-    one Journey per campaign: the ``(campaign, normalized_account_key)``
-    unique constraint backs the idempotent replay, so a duplicate enterprise
-    (or a re-run) returns the existing Journey instead of creating a second
-    one.
+    qualification predicates PASS with fetch-verified evidence), its decision
+    must have one independently revalidated SourceVerifier
+    ``ArtifactApplication``, and the campaign must share the study's LIVE
+    lineage (mandate / hypothesis / product snapshot / runtime binding).  One
+    qualified entity yields exactly one Journey per campaign: the ``(campaign,
+    normalized_account_key)`` unique constraint backs the idempotent replay,
+    so a duplicate enterprise (or a re-run) returns the existing Journey
+    instead of creating a second one.
 
     The admission freezes the decision's evidence links as Journey evidence
     and predicate gate rows.  It creates no channel endpoint, page, delivery
@@ -636,6 +670,25 @@ def admit_qualified_prospect_journey(
         _fail(
             "ADMISSION_CANARY_GATE_NOT_MET",
             "only a CANARY_CANDIDATE decision can be admitted",
+        )
+
+    from market_research.services import (
+        MarketResearchQualificationError,
+        MarketResearchScopeError,
+        validate_source_verification_application_for_decision,
+    )
+
+    try:
+        validate_source_verification_application_for_decision(decision=decision)
+    except (MarketResearchQualificationError, MarketResearchScopeError) as error:
+        if str(error) == "SOURCE_VERIFICATION_APPLICATION_REQUIRED":
+            _fail(
+                "ADMISSION_SOURCE_VERIFICATION_APPLICATION_REQUIRED",
+                "qualification decision has no SourceVerifier Artifact application",
+            )
+        _fail(
+            "ADMISSION_SOURCE_VERIFICATION_APPLICATION_INVALID",
+            "SourceVerifier Artifact application or evidence lineage drifted",
         )
 
     stable_key = entity.registration_identifier or entity.official_domain

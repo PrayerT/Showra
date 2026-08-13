@@ -28,6 +28,8 @@ GROWTH_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = GROWTH_ROOT.parents[1]
 AGENT_WORKER_SOURCE = REPO_ROOT / "scripts" / "growth" / "agent-worker.sh"
 COMPANY_WORKER_SOURCE = REPO_ROOT / "scripts" / "growth" / "company-worker.sh"
+LIVE_RESEARCH_WORKER_SOURCE = REPO_ROOT / "scripts" / "growth" / "live-research-worker.sh"
+RUNTIME_ENV_SOURCE = REPO_ROOT / "scripts" / "growth" / "runtime-env.sh"
 
 
 def _copy_worker_wrapper(tmp_path: Path) -> Path:
@@ -44,6 +46,16 @@ def _copy_company_worker_wrappers(tmp_path: Path) -> tuple[Path, Path]:
     worker_wrapper.chmod(0o755)
     company_wrapper.chmod(0o755)
     return worker_wrapper, company_wrapper
+
+
+def _copy_live_research_worker_wrapper(tmp_path: Path) -> Path:
+    script_dir = tmp_path / "scripts" / "growth"
+    script_dir.mkdir(parents=True)
+    worker_wrapper = script_dir / "live-research-worker.sh"
+    shutil.copyfile(LIVE_RESEARCH_WORKER_SOURCE, worker_wrapper)
+    shutil.copyfile(RUNTIME_ENV_SOURCE, script_dir / "runtime-env.sh")
+    worker_wrapper.chmod(0o755)
+    return worker_wrapper
 
 
 def _stop_environment(pid_file: Path) -> dict[str, str]:
@@ -536,17 +548,243 @@ def test_worker_health_uses_the_started_build_id_after_source_drift(tmp_path: Pa
             wrapper_process.wait(timeout=5)
 
 
-def test_company_worker_local_lifecycle_is_wired_to_make_dev_and_smoke() -> None:
+def test_local_startup_preserves_replay_workers_and_adds_formal_live_lane() -> None:
     makefile = (REPO_ROOT / "Makefile").read_text()
     dev_script = (REPO_ROOT / "scripts" / "growth" / "dev.sh").read_text()
     smoke_script = (REPO_ROOT / "scripts" / "growth" / "smoke.sh").read_text()
+    runtime_env = (REPO_ROOT / "scripts" / "growth" / "runtime-env.sh").read_text()
+    live_worker = (REPO_ROOT / "scripts" / "growth" / "live-research-worker.sh").read_text()
+    live_command = (
+        REPO_ROOT
+        / "services"
+        / "growth_api"
+        / "growth_runtime"
+        / "management"
+        / "commands"
+        / "run_growth_live_research_worker.py"
+    ).read_text()
 
     assert "growth-company-worker:" in makefile
     assert "growth-company-worker-health:" in makefile
     assert "growth-company-worker-stop:" in makefile
+    assert "growth-live-research-worker:" in makefile
+    assert "growth-live-research-worker-health:" in makefile
+    assert "growth-runtime-check: growth-mode-isolation-check " in makefile
+    assert "growth-agent-worker-health" in makefile
+    assert "growth-company-worker-health" in makefile
+    assert "growth-live-research-worker-health" in makefile
+    assert "growth-runtime-smoke" in makefile
     assert "start_process run_agent_worker" in dev_script
     assert "start_process run_company_worker" in dev_script
+    assert "start_process run_live_research_worker" in dev_script
+    assert 'GROWTH_LIVE_RESEARCH_WORKER_MODE" = "required"' in dev_script
+    assert "真实买家 E2E 未就绪" in dev_script
+    assert ': "${GROWTH_LIVE_RESEARCH_WORKER_MODE:=required}"' in runtime_env
+    assert 'live-research-worker.sh" health' in smoke_script
+    assert 'agent-worker.sh" health' in smoke_script
     assert 'company-worker.sh" health' in smoke_script
+    assert "run_growth_runtime_probe_smoke" in smoke_script
+    assert "replay_growth_runtime_history --latest" in smoke_script
+    assert "SourceVerifier V3 production Worker 未注册" in smoke_script
+    assert "该结论不表示真实买家 E2E 已验收" in smoke_script
+    assert "source_verifier_build_id_v3" in live_worker
+    assert 'source_verifier_task_queue="showra-growth-source-verifier-live-v3"' in live_worker
+    assert 'source_verifier_deployment="showra-growth-source-verifier-live"' in live_worker
+    assert '"$source_verifier_task_queue" workflow' in live_worker
+    assert '"$source_verifier_task_queue" activity' in live_worker
+    assert '"$source_verifier_deployment" "$source_verifier_build_id"' in live_worker
+    assert "DASHSCOPE_API_KEY" in runtime_env
+    assert "dashscope)" in live_worker
+    assert 'provider_key_environment+=("DASHSCOPE_API_KEY=$DASHSCOPE_API_KEY")' in live_worker
+    assert 'provider_key_environment+=("GROWTH_LLM_API_KEY=$GROWTH_LLM_API_KEY")' in live_worker
+    assert '"${provider_key_environment[@]}"' in live_worker
+    assert "build_django_source_verifier_port_v3" in live_command
+    assert "build_source_verifier_worker_v3" not in live_command
+    activation_block = live_worker.split(
+        "# All Workflows are PINNED.",
+        maxsplit=1,
+    )[1].split(
+        'if worker_registrations_are_healthy "$container_id" \\',
+        maxsplit=1,
+    )[0]
+    assert activation_block.index('"$source_verifier_deployment"') < activation_block.index(
+        '"$team_deployment"'
+    )
+    assert activation_block.index('"$team_deployment"') < activation_block.index(
+        '"$product_truth_deployment"'
+    )
+    assert activation_block.index('"$product_truth_deployment"') < activation_block.index(
+        '"$root_deployment"'
+    )
+
+
+@pytest.mark.parametrize(
+    ("failed_deployment", "expected_attempts", "expected_returncode"),
+    [
+        pytest.param(
+            "",
+            [
+                "showra-growth-source-verifier-live",
+                "showra-growth-live-research-team-v2",
+                "showra-growth-live-research-product-truth",
+                "showra-growth-live-research-supervisor",
+            ],
+            0,
+            id="leaf-to-root-success",
+        ),
+        pytest.param(
+            "showra-growth-live-research-team-v2",
+            [
+                "showra-growth-source-verifier-live",
+                "showra-growth-live-research-team-v2",
+            ],
+            1,
+            id="team-failure-never-reaches-product-or-root",
+        ),
+        pytest.param(
+            "showra-growth-live-research-product-truth",
+            [
+                "showra-growth-source-verifier-live",
+                "showra-growth-live-research-team-v2",
+                "showra-growth-live-research-product-truth",
+            ],
+            1,
+            id="product-failure-never-reaches-root",
+        ),
+    ],
+)
+def test_live_research_worker_activates_leaf_to_root_and_stops_before_root_on_failure(
+    tmp_path: Path,
+    failed_deployment: str,
+    expected_attempts: list[str],
+    expected_returncode: int,
+) -> None:
+    worker_wrapper = _copy_live_research_worker_wrapper(tmp_path)
+    growth_python = tmp_path / "services" / "growth_api" / ".venv" / "bin" / "python"
+    growth_python.parent.mkdir(parents=True)
+    event_log = tmp_path / "deployment-events.log"
+    growth_python.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -Eeuo pipefail\n"
+        f"real_python={sys.executable!r}\n"
+        f"event_log={str(event_log)!r}\n"
+        f"failed_deployment={failed_deployment!r}\n"
+        'if [ "${1:-}" = "-c" ] '
+        '&& [[ "${2:-}" == *"live_research_supervisor_build_id_v1"* ]]; then\n'
+        '  echo "root-build|product-build|team-build|source-build"\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [ "${1:-}" = "-c" ]; then\n'
+        '  exec "$real_python" "$@"\n'
+        "fi\n"
+        'if [ "${1:-}" = "manage.py" ] '
+        '&& [ "${2:-}" = "run_growth_live_research_worker" ]; then\n'
+        "  trap 'exit 0' TERM INT HUP\n"
+        "  for _ in $(seq 1 250); do\n"
+        '    if [ -n "$failed_deployment" ] && [ -f "$event_log" ] '
+        '&& grep -Fq "attempt:${failed_deployment}" "$event_log"; then\n'
+        "      sleep 0.1\n"
+        "      exit 0\n"
+        "    fi\n"
+        '    if [ -f "$event_log" ] '
+        '&& grep -Fq "attempt:showra-growth-live-research-supervisor" "$event_log"; then\n'
+        "      sleep 0.5\n"
+        "      exit 0\n"
+        "    fi\n"
+        "    sleep 0.02\n"
+        "  done\n"
+        "  exit 0\n"
+        "fi\n"
+        "exit 97\n"
+    )
+    growth_python.chmod(0o755)
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_docker = fake_bin / "docker"
+    fake_docker.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -Eeuo pipefail\n"
+        f"event_log={str(event_log)!r}\n"
+        f"failed_deployment={failed_deployment!r}\n"
+        'if [ "${1:-}" = "compose" ]; then\n'
+        '  echo "temporal-fixture"\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [[ "$*" == *"task-queue describe"* ]]; then\n'
+        '  case "$*" in\n'
+        "    *showra-growth-live-research-supervisor-v1*) "
+        'deployment="showra-growth-live-research-supervisor"; build="root-build" ;;\n'
+        "    *showra-growth-live-research-product-truth-v1*) "
+        'deployment="showra-growth-live-research-product-truth"; build="product-build" ;;\n'
+        "    *showra-growth-live-research-team-v2*) "
+        'deployment="showra-growth-live-research-team-v2"; build="team-build" ;;\n'
+        "    *showra-growth-source-verifier-live-v3*) "
+        'deployment="showra-growth-source-verifier-live"; build="source-build" ;;\n'
+        "    *) exit 91 ;;\n"
+        "  esac\n"
+        '  printf \'{"pollers":[{"deployment_options":{"deployment_name":"%s",'
+        '"build_id":"%s"}}]}\\n\' "$deployment" "$build"\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [[ "$*" == *"deployment set-current-version"* ]]; then\n'
+        '  args=("$@")\n'
+        '  deployment=""\n'
+        "  for ((index=0; index<${#args[@]}; index+=1)); do\n"
+        '    if [ "${args[$index]}" = "--deployment-name" ]; then\n'
+        '      deployment="${args[$((index + 1))]}"\n'
+        "    fi\n"
+        "  done\n"
+        '  printf "attempt:%s\\n" "$deployment" >> "$event_log"\n'
+        '  if [ -n "$failed_deployment" ] && [ "$deployment" = "$failed_deployment" ]; then\n'
+        "    exit 45\n"
+        "  fi\n"
+        "  exit 0\n"
+        "fi\n"
+        'if [[ "$*" == *"deployment describe"* ]]; then\n'
+        '  case "$*" in\n'
+        '    *showra-growth-live-research-supervisor*) build="root-build" ;;\n'
+        '    *showra-growth-live-research-product-truth*) build="product-build" ;;\n'
+        '    *showra-growth-live-research-team-v2*) build="team-build" ;;\n'
+        '    *showra-growth-source-verifier-live*) build="source-build" ;;\n'
+        "    *) exit 92 ;;\n"
+        "  esac\n"
+        '  printf \'{"currentVersionBuildID": "%s"}\\n\' "$build"\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 98\n"
+    )
+    fake_docker.chmod(0o755)
+
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "PATH": f"{fake_bin}:{environment['PATH']}",
+            "GROWTH_ENV_FILE": str(tmp_path / "no-dotenv"),
+            "GROWTH_LLM_PROVIDER": "dashscope",
+            "DASHSCOPE_API_KEY": "fixture-model-key",
+            "GROWTH_LLM_BASE_URL": "https://model.invalid/v1",
+            "GROWTH_LLM_MODEL": "fixture-model",
+            "GROWTH_CATALOG_API_BASE_URL": "http://catalog.invalid/api/v1",
+            "GROWTH_CATALOG_SERVICE_SIGNING_KEY": "c" * 32,
+            "GROWTH_PILOT_OFFICIAL_DOCUMENT_RECEIPT_HMAC_KEY": "r" * 32,
+        }
+    )
+
+    result = subprocess.run(
+        ["bash", str(worker_wrapper), "run"],
+        capture_output=True,
+        check=False,
+        env=environment,
+        text=True,
+        timeout=5,
+    )
+
+    assert result.returncode == expected_returncode, result.stderr
+    attempts = [line.removeprefix("attempt:") for line in event_log.read_text().splitlines()]
+    assert attempts == expected_attempts
+    if failed_deployment:
+        assert "showra-growth-live-research-supervisor" not in attempts
 
 
 @pytest.mark.asyncio

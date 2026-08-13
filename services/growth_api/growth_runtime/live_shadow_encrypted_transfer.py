@@ -1,4 +1,4 @@
-"""Encrypted, no-socket Search transfer boundary for Slice 7B.
+"""Encrypted, no-socket research transfer boundary for Slice 7B.
 
 The module deliberately has no Django, Temporal, HTTP, DNS, or socket import.
 It is a local conformance boundary which proves that a frozen Search execution
@@ -14,6 +14,12 @@ The deployed module code, Python interpreter, and module globals are part of
 the startup trusted computing base.  The V2 registry detects Provider instance,
 class, callable, code-artifact, and descriptor drift; it does not claim to
 resist arbitrary code execution inside the same trusted process.
+
+V2 remains the frozen Search-only replay contract.  V3 adds a hash- and
+signature-bound ``operation_kind`` for ``SEARCH`` and ``ACCOUNT_DISCOVERY``;
+the dispatcher and result commit route consume that enum directly and never
+infer an operation from an identifier prefix.  V3 is still no-socket-only in
+this module and does not enable a production Network Worker or Provider.
 
 Production key material is always injected.  There are no default keys and no
 environment-variable fallback in this module.
@@ -66,9 +72,13 @@ from pydantic import (
 
 from providers.contracts import ExecutionMode, ProviderKind, canonical_sha256
 from providers.live_account_discovery_contracts import (
+    LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2,
+    LiveAccountDiscoveryCapabilitiesV2,
     LiveAccountDiscoveryExecutionRequestV1,
+    LiveAccountDiscoveryExecutionRequestV2,
     LiveAccountDiscoveryProviderV1,
     LiveAccountDiscoveryResultPageV1,
+    LiveAccountDiscoveryResultPageV2,
 )
 from providers.live_search_contracts import (
     LiveSearchExecutionRequestV1,
@@ -122,6 +132,9 @@ _RESULT_SIGNATURE_DOMAIN = b"showra-live-shadow-result-transfer-ed25519-v1\0"
 _REQUEST_WRAP_INFO = b"showra-live-shadow-request-wrap-aes256gcm-v1"
 _RESULT_WRAP_INFO = b"showra-live-shadow-result-wrap-aes256gcm-v1"
 _PROVIDER_RECEIPT_DOMAIN = b"showra-live-shadow-no-socket-provider-receipt-v1\0"
+_PROVIDER_ACCOUNT_DISCOVERY_RECEIPT_DOMAIN_V2 = (
+    b"showra-live-shadow-no-socket-account-discovery-provider-receipt-v2\0"
+)
 _VERIFIED_SINK_ACK_DOMAIN = "showra-live-shadow-verified-result-sink-ack-v1"
 _VERIFIED_SINK_INTENT_DOMAIN = "showra-live-shadow-verified-result-sink-intent-v1"
 _CONSUMPTION_OWNER_DOMAIN = "showra-live-shadow-result-consumption-owner-v1"
@@ -133,6 +146,15 @@ _NETWORK_DISPATCH_BINDING_SIGNATURE_DOMAIN_V2 = (
 )
 _NETWORK_DISPATCH_START_SIGNATURE_DOMAIN_V2 = (
     b"showra-growth-network-dispatch-start-permit-ed25519-v2\0"
+)
+_NETWORK_DISPATCH_CAPABILITY_DOMAIN_V3 = (
+    b"showra-growth-network-dispatch-capability-hmac-sha256-v3\0"
+)
+_NETWORK_DISPATCH_BINDING_SIGNATURE_DOMAIN_V3 = (
+    b"showra-growth-network-dispatch-envelope-binding-ed25519-v3\0"
+)
+_NETWORK_DISPATCH_START_SIGNATURE_DOMAIN_V3 = (
+    b"showra-growth-network-dispatch-start-permit-ed25519-v3\0"
 )
 
 TransferTombstoneReason = Literal[
@@ -181,6 +203,13 @@ class _StrictTransferDTO(BaseModel):
 class TransferDirection(StrEnum):
     EXECUTION_REQUEST = "EXECUTION_REQUEST"
     SEARCH_RESULT = "SEARCH_RESULT"
+
+
+class NetworkDispatchOperationKindV3(StrEnum):
+    """Explicit V3 dispatch route; operation keys are never parsed for routing."""
+
+    SEARCH = "SEARCH"
+    ACCOUNT_DISCOVERY = "ACCOUNT_DISCOVERY"
 
 
 class TransferObjectState(StrEnum):
@@ -3886,6 +3915,7 @@ class DeterministicNoSocketSearchProviderV1:
                 raise ValueError("no-socket V2 Provider runtime crossed its descriptor")
             self.provider_descriptor_v2 = validated_descriptor
         self.search_call_count = 0
+        self.account_discovery_v2_call_count = 0
 
     def __repr__(self) -> str:
         return (
@@ -4131,6 +4161,112 @@ class DeterministicNoSocketSearchProviderV1:
             expected_hmac,
         )
 
+    def discover_accounts_v2(
+        self,
+        *,
+        request: LiveAccountDiscoveryExecutionRequestV2,
+        captured_at: datetime,
+    ) -> LiveAccountDiscoveryResultPageV2:
+        """Return a signed zero-candidate V2 page without any socket access."""
+
+        self.search_call_count += 1
+        self.account_discovery_v2_call_count += 1
+        captured_at = _validate_now(captured_at)
+        query = request.query
+        provider_response_hash = canonical_sha256(
+            {
+                "execution_request_hash": canonical_sha256(request),
+                "no_socket": True,
+                "operation_kind": "ACCOUNT_DISCOVERY",
+                "provider_id": self.provider_id,
+                "raw_results": [],
+                "schema_version": "no-socket-account-discovery-response.v2",
+            }
+        )
+        result_projection = {
+            "contract_version": LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2,
+            "query_id": query.query_id,
+            "query_plan_ref": query.query_plan_ref,
+            "query_plan_hash": query.query_plan_hash,
+            "query_plan_artifact_ref": query.query_plan_artifact_ref,
+            "query_plan_artifact_hash": query.query_plan_artifact_hash,
+            "variant_id": query.variant_id,
+            "provider_id": self.provider_id,
+            "execution_mode": "LIVE",
+            "scenario_id": None,
+            "buyer_signal_type": "UNKNOWN",
+            "qualification_status": "UNVERIFIED",
+            "observations": [],
+            "next_cursor": None,
+            "raw_hit_count": 0,
+            "accepted_hit_count": 0,
+            "rejected_hit_count": 0,
+            "rejection_reason_counts": [],
+            "provider_response_hash": provider_response_hash,
+        }
+        result_set_hash = canonical_sha256(result_projection)
+        unsigned = {
+            **result_projection,
+            "search_attempt_ref": request.search_attempt_ref,
+            "provider_binding_ref": request.provider_binding_ref,
+            "request_nonce": request.request_nonce,
+            "provider_capabilities_hash": request.provider_capabilities_hash,
+            "query_hash": request.query_hash,
+            "captured_at": captured_at.isoformat().replace("+00:00", "Z"),
+            "response_receipt_key_id": self.response_receipt_key_id,
+            "response_receipt_key_version": self.response_receipt_key_version,
+            "result_set_hash": result_set_hash,
+        }
+        payload_hash = canonical_sha256(unsigned)
+        receipt_hmac = (
+            "hmac-sha256:"
+            + hmac.new(
+                self.__receipt_key,
+                _PROVIDER_ACCOUNT_DISCOVERY_RECEIPT_DOMAIN_V2 + _canonical_bytes(unsigned),
+                hashlib.sha256,
+            ).hexdigest()
+        )
+        return LiveAccountDiscoveryResultPageV2.model_validate(
+            {
+                **unsigned,
+                "captured_at": captured_at,
+                "execution_mode": ExecutionMode.LIVE,
+                "buyer_signal_type": "UNKNOWN",
+                "observations": (),
+                "rejection_reason_counts": (),
+                "provider_receipt_payload_hash": payload_hash,
+                "provider_receipt_hmac": receipt_hmac,
+            }
+        )
+
+    def verify_account_discovery_receipt_v2(
+        self,
+        page: LiveAccountDiscoveryResultPageV2,
+    ) -> bool:
+        if (
+            page.provider_id != self.provider_id
+            or page.response_receipt_key_id != self.response_receipt_key_id
+            or page.response_receipt_key_version != self.response_receipt_key_version
+        ):
+            return False
+        unsigned = page.model_dump(
+            mode="json",
+            exclude={"provider_receipt_payload_hash", "provider_receipt_hmac"},
+        )
+        expected_payload_hash = canonical_sha256(unsigned)
+        expected_hmac = (
+            "hmac-sha256:"
+            + hmac.new(
+                self.__receipt_key,
+                _PROVIDER_ACCOUNT_DISCOVERY_RECEIPT_DOMAIN_V2 + _canonical_bytes(unsigned),
+                hashlib.sha256,
+            ).hexdigest()
+        )
+        return hmac.compare_digest(
+            page.provider_receipt_payload_hash,
+            expected_payload_hash,
+        ) and hmac.compare_digest(page.provider_receipt_hmac, expected_hmac)
+
 
 def _provider_callable_artifact_hash_v2(value: object) -> str:
     if type(value) is not FunctionType:
@@ -4148,6 +4284,12 @@ _PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_V2 = (
 )
 _PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_HASH_V2 = _provider_callable_artifact_hash_v2(
     _PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_V2
+)
+_PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_V3 = (
+    DeterministicNoSocketSearchProviderV1.discover_accounts_v2
+)
+_PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_HASH_V3 = _provider_callable_artifact_hash_v2(
+    _PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_V3
 )
 _PINNED_NO_SOCKET_DESCRIPTOR_INTEGRITY_CALLABLE_V2 = (
     DeterministicNoSocketSearchProviderV1._v2_descriptor_integrity
@@ -5419,6 +5561,2330 @@ class AuthorizedEncryptedSearchNetworkV2:
         if error_code is not None or result_ref is None:
             _raise_safe_transfer_error(error_code or "TRANSFER_V2_PROVIDER_EXECUTION_FAILED")
         return NetworkDispatchSearchOutcomeV2(
+            status=NetworkDispatchSearchOutcomeStatus.RESULT_STAGED,
+            result_ref=result_ref,
+        )
+
+
+class NetworkDispatchAuthorizationV3(_StrictTransferDTO):
+    """V3 dispatch authority with an explicit, hash-bound operation route."""
+
+    schema_version: Literal["showra.growth.network-dispatch-authorization.v3"] = (
+        "showra.growth.network-dispatch-authorization.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    authorization_id: UUID
+    authorization_ref: DispatchAuthorizationRef
+    dispatch_intent_audit_id: UUID
+    dispatch_intent_consumed_at: AwareDatetime
+    dispatch_lease_id: UUID
+    dispatch_nonce: Sha256
+    execution_grant_hash: Sha256
+    execution_grant_id: UUID
+    execution_request_hash: Sha256
+    expires_at: AwareDatetime
+    initial_status: Literal["CLAIMED"] = "CLAIMED"
+    issued_at: AwareDatetime
+    jti: UUID
+    lease_revocation_epoch: StrictInt = Field(ge=1)
+    network_policy_hash: Sha256
+    network_worker_identity: LedgerIdentifier
+    operation_key: LedgerIdentifier
+    organization_id: UUID
+    provider_admission_hash: Sha256
+    provider_admission_id: UUID
+    provider_binding_fingerprint: Sha256
+    provider_binding_id: UUID
+    provider_capability_hash: Sha256
+    provider_id: LedgerIdentifier
+    provider_registry_hash: Sha256
+    provider_version: LedgerIdentifier
+    query_hash: Sha256
+    request_nonce: Sha256
+    round_ordinal: StrictInt = Field(ge=1, le=3)
+    search_attempt_id: UUID
+    search_run_id: UUID
+    signer_key_id: LedgerIdentifier
+    signer_key_version: LedgerIdentifier
+    signing_epoch: StrictInt = Field(ge=1)
+    source_policy_hash: Sha256
+    source_policy_set_hash: Sha256
+    study_id: UUID
+    temporal_activity_attempt: StrictInt = Field(ge=1)
+    temporal_activity_id: LedgerIdentifier
+    temporal_namespace: LedgerIdentifier
+    temporal_scheduled_at: AwareDatetime
+    temporal_workflow_id: LedgerIdentifier
+    temporal_workflow_run_id: LedgerIdentifier
+    authorization_hash: Sha256
+
+    @model_validator(mode="after")
+    def exact_v3_authority(self) -> NetworkDispatchAuthorizationV3:
+        expected_ref = f"network-dispatch-auth:{self.authorization_id}:epoch:{self.signing_epoch}"
+        if self.authorization_ref != expected_ref:
+            raise ValueError("V3 dispatch authorization ref is not canonical")
+        if any(
+            value.utcoffset() != timedelta(0)
+            for value in (
+                self.dispatch_intent_consumed_at,
+                self.temporal_scheduled_at,
+                self.issued_at,
+                self.expires_at,
+            )
+        ):
+            raise ValueError("V3 dispatch authorization timestamps must use UTC")
+        if (
+            self.dispatch_intent_consumed_at > self.issued_at
+            or self.temporal_scheduled_at > self.issued_at
+            or self.expires_at <= self.issued_at
+            or self.expires_at - self.issued_at > timedelta(seconds=60)
+        ):
+            raise ValueError("V3 dispatch authorization time window is invalid")
+        if self.authorization_hash != network_dispatch_authorization_hash_v3(self):
+            raise ValueError("V3 dispatch authorization hash mismatch")
+        return self
+
+
+def network_dispatch_authorization_document_v3(
+    authorization: NetworkDispatchAuthorizationV3,
+) -> dict[str, object]:
+    return authorization.model_dump(mode="json", exclude={"authorization_hash"})
+
+
+def network_dispatch_authorization_hash_v3(
+    value: NetworkDispatchAuthorizationV3 | Mapping[str, object],
+) -> str:
+    document = (
+        network_dispatch_authorization_document_v3(value)
+        if isinstance(value, NetworkDispatchAuthorizationV3)
+        else dict(value)
+    )
+    document.pop("authorization_hash", None)
+    document.setdefault(
+        "schema_version",
+        "showra.growth.network-dispatch-authorization.v3",
+    )
+    return canonical_sha256(document)
+
+
+class SearchExecutionLineageV3(_StrictTransferDTO):
+    """Operation-discriminated lineage for both V3 read-only provider calls."""
+
+    schema_version: Literal["showra.growth.search-execution-lineage.v3"] = (
+        "showra.growth.search-execution-lineage.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    organization_id: SafeReference
+    study_ref: SafeReference
+    search_run_ref: SafeReference
+    round_ordinal: StrictInt = Field(ge=1, le=3)
+    search_attempt_ref: SafeReference
+    operation_key: SafeReference
+    provider_admission_ref: SafeReference
+    provider_admission_hash: Sha256
+    provider_binding_ref: SafeReference
+    provider_binding_fingerprint: Sha256
+    provider_id: SafeReference
+    provider_version: SafeReference
+    provider_capabilities_hash: Sha256
+    provider_registry_hash: Sha256
+    source_policy_set_hash: Sha256
+    source_policy_hash: Sha256
+    network_policy_hash: Sha256
+    query_hash: Sha256
+    execution_request_hash: Sha256
+    request_nonce: Sha256
+    temporal_namespace: SafeReference
+    temporal_workflow_id: SafeReference
+    temporal_workflow_run_id: SafeReference
+    temporal_activity_id: SafeReference
+    temporal_activity_attempt: StrictInt = Field(ge=1)
+    temporal_scheduled_at: AwareDatetime
+    dispatch_nonce: Sha256
+    network_workload_identity: SafeReference
+    issued_at: AwareDatetime
+    expires_at: AwareDatetime
+    revocation_epoch: StrictInt = Field(ge=1)
+    dispatch_authorization_ref: DispatchAuthorizationRef
+    dispatch_authorization_hash: Sha256
+    dispatch_authorization_jti: UUID
+    dispatch_authorization_signing_epoch: StrictInt = Field(ge=1)
+    customer_write_operation_count: Literal[0] = 0
+    channel_send_count: Literal[0] = 0
+    page_publish_count: Literal[0] = 0
+    source_fetch_count: Literal[0] = 0
+
+    @model_validator(mode="after")
+    def bounded_v3_authorized_execution(self) -> SearchExecutionLineageV3:
+        if self.expires_at <= self.issued_at:
+            raise ValueError("V3 execution lineage must expire after issuance")
+        if self.expires_at - self.issued_at > timedelta(seconds=60):
+            raise ValueError("V3 execution lineage lifetime exceeds dispatch authority")
+        if self.temporal_scheduled_at > self.issued_at:
+            raise ValueError("V3 execution lineage predates its Temporal schedule")
+        expected_suffix = f":epoch:{self.dispatch_authorization_signing_epoch}"
+        if not self.dispatch_authorization_ref.endswith(expected_suffix):
+            raise ValueError("V3 execution lineage crossed dispatch authorization epoch")
+        return self
+
+
+def search_execution_lineage_v3_from_authorization(
+    authorization: NetworkDispatchAuthorizationV3,
+) -> SearchExecutionLineageV3:
+    return SearchExecutionLineageV3(
+        operation_kind=authorization.operation_kind,
+        organization_id=str(authorization.organization_id),
+        study_ref=str(authorization.study_id),
+        search_run_ref=str(authorization.search_run_id),
+        round_ordinal=authorization.round_ordinal,
+        search_attempt_ref=str(authorization.search_attempt_id),
+        operation_key=authorization.operation_key,
+        provider_admission_ref=str(authorization.provider_admission_id),
+        provider_admission_hash=authorization.provider_admission_hash,
+        provider_binding_ref=str(authorization.provider_binding_id),
+        provider_binding_fingerprint=authorization.provider_binding_fingerprint,
+        provider_id=authorization.provider_id,
+        provider_version=authorization.provider_version,
+        provider_capabilities_hash=authorization.provider_capability_hash,
+        provider_registry_hash=authorization.provider_registry_hash,
+        source_policy_set_hash=authorization.source_policy_set_hash,
+        source_policy_hash=authorization.source_policy_hash,
+        network_policy_hash=authorization.network_policy_hash,
+        query_hash=authorization.query_hash,
+        execution_request_hash=authorization.execution_request_hash,
+        request_nonce=authorization.request_nonce,
+        temporal_namespace=authorization.temporal_namespace,
+        temporal_workflow_id=authorization.temporal_workflow_id,
+        temporal_workflow_run_id=authorization.temporal_workflow_run_id,
+        temporal_activity_id=authorization.temporal_activity_id,
+        temporal_activity_attempt=authorization.temporal_activity_attempt,
+        temporal_scheduled_at=authorization.temporal_scheduled_at,
+        dispatch_nonce=authorization.dispatch_nonce,
+        network_workload_identity=authorization.network_worker_identity,
+        issued_at=authorization.issued_at,
+        expires_at=authorization.expires_at,
+        revocation_epoch=authorization.lease_revocation_epoch,
+        dispatch_authorization_ref=authorization.authorization_ref,
+        dispatch_authorization_hash=authorization.authorization_hash,
+        dispatch_authorization_jti=authorization.jti,
+        dispatch_authorization_signing_epoch=authorization.signing_epoch,
+    )
+
+
+def _lineage_v3_matches_authorization(
+    lineage: SearchExecutionLineageV3,
+    authorization: NetworkDispatchAuthorizationV3,
+) -> bool:
+    return lineage == search_execution_lineage_v3_from_authorization(authorization)
+
+
+def _lineage_v2_projection_from_v3(
+    lineage: SearchExecutionLineageV3,
+) -> SearchExecutionLineageV2:
+    values = lineage.model_dump(exclude={"operation_kind", "schema_version"})
+    return SearchExecutionLineageV2.model_validate(values)
+
+
+NetworkDispatchExecutionRequestV3 = (
+    LiveSearchExecutionRequestV1
+    | LiveAccountDiscoveryExecutionRequestV1
+    | LiveAccountDiscoveryExecutionRequestV2
+)
+NetworkDispatchResultPageV3 = (
+    LiveSearchResultPageV1 | LiveAccountDiscoveryResultPageV1 | LiveAccountDiscoveryResultPageV2
+)
+
+
+def _request_matches_operation_v3(
+    operation_kind: NetworkDispatchOperationKindV3,
+    request: object,
+) -> bool:
+    return (
+        operation_kind is NetworkDispatchOperationKindV3.SEARCH
+        and type(request) is LiveSearchExecutionRequestV1
+    ) or (
+        operation_kind is NetworkDispatchOperationKindV3.ACCOUNT_DISCOVERY
+        and type(request)
+        in (LiveAccountDiscoveryExecutionRequestV1, LiveAccountDiscoveryExecutionRequestV2)
+    )
+
+
+def _active_request_matches_operation_v3(
+    operation_kind: NetworkDispatchOperationKindV3,
+    request: object,
+) -> bool:
+    """New dispatches require V2 discovery; V1 remains decode-only history."""
+
+    return (
+        operation_kind is NetworkDispatchOperationKindV3.SEARCH
+        and type(request) is LiveSearchExecutionRequestV1
+    ) or (
+        operation_kind is NetworkDispatchOperationKindV3.ACCOUNT_DISCOVERY
+        and type(request) is LiveAccountDiscoveryExecutionRequestV2
+    )
+
+
+def _result_matches_operation_v3(
+    operation_kind: NetworkDispatchOperationKindV3,
+    result: object,
+) -> bool:
+    return (
+        operation_kind is NetworkDispatchOperationKindV3.SEARCH
+        and type(result) is LiveSearchResultPageV1
+    ) or (
+        operation_kind is NetworkDispatchOperationKindV3.ACCOUNT_DISCOVERY
+        and type(result) in (LiveAccountDiscoveryResultPageV1, LiveAccountDiscoveryResultPageV2)
+    )
+
+
+class EncryptedNetworkDispatchTransferRefV3(_StrictTransferDTO):
+    schema_version: Literal["showra.growth.encrypted-network-dispatch-transfer-ref.v3"] = (
+        "showra.growth.encrypted-network-dispatch-transfer-ref.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    direction: TransferDirection
+    object_ref: ObjectRef
+    object_hash: Sha256
+    plaintext_hash: Sha256
+    lineage: SearchExecutionLineageV3
+    lineage_hash: Sha256
+    sender_signing_key: TransferKeyRefV1
+    recipient_encryption_key: TransferKeyRefV1
+    created_at: AwareDatetime
+    expires_at: AwareDatetime
+    byte_size: StrictInt = Field(ge=1, le=_MAX_OBJECT_BYTES)
+    object_epoch: StrictInt = Field(ge=1)
+    customer_write_operation_count: Literal[0] = 0
+
+    @model_validator(mode="after")
+    def exact_v3_ref(self) -> EncryptedNetworkDispatchTransferRefV3:
+        if self.operation_kind is not self.lineage.operation_kind:
+            raise ValueError("V3 transfer operation crossed its lineage")
+        if self.lineage_hash != canonical_sha256(self.lineage):
+            raise ValueError("V3 transfer lineage hash mismatch")
+        if (
+            self.expires_at <= self.created_at
+            or self.expires_at > self.lineage.expires_at
+            or self.created_at < self.lineage.issued_at
+        ):
+            raise ValueError("V3 transfer object exceeded dispatch authority")
+        return self
+
+
+class NetworkDispatchEnvelopeBindingRefV3(_StrictTransferDTO):
+    schema_version: Literal["showra.growth.network-dispatch-envelope-binding.v3"] = (
+        "showra.growth.network-dispatch-envelope-binding.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    authorization_hash: Sha256
+    authorization_id: UUID
+    authorization_ref: DispatchAuthorizationRef
+    binding_id: UUID
+    binding_ref: DispatchEnvelopeBindingRef
+    capability_token_sha256: Sha256
+    expires_at: AwareDatetime
+    initial_status: Literal["ISSUED"] = "ISSUED"
+    issued_at: AwareDatetime
+    jti: UUID
+    network_worker_identity: LedgerIdentifier
+    request_lineage_hash: Sha256
+    request_object_hash: Sha256
+    request_object_ref: ObjectRef
+    request_plaintext_hash: Sha256
+    signer_key_id: LedgerIdentifier
+    signer_key_version: LedgerIdentifier
+    signing_epoch: StrictInt = Field(ge=1)
+    binding_hash: Sha256
+    signature_b64: Ed25519SignatureB64
+
+    @model_validator(mode="after")
+    def exact_v3_signed_binding(self) -> NetworkDispatchEnvelopeBindingRefV3:
+        expected_authorization_ref = (
+            f"network-dispatch-auth:{self.authorization_id}:epoch:{self.signing_epoch}"
+        )
+        expected_ref = (
+            f"network-dispatch-envelope:{self.authorization_id}:epoch:{self.signing_epoch}"
+        )
+        if self.authorization_ref != expected_authorization_ref:
+            raise ValueError("V3 dispatch envelope authorization ref is not canonical")
+        if self.binding_ref != expected_ref:
+            raise ValueError("V3 dispatch envelope binding ref is not canonical")
+        if any(value.utcoffset() != timedelta(0) for value in (self.issued_at, self.expires_at)):
+            raise ValueError("V3 dispatch envelope timestamps must use UTC")
+        if self.expires_at <= self.issued_at or self.expires_at - self.issued_at > timedelta(
+            seconds=60
+        ):
+            raise ValueError("V3 dispatch envelope time window is invalid")
+        if self.binding_hash != network_dispatch_envelope_binding_hash_v3(self):
+            raise ValueError("V3 dispatch envelope binding hash mismatch")
+        return self
+
+
+def network_dispatch_envelope_binding_document_v3(
+    binding: NetworkDispatchEnvelopeBindingRefV3,
+) -> dict[str, object]:
+    return {
+        "authorization_hash": binding.authorization_hash,
+        "authorization_id": str(binding.authorization_id),
+        "authorization_ref": binding.authorization_ref,
+        "binding_id": str(binding.binding_id),
+        "binding_ref": binding.binding_ref,
+        "capability_token_sha256": binding.capability_token_sha256,
+        "expires_at": binding.expires_at.isoformat(),
+        "initial_status": binding.initial_status,
+        "issued_at": binding.issued_at.isoformat(),
+        "jti": str(binding.jti),
+        "network_worker_identity": binding.network_worker_identity,
+        "operation_kind": binding.operation_kind.value,
+        "request_lineage_hash": binding.request_lineage_hash,
+        "request_object_hash": binding.request_object_hash,
+        "request_object_ref": binding.request_object_ref,
+        "request_plaintext_hash": binding.request_plaintext_hash,
+        "schema_version": binding.schema_version,
+        "signer_key_id": binding.signer_key_id,
+        "signer_key_version": binding.signer_key_version,
+        "signing_epoch": binding.signing_epoch,
+    }
+
+
+def network_dispatch_envelope_binding_hash_v3(
+    value: NetworkDispatchEnvelopeBindingRefV3 | Mapping[str, object],
+) -> str:
+    document = (
+        network_dispatch_envelope_binding_document_v3(value)
+        if isinstance(value, NetworkDispatchEnvelopeBindingRefV3)
+        else dict(value)
+    )
+    document.pop("binding_hash", None)
+    document.pop("signature_b64", None)
+    document.setdefault(
+        "schema_version",
+        "showra.growth.network-dispatch-envelope-binding.v3",
+    )
+    return canonical_sha256(document)
+
+
+class CommittedNetworkDispatchStartV3(_StrictTransferDTO):
+    schema_version: Literal["showra.growth.committed-network-dispatch-start.v3"] = (
+        "showra.growth.committed-network-dispatch-start.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    state: Literal["STARTED"] = "STARTED"
+    organization_id: UUID
+    authorization_id: UUID
+    authorization_hash: Sha256
+    binding_id: UUID
+    binding_hash: Sha256
+    jti: UUID
+    search_attempt_id: UUID
+    operation_key: LedgerIdentifier
+    network_worker_identity: LedgerIdentifier
+    started_at: AwareDatetime
+    expires_at: AwareDatetime
+    signer_key_id: LedgerIdentifier
+    signer_key_version: LedgerIdentifier
+    signing_epoch: StrictInt = Field(ge=1)
+
+    @model_validator(mode="after")
+    def exact_v3_committed_start(self) -> CommittedNetworkDispatchStartV3:
+        if (
+            self.started_at.utcoffset() != timedelta(0)
+            or self.expires_at.utcoffset() != timedelta(0)
+            or self.started_at >= self.expires_at
+        ):
+            raise ValueError("V3 committed dispatch START window is invalid")
+        return self
+
+
+class StartedNetworkDispatchBindingEvidenceV3(_StrictTransferDTO):
+    schema_version: Literal["showra.growth.started-network-dispatch-binding-evidence.v3"] = (
+        "showra.growth.started-network-dispatch-binding-evidence.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    binding: NetworkDispatchEnvelopeBindingRefV3
+    organization_id: UUID
+    search_attempt_id: UUID
+    operation_key: LedgerIdentifier
+    status: Literal["STARTED"] = "STARTED"
+    started_at: AwareDatetime
+    started_by_workload: LedgerIdentifier
+    expires_at: AwareDatetime
+    start_permit_hash: Sha256
+    signature_b64: Ed25519SignatureB64
+
+    @model_validator(mode="after")
+    def exact_v3_start_evidence(self) -> StartedNetworkDispatchBindingEvidenceV3:
+        binding = self.binding
+        if (
+            self.operation_kind is not binding.operation_kind
+            or self.started_at.utcoffset() != timedelta(0)
+            or self.expires_at.utcoffset() != timedelta(0)
+            or self.started_at < binding.issued_at
+            or self.started_at >= binding.expires_at
+            or self.started_by_workload != binding.network_worker_identity
+            or self.expires_at != binding.expires_at
+        ):
+            raise ValueError("V3 dispatch START evidence crossed signed binding")
+        if self.start_permit_hash != network_dispatch_start_permit_hash_v3(self):
+            raise ValueError("V3 dispatch START permit hash mismatch")
+        return self
+
+
+def network_dispatch_start_permit_document_v3(
+    permit: StartedNetworkDispatchBindingEvidenceV3,
+) -> dict[str, object]:
+    binding = permit.binding
+    return {
+        "authorization_hash": binding.authorization_hash,
+        "authorization_id": str(binding.authorization_id),
+        "authorization_ref": binding.authorization_ref,
+        "binding_hash": binding.binding_hash,
+        "binding_id": str(binding.binding_id),
+        "binding_ref": binding.binding_ref,
+        "expires_at": permit.expires_at.isoformat(),
+        "jti": str(binding.jti),
+        "operation_key": permit.operation_key,
+        "operation_kind": permit.operation_kind.value,
+        "organization_id": str(permit.organization_id),
+        "schema_version": permit.schema_version,
+        "search_attempt_id": str(permit.search_attempt_id),
+        "started_at": permit.started_at.isoformat(),
+        "started_by_workload": permit.started_by_workload,
+        "status": permit.status,
+    }
+
+
+def network_dispatch_start_permit_hash_v3(
+    value: StartedNetworkDispatchBindingEvidenceV3 | Mapping[str, object],
+) -> str:
+    document = (
+        network_dispatch_start_permit_document_v3(value)
+        if isinstance(value, StartedNetworkDispatchBindingEvidenceV3)
+        else dict(value)
+    )
+    document.pop("start_permit_hash", None)
+    document.pop("signature_b64", None)
+    document.setdefault(
+        "schema_version",
+        "showra.growth.started-network-dispatch-binding-evidence.v3",
+    )
+    return canonical_sha256(document)
+
+
+@dataclass(frozen=True, slots=True)
+class NetworkDispatchBindingVerifierKeyringV3:
+    """V3 signature verifier using the same rotated public-key identities as V2."""
+
+    keys: tuple[NetworkDispatchBindingVerificationKeyV2, ...] = field(repr=False)
+
+    def __post_init__(self) -> None:
+        NetworkDispatchBindingVerifierKeyringV2(keys=self.keys)
+
+    def _key_for(
+        self,
+        binding: NetworkDispatchEnvelopeBindingRefV3,
+    ) -> NetworkDispatchBindingVerificationKeyV2:
+        key = next(
+            (
+                candidate
+                for candidate in self.keys
+                if (
+                    candidate.key_id,
+                    candidate.key_version,
+                    candidate.signing_epoch,
+                )
+                == (
+                    binding.signer_key_id,
+                    binding.signer_key_version,
+                    binding.signing_epoch,
+                )
+            ),
+            None,
+        )
+        if key is None:
+            raise EncryptedTransferError("TRANSFER_V3_DISPATCH_SIGNING_KEY_UNTRUSTED")
+        return key
+
+    def verify(
+        self,
+        binding: NetworkDispatchEnvelopeBindingRefV3,
+    ) -> NetworkDispatchEnvelopeBindingRefV3:
+        try:
+            validated = NetworkDispatchEnvelopeBindingRefV3.model_validate_json(
+                binding.model_dump_json()
+            )
+        except (AttributeError, TypeError, ValueError) as error:
+            raise EncryptedTransferError("TRANSFER_V3_DISPATCH_BINDING_INVALID") from error
+        key = self._key_for(validated)
+        try:
+            key.public_key.verify(
+                base64.b64decode(validated.signature_b64, validate=True),
+                _NETWORK_DISPATCH_BINDING_SIGNATURE_DOMAIN_V3
+                + validated.binding_hash.encode("ascii"),
+            )
+        except (InvalidSignature, ValueError) as error:
+            raise EncryptedTransferError(
+                "TRANSFER_V3_DISPATCH_BINDING_SIGNATURE_INVALID"
+            ) from error
+        return validated
+
+    def verify_start_permit(
+        self,
+        permit: StartedNetworkDispatchBindingEvidenceV3,
+    ) -> StartedNetworkDispatchBindingEvidenceV3:
+        try:
+            validated = StartedNetworkDispatchBindingEvidenceV3.model_validate_json(
+                permit.model_dump_json()
+            )
+        except (AttributeError, TypeError, ValueError) as error:
+            raise EncryptedTransferError("TRANSFER_V3_DISPATCH_START_EVIDENCE_INVALID") from error
+        binding = self.verify(validated.binding)
+        key = self._key_for(binding)
+        try:
+            key.public_key.verify(
+                base64.b64decode(validated.signature_b64, validate=True),
+                _NETWORK_DISPATCH_START_SIGNATURE_DOMAIN_V3
+                + validated.start_permit_hash.encode("ascii"),
+            )
+        except (InvalidSignature, ValueError) as error:
+            raise EncryptedTransferError("TRANSFER_V3_DISPATCH_START_SIGNATURE_INVALID") from error
+        return validated
+
+
+@dataclass(frozen=True, slots=True)
+class NetworkDispatchBrokerAuthorityRegistryV3:
+    """V3 signer/KDF registry; it does not register or load any Provider."""
+
+    authorities: tuple[NetworkDispatchBrokerAuthorityBundleV2, ...] = field(repr=False)
+    active_identity: tuple[str, str, int]
+
+    def __post_init__(self) -> None:
+        NetworkDispatchBrokerAuthorityRegistryV2(
+            authorities=self.authorities,
+            active_identity=self.active_identity,
+        )
+
+    def _authority_for(
+        self,
+        authorization: NetworkDispatchAuthorizationV3,
+    ) -> NetworkDispatchBrokerAuthorityBundleV2:
+        try:
+            validated = NetworkDispatchAuthorizationV3.model_validate_json(
+                authorization.model_dump_json()
+            )
+        except (AttributeError, TypeError, ValueError) as error:
+            raise EncryptedTransferError("TRANSFER_V3_DISPATCH_AUTHORIZATION_INVALID") from error
+        identity = (
+            validated.signer_key_id,
+            validated.signer_key_version,
+            validated.signing_epoch,
+        )
+        authority = next(
+            (candidate for candidate in self.authorities if candidate.identity == identity),
+            None,
+        )
+        if authority is None:
+            raise EncryptedTransferError("TRANSFER_V3_DISPATCH_AUTHORITY_UNTRUSTED")
+        return authority
+
+    def _derive_capability(self, authorization: NetworkDispatchAuthorizationV3) -> str:
+        authority = self._authority_for(authorization)
+        projection = {
+            "authorization_hash": authorization.authorization_hash,
+            "authorization_ref": authorization.authorization_ref,
+            "jti": str(authorization.jti),
+            "key_id": authority.capability_deriver.key_id,
+            "key_version": authority.capability_deriver.key_version,
+            "operation_key": authorization.operation_key,
+            "operation_kind": authorization.operation_kind.value,
+            "organization_id": str(authorization.organization_id),
+            "schema_version": "showra.growth.network-dispatch-capability-kdf.v3",
+            "search_attempt_id": str(authorization.search_attempt_id),
+            "signing_epoch": authority.capability_deriver.derivation_epoch,
+        }
+        digest = hmac.new(
+            authority.capability_deriver.secret,
+            _NETWORK_DISPATCH_CAPABILITY_DOMAIN_V3 + _canonical_bytes(projection),
+            hashlib.sha256,
+        ).digest()
+        return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+    def build_binding(
+        self,
+        *,
+        authorization: NetworkDispatchAuthorizationV3,
+        request_ref: EncryptedNetworkDispatchTransferRefV3,
+        binding_id: UUID,
+    ) -> NetworkDispatchEnvelopeBindingRefV3:
+        authority = self._authority_for(authorization)
+        if (
+            type(binding_id) is not UUID
+            or request_ref.direction is not TransferDirection.EXECUTION_REQUEST
+            or request_ref.operation_kind is not authorization.operation_kind
+            or not _lineage_v3_matches_authorization(request_ref.lineage, authorization)
+            or request_ref.lineage_hash != canonical_sha256(request_ref.lineage)
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_BINDING_REQUEST_MISMATCH")
+        capability = self._derive_capability(authorization)
+        document: dict[str, object] = {
+            "authorization_hash": authorization.authorization_hash,
+            "authorization_id": str(authorization.authorization_id),
+            "authorization_ref": authorization.authorization_ref,
+            "binding_id": str(binding_id),
+            "binding_ref": (
+                f"network-dispatch-envelope:{authorization.authorization_id}:"
+                f"epoch:{authorization.signing_epoch}"
+            ),
+            "capability_token_sha256": dispatch_capability_token_sha256_v2(capability),
+            "expires_at": authorization.expires_at.isoformat(),
+            "initial_status": "ISSUED",
+            "issued_at": authorization.issued_at.isoformat(),
+            "jti": str(authorization.jti),
+            "network_worker_identity": authorization.network_worker_identity,
+            "operation_kind": authorization.operation_kind.value,
+            "request_lineage_hash": request_ref.lineage_hash,
+            "request_object_hash": request_ref.object_hash,
+            "request_object_ref": request_ref.object_ref,
+            "request_plaintext_hash": request_ref.plaintext_hash,
+            "schema_version": "showra.growth.network-dispatch-envelope-binding.v3",
+            "signer_key_id": authorization.signer_key_id,
+            "signer_key_version": authorization.signer_key_version,
+            "signing_epoch": authorization.signing_epoch,
+        }
+        binding_hash = network_dispatch_envelope_binding_hash_v3(document)
+        signature = authority.signing_key.private_key.sign(
+            _NETWORK_DISPATCH_BINDING_SIGNATURE_DOMAIN_V3 + binding_hash.encode("ascii")
+        )
+        return NetworkDispatchEnvelopeBindingRefV3(
+            operation_kind=authorization.operation_kind,
+            authorization_hash=authorization.authorization_hash,
+            authorization_id=authorization.authorization_id,
+            authorization_ref=authorization.authorization_ref,
+            binding_id=binding_id,
+            binding_ref=str(document["binding_ref"]),
+            capability_token_sha256=str(document["capability_token_sha256"]),
+            expires_at=authorization.expires_at,
+            issued_at=authorization.issued_at,
+            jti=authorization.jti,
+            network_worker_identity=authorization.network_worker_identity,
+            request_lineage_hash=request_ref.lineage_hash,
+            request_object_hash=request_ref.object_hash,
+            request_object_ref=request_ref.object_ref,
+            request_plaintext_hash=request_ref.plaintext_hash,
+            signer_key_id=authorization.signer_key_id,
+            signer_key_version=authorization.signer_key_version,
+            signing_epoch=authorization.signing_epoch,
+            binding_hash=binding_hash,
+            signature_b64=base64.b64encode(signature).decode("ascii"),
+        )
+
+    def sign_committed_start(
+        self,
+        *,
+        authorization: NetworkDispatchAuthorizationV3,
+        binding: NetworkDispatchEnvelopeBindingRefV3,
+        committed_start: CommittedNetworkDispatchStartV3,
+    ) -> StartedNetworkDispatchBindingEvidenceV3:
+        authority = self._authority_for(authorization)
+        validated_binding = self.verifier_keyring().verify(binding)
+        start = CommittedNetworkDispatchStartV3.model_validate_json(
+            committed_start.model_dump_json()
+        )
+        if (
+            validated_binding.operation_kind is not authorization.operation_kind
+            or start.operation_kind is not authorization.operation_kind
+            or validated_binding.authorization_id != authorization.authorization_id
+            or validated_binding.authorization_hash != authorization.authorization_hash
+            or validated_binding.jti != authorization.jti
+            or start.organization_id != authorization.organization_id
+            or start.authorization_id != authorization.authorization_id
+            or start.authorization_hash != authorization.authorization_hash
+            or start.binding_id != validated_binding.binding_id
+            or start.binding_hash != validated_binding.binding_hash
+            or start.jti != authorization.jti
+            or start.search_attempt_id != authorization.search_attempt_id
+            or start.operation_key != authorization.operation_key
+            or start.network_worker_identity != authorization.network_worker_identity
+            or start.started_at < validated_binding.issued_at
+            or start.started_at >= validated_binding.expires_at
+            or start.expires_at != validated_binding.expires_at
+            or start.signer_key_id != authorization.signer_key_id
+            or start.signer_key_version != authorization.signer_key_version
+            or start.signing_epoch != authorization.signing_epoch
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_DISPATCH_START_AUTHORITY_MISMATCH")
+        document: dict[str, object] = {
+            "authorization_hash": validated_binding.authorization_hash,
+            "authorization_id": str(validated_binding.authorization_id),
+            "authorization_ref": validated_binding.authorization_ref,
+            "binding_hash": validated_binding.binding_hash,
+            "binding_id": str(validated_binding.binding_id),
+            "binding_ref": validated_binding.binding_ref,
+            "expires_at": start.expires_at.isoformat(),
+            "jti": str(validated_binding.jti),
+            "operation_key": start.operation_key,
+            "operation_kind": start.operation_kind.value,
+            "organization_id": str(start.organization_id),
+            "schema_version": "showra.growth.started-network-dispatch-binding-evidence.v3",
+            "search_attempt_id": str(start.search_attempt_id),
+            "started_at": start.started_at.isoformat(),
+            "started_by_workload": start.network_worker_identity,
+            "status": "STARTED",
+        }
+        start_hash = network_dispatch_start_permit_hash_v3(document)
+        signature = authority.signing_key.private_key.sign(
+            _NETWORK_DISPATCH_START_SIGNATURE_DOMAIN_V3 + start_hash.encode("ascii")
+        )
+        return StartedNetworkDispatchBindingEvidenceV3(
+            operation_kind=start.operation_kind,
+            binding=validated_binding,
+            organization_id=start.organization_id,
+            search_attempt_id=start.search_attempt_id,
+            operation_key=start.operation_key,
+            started_at=start.started_at,
+            started_by_workload=start.network_worker_identity,
+            expires_at=start.expires_at,
+            start_permit_hash=start_hash,
+            signature_b64=base64.b64encode(signature).decode("ascii"),
+        )
+
+    def verifier_keyring(self) -> NetworkDispatchBindingVerifierKeyringV3:
+        return NetworkDispatchBindingVerifierKeyringV3(
+            keys=tuple(authority.signing_key.verification_key() for authority in self.authorities)
+        )
+
+
+class FrozenNetworkDispatchExecutionPayloadV3(_StrictTransferDTO):
+    schema_version: Literal["showra.growth.frozen-network-dispatch-execution-payload.v3"] = (
+        "showra.growth.frozen-network-dispatch-execution-payload.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    lineage: SearchExecutionLineageV3
+    dispatch_authorization: NetworkDispatchAuthorizationV3 = Field(repr=False)
+    dispatch_capability_token: DispatchCapabilityToken = Field(repr=False, exclude=True)
+    execution_request: NetworkDispatchExecutionRequestV3 = Field(repr=False)
+
+    @model_validator(mode="after")
+    def request_matches_v3_authority(self) -> FrozenNetworkDispatchExecutionPayloadV3:
+        request = self.execution_request
+        lineage = self.lineage
+        if (
+            self.operation_kind is not lineage.operation_kind
+            or self.operation_kind is not self.dispatch_authorization.operation_kind
+            or not _request_matches_operation_v3(self.operation_kind, request)
+            or not _lineage_v3_matches_authorization(lineage, self.dispatch_authorization)
+            or request.search_attempt_ref != lineage.search_attempt_ref
+            or request.provider_binding_ref != lineage.provider_binding_ref
+            or request.request_nonce != lineage.request_nonce
+            or request.provider_capabilities_hash != lineage.provider_capabilities_hash
+            or request.query_hash != lineage.query_hash
+            or canonical_sha256(request) != lineage.execution_request_hash
+        ):
+            raise ValueError("V3 execution request crossed operation authority")
+        return self
+
+    def __repr__(self) -> str:
+        return (
+            f"{type(self).__name__}(operation_kind={self.operation_kind!r}, "
+            f"lineage={self.lineage!r}, dispatch_authorization=<redacted>, "
+            "dispatch_capability_token=<redacted>, execution_request=<redacted>)"
+        )
+
+
+def _frozen_network_dispatch_execution_payload_plaintext_v3(
+    payload: FrozenNetworkDispatchExecutionPayloadV3,
+) -> bytes:
+    try:
+        return _canonical_bytes(
+            {
+                "dispatch_authorization": payload.dispatch_authorization.model_dump(mode="json"),
+                "dispatch_capability_token": payload.dispatch_capability_token,
+                "execution_request": payload.execution_request.model_dump(mode="json"),
+                "lineage": payload.lineage.model_dump(mode="json"),
+                "operation_kind": payload.operation_kind.value,
+                "schema_version": payload.schema_version,
+            }
+        )
+    except Exception:
+        _raise_safe_transfer_error("TRANSFER_V3_EXECUTION_PAYLOAD_INVALID")
+
+
+def _parse_frozen_network_dispatch_execution_payload_v3(
+    plaintext: bytes,
+) -> FrozenNetworkDispatchExecutionPayloadV3:
+    document: dict[str, object] | None = None
+    parsed: FrozenNetworkDispatchExecutionPayloadV3 | None = None
+    try:
+        decoded = json.loads(plaintext)
+        if type(decoded) is not dict:
+            raise TypeError("V3 execution payload must be an object")
+        document = decoded
+        operation_kind = NetworkDispatchOperationKindV3(document.pop("operation_kind"))
+        lineage = SearchExecutionLineageV3.model_validate_json(
+            json.dumps(document.pop("lineage"), separators=(",", ":"))
+        )
+        authorization = NetworkDispatchAuthorizationV3.model_validate_json(
+            json.dumps(document.pop("dispatch_authorization"), separators=(",", ":"))
+        )
+        request_document = document.pop("execution_request")
+        request_contract_version = (
+            request_document.get("contract_version") if isinstance(request_document, dict) else None
+        )
+        if operation_kind is NetworkDispatchOperationKindV3.SEARCH:
+            request_type = LiveSearchExecutionRequestV1
+        elif request_contract_version == "live-account-discovery-execution-v2":
+            request_type = LiveAccountDiscoveryExecutionRequestV2
+        else:
+            request_type = LiveAccountDiscoveryExecutionRequestV1
+        request = request_type.model_validate_json(
+            json.dumps(request_document, separators=(",", ":"))
+        )
+        capability = document.pop("dispatch_capability_token")
+        schema_version = document.pop("schema_version")
+        if document:
+            raise ValueError("V3 execution payload contains extra fields")
+        parsed = FrozenNetworkDispatchExecutionPayloadV3(
+            schema_version=schema_version,
+            operation_kind=operation_kind,
+            lineage=lineage,
+            dispatch_authorization=authorization,
+            dispatch_capability_token=capability,
+            execution_request=request,
+        )
+    except Exception:
+        parsed = None
+    plaintext = b""
+    if document is not None:
+        document.clear()
+    if parsed is None:
+        _raise_safe_transfer_error("TRANSFER_V3_EXECUTION_PAYLOAD_INVALID")
+    return parsed
+
+
+class FrozenNetworkDispatchResultPayloadV3(_StrictTransferDTO):
+    schema_version: Literal["showra.growth.frozen-network-dispatch-result-payload.v3"] = (
+        "showra.growth.frozen-network-dispatch-result-payload.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    lineage: SearchExecutionLineageV3
+    execution_request_hash: Sha256
+    dispatch_binding: StartedNetworkDispatchBindingEvidenceV3
+    result_page: NetworkDispatchResultPageV3
+
+    @model_validator(mode="after")
+    def result_matches_v3_started_dispatch(self) -> FrozenNetworkDispatchResultPayloadV3:
+        page = self.result_page
+        lineage = self.lineage
+        start = self.dispatch_binding
+        binding = start.binding
+        if (
+            self.operation_kind is not lineage.operation_kind
+            or self.operation_kind is not start.operation_kind
+            or self.operation_kind is not binding.operation_kind
+            or not _result_matches_operation_v3(self.operation_kind, page)
+            or self.execution_request_hash != lineage.execution_request_hash
+            or page.search_attempt_ref != lineage.search_attempt_ref
+            or page.provider_binding_ref != lineage.provider_binding_ref
+            or page.provider_id != lineage.provider_id
+            or page.request_nonce != lineage.request_nonce
+            or page.provider_capabilities_hash != lineage.provider_capabilities_hash
+            or page.query_hash != lineage.query_hash
+            or binding.authorization_ref != lineage.dispatch_authorization_ref
+            or binding.authorization_hash != lineage.dispatch_authorization_hash
+            or binding.jti != lineage.dispatch_authorization_jti
+            or binding.signing_epoch != lineage.dispatch_authorization_signing_epoch
+            or binding.request_lineage_hash != canonical_sha256(lineage)
+            or binding.network_worker_identity != lineage.network_workload_identity
+        ):
+            raise ValueError("V3 result crossed operation or dispatch binding")
+        return self
+
+
+def _parse_frozen_network_dispatch_result_payload_v3(
+    plaintext: bytes,
+) -> FrozenNetworkDispatchResultPayloadV3:
+    try:
+        document = json.loads(plaintext)
+        if type(document) is not dict:
+            raise TypeError("V3 result payload must be an object")
+        operation_kind = NetworkDispatchOperationKindV3(document.pop("operation_kind"))
+        lineage = SearchExecutionLineageV3.model_validate_json(
+            json.dumps(document.pop("lineage"), separators=(",", ":"))
+        )
+        start = StartedNetworkDispatchBindingEvidenceV3.model_validate_json(
+            json.dumps(document.pop("dispatch_binding"), separators=(",", ":"))
+        )
+        result_document = document.pop("result_page")
+        result_contract_version = (
+            result_document.get("contract_version") if isinstance(result_document, dict) else None
+        )
+        if operation_kind is NetworkDispatchOperationKindV3.SEARCH:
+            result_type = LiveSearchResultPageV1
+        elif result_contract_version == LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2:
+            result_type = LiveAccountDiscoveryResultPageV2
+        else:
+            result_type = LiveAccountDiscoveryResultPageV1
+        result_page = result_type.model_validate_json(
+            json.dumps(result_document, separators=(",", ":"))
+        )
+        execution_request_hash = document.pop("execution_request_hash")
+        schema_version = document.pop("schema_version")
+        if document:
+            raise ValueError("V3 result payload contains extra fields")
+        return FrozenNetworkDispatchResultPayloadV3(
+            schema_version=schema_version,
+            operation_kind=operation_kind,
+            lineage=lineage,
+            execution_request_hash=execution_request_hash,
+            dispatch_binding=start,
+            result_page=result_page,
+        )
+    except EncryptedTransferError:
+        raise
+    except Exception:
+        _raise_safe_transfer_error("TRANSFER_V3_RESULT_PAYLOAD_INVALID")
+
+
+class StagedNetworkDispatchRequestV3(_StrictTransferDTO):
+    schema_version: Literal["showra.growth.staged-network-dispatch-request.v3"] = (
+        "showra.growth.staged-network-dispatch-request.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    request_ref: EncryptedNetworkDispatchTransferRefV3
+    binding: NetworkDispatchEnvelopeBindingRefV3
+
+    @model_validator(mode="after")
+    def exact_v3_staged_request(self) -> StagedNetworkDispatchRequestV3:
+        lineage = self.request_ref.lineage
+        binding = self.binding
+        if (
+            self.operation_kind is not self.request_ref.operation_kind
+            or self.operation_kind is not lineage.operation_kind
+            or self.operation_kind is not binding.operation_kind
+            or self.request_ref.direction is not TransferDirection.EXECUTION_REQUEST
+            or binding.authorization_ref != lineage.dispatch_authorization_ref
+            or binding.authorization_hash != lineage.dispatch_authorization_hash
+            or binding.jti != lineage.dispatch_authorization_jti
+            or binding.signing_epoch != lineage.dispatch_authorization_signing_epoch
+            or binding.network_worker_identity != lineage.network_workload_identity
+            or binding.request_object_ref != self.request_ref.object_ref
+            or binding.request_object_hash != self.request_ref.object_hash
+            or binding.request_plaintext_hash != self.request_ref.plaintext_hash
+            or binding.request_lineage_hash != self.request_ref.lineage_hash
+        ):
+            raise ValueError("staged V3 request crossed operation binding")
+        return self
+
+
+class NetworkDispatchExecutionClaimV3(_StrictTransferDTO):
+    schema_version: Literal["showra.growth.network-dispatch-execution-claim.v3"] = (
+        "showra.growth.network-dispatch-execution-claim.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    start_permit_hash: Sha256
+    binding_hash: Sha256
+    authorization_hash: Sha256
+    organization_id: UUID
+    search_attempt_id: UUID
+    operation_key: LedgerIdentifier
+    network_worker_identity: LedgerIdentifier
+    request_object_ref: ObjectRef
+    request_object_hash: Sha256
+    request_plaintext_hash: Sha256
+    request_lineage_hash: Sha256
+    claimed_at: AwareDatetime
+    expires_at: AwareDatetime
+    status: Literal["CLAIMED"] = "CLAIMED"
+    claim_hash: Sha256
+
+    @model_validator(mode="after")
+    def exact_v3_execution_claim(self) -> NetworkDispatchExecutionClaimV3:
+        if (
+            self.claimed_at.utcoffset() != timedelta(0)
+            or self.expires_at.utcoffset() != timedelta(0)
+            or self.claimed_at >= self.expires_at
+        ):
+            raise ValueError("V3 network execution claim window is invalid")
+        if self.claim_hash != network_dispatch_execution_claim_hash_v3(self):
+            raise ValueError("V3 network execution claim hash mismatch")
+        return self
+
+
+def network_dispatch_execution_claim_hash_v3(
+    value: NetworkDispatchExecutionClaimV3 | Mapping[str, object],
+) -> str:
+    if isinstance(value, NetworkDispatchExecutionClaimV3):
+        document: dict[str, object] = {
+            "authorization_hash": value.authorization_hash,
+            "binding_hash": value.binding_hash,
+            "claimed_at": value.claimed_at.isoformat(),
+            "expires_at": value.expires_at.isoformat(),
+            "network_worker_identity": value.network_worker_identity,
+            "operation_key": value.operation_key,
+            "operation_kind": value.operation_kind.value,
+            "organization_id": str(value.organization_id),
+            "request_lineage_hash": value.request_lineage_hash,
+            "request_object_hash": value.request_object_hash,
+            "request_object_ref": value.request_object_ref,
+            "request_plaintext_hash": value.request_plaintext_hash,
+            "schema_version": value.schema_version,
+            "search_attempt_id": str(value.search_attempt_id),
+            "start_permit_hash": value.start_permit_hash,
+            "status": value.status,
+        }
+    else:
+        document = dict(value)
+    document.pop("claim_hash", None)
+    document.setdefault(
+        "schema_version",
+        "showra.growth.network-dispatch-execution-claim.v3",
+    )
+    document.setdefault("status", "CLAIMED")
+    return canonical_sha256(document)
+
+
+@dataclass(frozen=True, slots=True)
+class NetworkDispatchExecutionAdmissionV3:
+    status: NetworkDispatchExecutionAdmissionStatus
+    operation_kind: NetworkDispatchOperationKindV3
+    execution_claim: NetworkDispatchExecutionClaimV3
+    execution_request: NetworkDispatchExecutionRequestV3 | None = field(
+        default=None,
+        repr=False,
+    )
+    recovered_result_ref: EncryptedNetworkDispatchTransferRefV3 | None = None
+
+    def __post_init__(self) -> None:
+        authorized = self.status is NetworkDispatchExecutionAdmissionStatus.AUTHORIZED
+        if authorized != (self.execution_request is not None):
+            raise ValueError("authorized V3 admission requires one execution request")
+        if authorized == (self.recovered_result_ref is not None):
+            raise ValueError("V3 admission must choose payload or recovered result")
+        if self.operation_kind is not self.execution_claim.operation_kind:
+            raise ValueError("V3 admission crossed its execution claim operation")
+        if self.execution_request is not None and not _active_request_matches_operation_v3(
+            self.operation_kind,
+            self.execution_request,
+        ):
+            raise ValueError("V3 admission request has the wrong operation contract")
+        if (
+            self.recovered_result_ref is not None
+            and self.recovered_result_ref.operation_kind is not self.operation_kind
+        ):
+            raise ValueError("V3 recovered result has the wrong operation")
+
+
+class NetworkDispatchOutcomeV3(_StrictTransferDTO):
+    schema_version: Literal["showra.growth.network-dispatch-outcome.v3"] = (
+        "showra.growth.network-dispatch-outcome.v3"
+    )
+    operation_kind: NetworkDispatchOperationKindV3
+    status: NetworkDispatchSearchOutcomeStatus
+    result_ref: EncryptedNetworkDispatchTransferRefV3
+
+    @model_validator(mode="after")
+    def result_route_is_explicit(self) -> NetworkDispatchOutcomeV3:
+        if self.operation_kind is not self.result_ref.operation_kind:
+            raise ValueError("V3 outcome crossed its explicit operation route")
+        return self
+
+
+class NetworkDispatchWorkflowPolicyV3(_StrictTransferDTO):
+    """Workflow-owned retry setting; no Network Worker is enabled by this DTO."""
+
+    schema_version: Literal["showra.growth.network-dispatch-workflow-policy.v3"] = (
+        "showra.growth.network-dispatch-workflow-policy.v3"
+    )
+    maximum_attempts: StrictInt = Field(default=1, ge=1, le=1)
+    production_network_hard_blocked: Literal[True] = True
+
+
+class NetworkDispatchProviderV3(Protocol):
+    """Read-only union Provider shape; this slice supplies no production registration."""
+
+    def search(
+        self,
+        *,
+        request: LiveSearchExecutionRequestV1,
+        captured_at: datetime,
+    ) -> LiveSearchResultPageV1: ...
+
+    def discover_accounts_v2(
+        self,
+        *,
+        request: LiveAccountDiscoveryExecutionRequestV2,
+        captured_at: datetime,
+    ) -> LiveAccountDiscoveryResultPageV2: ...
+
+
+def account_discovery_source_policy_set_hash_v3(
+    capabilities: LiveAccountDiscoveryCapabilitiesV2,
+) -> str:
+    return canonical_sha256(
+        {
+            "account_discovery_contract_version": capabilities.contract_version,
+            "source_policies": [
+                policy.model_dump(mode="json") for policy in capabilities.source_policies
+            ],
+            "schema_version": "showra.growth.account-discovery-source-policy-set.v3",
+        }
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class NetworkDispatchProviderRuntimeV3:
+    """V3 union runtime; only the pinned no-socket implementation is admitted here."""
+
+    binding_manifest: NetworkDispatchSearchProviderBindingManifestV2
+    provider: NetworkDispatchProviderV3 = field(repr=False)
+    account_discovery_capabilities_v2: LiveAccountDiscoveryCapabilitiesV2 | None = field(
+        default=None,
+        repr=False,
+    )
+    production_network_enabled: Literal[False] = False
+
+    def __post_init__(self) -> None:
+        if type(self.provider) is not DeterministicNoSocketSearchProviderV1:
+            raise ValueError("V3 production Provider registration remains hard-blocked")
+        v2_runtime = NetworkDispatchSearchProviderRuntimeV2(
+            binding_manifest=self.binding_manifest,
+            provider=self.provider,
+        )
+        if not _network_dispatch_search_provider_runtime_integrity_v2(v2_runtime):
+            raise ValueError("V3 no-socket Provider runtime is not pinned")
+        capabilities = self.account_discovery_capabilities_v2
+        if capabilities is not None:
+            try:
+                capabilities = LiveAccountDiscoveryCapabilitiesV2.model_validate_json(
+                    capabilities.model_dump_json()
+                )
+            except (AttributeError, TypeError, ValueError) as error:
+                raise ValueError("V3 account discovery capabilities are invalid") from error
+            descriptor = capabilities.descriptor
+            manifest = self.binding_manifest
+            if (
+                descriptor.provider_id != manifest.provider_id
+                or descriptor.provider_version != manifest.provider_version
+                or capabilities.response_receipt_key_id != manifest.response_receipt_key_id
+                or capabilities.response_receipt_key_version
+                != manifest.response_receipt_key_version
+                or len(capabilities.source_policies) != 1
+                or capabilities.source_policies[0].source_id != manifest.source_id
+            ):
+                raise ValueError("V3 account discovery capability crossed Provider binding")
+            object.__setattr__(self, "account_discovery_capabilities_v2", capabilities)
+
+
+def _network_dispatch_account_discovery_runtime_integrity_v3(
+    runtime: NetworkDispatchProviderRuntimeV3,
+) -> bool:
+    provider = runtime.provider
+    capabilities = runtime.account_discovery_capabilities_v2
+    current_callable = type(provider).__dict__.get("discover_accounts_v2")
+    if (
+        type(runtime) is not NetworkDispatchProviderRuntimeV3
+        or type(provider) is not DeterministicNoSocketSearchProviderV1
+        or not isinstance(capabilities, LiveAccountDiscoveryCapabilitiesV2)
+        or "discover_accounts_v2" in vars(provider)
+        or current_callable is not _PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_V3
+    ):
+        return False
+    try:
+        return hmac.compare_digest(
+            _provider_callable_artifact_hash_v2(current_callable),
+            _PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_HASH_V3,
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def _network_dispatch_account_discovery_runtime_pin_v3(
+    runtime: NetworkDispatchProviderRuntimeV3,
+) -> tuple[int, int, str | None, int, str]:
+    capabilities_hash: str | None
+    try:
+        capabilities_hash = (
+            canonical_sha256(runtime.account_discovery_capabilities_v2)
+            if runtime.account_discovery_capabilities_v2 is not None
+            else None
+        )
+    except (AttributeError, TypeError, ValueError):
+        capabilities_hash = "invalid"
+    current_callable = type(runtime.provider).__dict__.get("discover_accounts_v2")
+    try:
+        callable_hash = _provider_callable_artifact_hash_v2(current_callable)
+    except (TypeError, ValueError):
+        callable_hash = "invalid"
+    return (
+        id(runtime),
+        id(runtime.provider),
+        capabilities_hash,
+        id(current_callable),
+        callable_hash,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class NetworkDispatchProviderRegistryV3:
+    """Explicit V3 routes over the already pinned no-socket V2 registry only."""
+
+    registrations: tuple[NetworkDispatchProviderRuntimeV3, ...] = field(repr=False)
+    no_socket_registry: NetworkDispatchSearchProviderRegistryV2 = field(repr=False)
+    production_provider_registration_enabled: Literal[False] = False
+    _account_discovery_pins: tuple[tuple[int, int, str | None, int, str], ...] = field(
+        init=False,
+        repr=False,
+    )
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.registrations) is not tuple
+            or not self.registrations
+            or type(self.no_socket_registry) is not NetworkDispatchSearchProviderRegistryV2
+            or len(self.registrations) != len(self.no_socket_registry.registrations)
+        ):
+            raise TypeError("V3 registry requires the pinned no-socket registry")
+        for v3_runtime, v2_runtime in zip(
+            self.registrations,
+            self.no_socket_registry.registrations,
+            strict=True,
+        ):
+            if (
+                type(v3_runtime) is not NetworkDispatchProviderRuntimeV3
+                or v3_runtime.binding_manifest != v2_runtime.binding_manifest
+                or v3_runtime.provider is not v2_runtime.provider
+            ):
+                raise ValueError("V3 runtime crossed its pinned no-socket registry")
+        object.__setattr__(
+            self,
+            "_account_discovery_pins",
+            tuple(
+                _network_dispatch_account_discovery_runtime_pin_v3(runtime)
+                for runtime in self.registrations
+            ),
+        )
+
+    def _resolve_account_discovery_v2(
+        self,
+        *,
+        lineage: SearchExecutionLineageV3,
+    ) -> NetworkDispatchProviderRuntimeV3:
+        if lineage.operation_kind is not NetworkDispatchOperationKindV3.ACCOUNT_DISCOVERY:
+            raise EncryptedTransferError("TRANSFER_V3_WRONG_OPERATION_ROUTE")
+        current_pins = tuple(
+            _network_dispatch_account_discovery_runtime_pin_v3(runtime)
+            for runtime in self.registrations
+        )
+        if current_pins != self._account_discovery_pins:
+            raise EncryptedTransferError("TRANSFER_V3_PROVIDER_EXECUTABLE_MISMATCH")
+        runtime = next(
+            (
+                candidate
+                for candidate in self.registrations
+                if network_dispatch_search_provider_binding_fingerprint_v2(
+                    candidate.binding_manifest
+                )
+                == lineage.provider_binding_fingerprint
+            ),
+            None,
+        )
+        if runtime is None or not _network_dispatch_account_discovery_runtime_integrity_v3(runtime):
+            raise EncryptedTransferError("TRANSFER_V3_ACCOUNT_DISCOVERY_PROVIDER_UNSUPPORTED")
+        manifest = runtime.binding_manifest
+        capabilities = runtime.account_discovery_capabilities_v2
+        assert capabilities is not None
+        source_policy = capabilities.source_policies[0]
+        if (
+            lineage.provider_binding_ref != str(manifest.binding_id)
+            or lineage.provider_id != manifest.provider_id
+            or lineage.provider_version != manifest.provider_version
+            or lineage.provider_registry_hash != manifest.registry_snapshot_hash
+            or lineage.network_policy_hash != manifest.network_policy_hash
+            or lineage.provider_capabilities_hash != canonical_sha256(capabilities)
+            or lineage.source_policy_hash != canonical_sha256(source_policy)
+            or lineage.source_policy_set_hash
+            != account_discovery_source_policy_set_hash_v3(capabilities)
+            or source_policy.source_id != manifest.source_id
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_PROVIDER_DESCRIPTOR_MISMATCH")
+        return runtime
+
+    def assert_runtime(self, *, lineage: SearchExecutionLineageV3) -> None:
+        if lineage.operation_kind is NetworkDispatchOperationKindV3.SEARCH:
+            self.no_socket_registry.assert_runtime(lineage=_lineage_v2_projection_from_v3(lineage))
+            return
+        self._resolve_account_discovery_v2(lineage=lineage)
+
+    def invoke_search(
+        self,
+        *,
+        lineage: SearchExecutionLineageV3,
+        request: LiveSearchExecutionRequestV1,
+        captured_at: datetime,
+    ) -> LiveSearchResultPageV1:
+        if lineage.operation_kind is not NetworkDispatchOperationKindV3.SEARCH:
+            raise EncryptedTransferError("TRANSFER_V3_WRONG_OPERATION_ROUTE")
+        return self.no_socket_registry.invoke_search(
+            lineage=_lineage_v2_projection_from_v3(lineage),
+            request=request,
+            captured_at=captured_at,
+        )
+
+    def invoke_account_discovery_v2(
+        self,
+        *,
+        lineage: SearchExecutionLineageV3,
+        request: LiveAccountDiscoveryExecutionRequestV2,
+        captured_at: datetime,
+    ) -> LiveAccountDiscoveryResultPageV2:
+        if lineage.operation_kind is not NetworkDispatchOperationKindV3.ACCOUNT_DISCOVERY:
+            raise EncryptedTransferError("TRANSFER_V3_WRONG_OPERATION_ROUTE")
+        runtime = self._resolve_account_discovery_v2(lineage=lineage)
+        provider = runtime.provider
+        page = _PINNED_NO_SOCKET_ACCOUNT_DISCOVERY_CALLABLE_V3(
+            provider,
+            request=request,
+            captured_at=captured_at,
+        )
+        verified_runtime = self._resolve_account_discovery_v2(lineage=lineage)
+        if verified_runtime is not runtime or verified_runtime.provider is not provider:
+            raise EncryptedTransferError("TRANSFER_V3_PROVIDER_INSTANCE_MISMATCH")
+        return page
+
+
+@dataclass(frozen=True, slots=True)
+class NetworkDispatchProviderReceiptVerifierKeyringV3:
+    no_socket_keyring: NetworkDispatchSearchReceiptVerifierKeyringV2 = field(repr=False)
+    account_discovery_capabilities_v2: tuple[LiveAccountDiscoveryCapabilitiesV2, ...] = field(
+        default=(),
+        repr=False,
+    )
+    _account_discovery_capability_pins: tuple[tuple[str, str], ...] = field(
+        init=False,
+        repr=False,
+    )
+
+    def __post_init__(self) -> None:
+        if type(self.no_socket_keyring) is not NetworkDispatchSearchReceiptVerifierKeyringV2:
+            raise TypeError("V3 receipt verifier requires the pinned no-socket keyring")
+        validated: list[LiveAccountDiscoveryCapabilitiesV2] = []
+        for capabilities in self.account_discovery_capabilities_v2:
+            try:
+                item = LiveAccountDiscoveryCapabilitiesV2.model_validate_json(
+                    capabilities.model_dump_json()
+                )
+            except (AttributeError, TypeError, ValueError) as error:
+                raise ValueError("V3 receipt verifier has invalid V2 capabilities") from error
+            if not any(
+                key.provider_descriptor.provider_id == item.descriptor.provider_id
+                and key.provider_descriptor.provider_version == item.descriptor.provider_version
+                and key.provider_descriptor.response_receipt_key_id == item.response_receipt_key_id
+                and key.provider_descriptor.response_receipt_key_version
+                == item.response_receipt_key_version
+                for key in self.no_socket_keyring.keys
+            ):
+                raise ValueError("V3 V2 capability has no pinned receipt key")
+            validated.append(item)
+        provider_ids = tuple(item.descriptor.provider_id for item in validated)
+        if len(provider_ids) != len(set(provider_ids)):
+            raise ValueError("V3 V2 receipt capabilities must be unique by Provider")
+        object.__setattr__(self, "account_discovery_capabilities_v2", tuple(validated))
+        object.__setattr__(
+            self,
+            "_account_discovery_capability_pins",
+            tuple((item.descriptor.provider_id, canonical_sha256(item)) for item in validated),
+        )
+
+    def _verify_account_discovery_v2(
+        self,
+        *,
+        lineage: SearchExecutionLineageV3,
+        page: LiveAccountDiscoveryResultPageV2,
+    ) -> None:
+        current_pins = tuple(
+            (item.descriptor.provider_id, canonical_sha256(item))
+            for item in self.account_discovery_capabilities_v2
+        )
+        if current_pins != self._account_discovery_capability_pins:
+            raise EncryptedTransferError("TRANSFER_V3_PROVIDER_CAPABILITY_MISMATCH")
+        keyring = self.no_socket_keyring
+        if (
+            keyring._key_instance_ids != tuple(id(item) for item in keyring.keys)
+            or any(not item._integrity() for item in keyring.keys)
+            or not hmac.compare_digest(
+                keyring.descriptor_set_hash,
+                network_dispatch_search_provider_descriptor_set_hash_v2(
+                    tuple(
+                        (item.binding_manifest, item.provider_descriptor) for item in keyring.keys
+                    )
+                ),
+            )
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_PROVIDER_RECEIPT_KEYRING_MISMATCH")
+        capabilities = next(
+            (
+                item
+                for item in self.account_discovery_capabilities_v2
+                if item.descriptor.provider_id == lineage.provider_id
+            ),
+            None,
+        )
+        key = next(
+            (
+                item
+                for item in self.no_socket_keyring.keys
+                if network_dispatch_search_provider_binding_fingerprint_v2(item.binding_manifest)
+                == lineage.provider_binding_fingerprint
+            ),
+            None,
+        )
+        if capabilities is None or key is None or not key._integrity():
+            raise EncryptedTransferError("TRANSFER_V3_PROVIDER_RECEIPT_KEY_MISMATCH")
+        source_policy = capabilities.source_policies[0]
+        if (
+            canonical_sha256(capabilities) != lineage.provider_capabilities_hash
+            or canonical_sha256(source_policy) != lineage.source_policy_hash
+            or account_discovery_source_policy_set_hash_v3(capabilities)
+            != lineage.source_policy_set_hash
+            or key.binding_manifest.registry_snapshot_hash != lineage.provider_registry_hash
+            or keyring.registry_snapshot.content_hash != lineage.provider_registry_hash
+            or source_policy.source_id != key.binding_manifest.source_id
+            or capabilities.descriptor.provider_version != key.provider_descriptor.provider_version
+            or page.provider_id != capabilities.descriptor.provider_id
+            or page.provider_capabilities_hash != canonical_sha256(capabilities)
+            or page.response_receipt_key_id != capabilities.response_receipt_key_id
+            or page.response_receipt_key_version != capabilities.response_receipt_key_version
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_PROVIDER_DESCRIPTOR_MISMATCH")
+        unsigned = page.model_dump(
+            mode="json",
+            exclude={"provider_receipt_payload_hash", "provider_receipt_hmac"},
+        )
+        expected_payload_hash = canonical_sha256(unsigned)
+        expected_hmac = (
+            "hmac-sha256:"
+            + hmac.new(
+                key.response_receipt_hmac_key,
+                _PROVIDER_ACCOUNT_DISCOVERY_RECEIPT_DOMAIN_V2 + _canonical_bytes(unsigned),
+                hashlib.sha256,
+            ).hexdigest()
+        )
+        if not (
+            hmac.compare_digest(page.provider_receipt_payload_hash, expected_payload_hash)
+            and hmac.compare_digest(page.provider_receipt_hmac, expected_hmac)
+        ):
+            raise EncryptedTransferError("TRANSFER_PROVIDER_RECEIPT_INVALID")
+
+    def verify(
+        self,
+        *,
+        operation_kind: NetworkDispatchOperationKindV3,
+        lineage: SearchExecutionLineageV3,
+        page: NetworkDispatchResultPageV3,
+    ) -> None:
+        if operation_kind is not lineage.operation_kind or not _result_matches_operation_v3(
+            operation_kind,
+            page,
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_RESULT_OPERATION_MISMATCH")
+        if type(page) is LiveAccountDiscoveryResultPageV2:
+            self._verify_account_discovery_v2(lineage=lineage, page=page)
+            return
+        self.no_socket_keyring.verify(
+            lineage=_lineage_v2_projection_from_v3(lineage),
+            page=page,
+        )
+
+
+def _ref_v3_from_blob(
+    blob: bytes,
+    *,
+    lineage: SearchExecutionLineageV3,
+) -> EncryptedNetworkDispatchTransferRefV3:
+    try:
+        envelope = _EncryptedObjectEnvelopeV1.model_validate_json(blob)
+    except (TypeError, ValueError) as error:
+        raise EncryptedTransferError("TRANSFER_ENVELOPE_INVALID") from error
+    return EncryptedNetworkDispatchTransferRefV3(
+        operation_kind=lineage.operation_kind,
+        direction=envelope.direction,
+        object_ref=envelope.object_ref,
+        object_hash=_sha256_bytes(blob),
+        plaintext_hash=envelope.plaintext_hash,
+        lineage=lineage,
+        lineage_hash=envelope.lineage_hash,
+        sender_signing_key=envelope.sender_signing_key,
+        recipient_encryption_key=envelope.recipient_encryption_key,
+        created_at=envelope.created_at,
+        expires_at=envelope.expires_at,
+        byte_size=len(blob),
+        object_epoch=envelope.object_epoch,
+    )
+
+
+def verify_network_dispatch_binding_for_request_v3(
+    *,
+    request_ref: EncryptedNetworkDispatchTransferRefV3,
+    binding: NetworkDispatchEnvelopeBindingRefV3,
+    verifier_keyring: NetworkDispatchBindingVerifierKeyringV3,
+    now: datetime,
+) -> NetworkDispatchEnvelopeBindingRefV3:
+    validated_now = _validate_now(now)
+    try:
+        validated_ref = EncryptedNetworkDispatchTransferRefV3.model_validate_json(
+            request_ref.model_dump_json()
+        )
+    except (AttributeError, TypeError, ValueError) as error:
+        raise EncryptedTransferError("TRANSFER_V3_REQUEST_REF_INVALID") from error
+    validated_binding = verifier_keyring.verify(binding)
+    lineage = validated_ref.lineage
+    if (
+        validated_ref.direction is not TransferDirection.EXECUTION_REQUEST
+        or validated_ref.operation_kind is not lineage.operation_kind
+        or validated_binding.operation_kind is not lineage.operation_kind
+        or not validated_binding.issued_at <= validated_now < validated_binding.expires_at
+        or validated_binding.authorization_ref != lineage.dispatch_authorization_ref
+        or validated_binding.authorization_hash != lineage.dispatch_authorization_hash
+        or validated_binding.jti != lineage.dispatch_authorization_jti
+        or validated_binding.signing_epoch != lineage.dispatch_authorization_signing_epoch
+        or validated_binding.network_worker_identity != lineage.network_workload_identity
+        or validated_binding.request_object_ref != validated_ref.object_ref
+        or validated_binding.request_object_hash != validated_ref.object_hash
+        or validated_binding.request_plaintext_hash != validated_ref.plaintext_hash
+        or validated_binding.request_lineage_hash != validated_ref.lineage_hash
+    ):
+        raise EncryptedTransferError("TRANSFER_V3_DISPATCH_BINDING_MISMATCH")
+    return validated_binding
+
+
+def verify_started_network_dispatch_for_request_v3(
+    *,
+    request_ref: EncryptedNetworkDispatchTransferRefV3,
+    started_binding: StartedNetworkDispatchBindingEvidenceV3,
+    verifier_keyring: NetworkDispatchBindingVerifierKeyringV3,
+    now: datetime,
+) -> StartedNetworkDispatchBindingEvidenceV3:
+    validated_now = _validate_now(now)
+    validated_start = verifier_keyring.verify_start_permit(started_binding)
+    verify_network_dispatch_binding_for_request_v3(
+        request_ref=request_ref,
+        binding=validated_start.binding,
+        verifier_keyring=verifier_keyring,
+        now=validated_now,
+    )
+    lineage = request_ref.lineage
+    if (
+        validated_start.operation_kind is not lineage.operation_kind
+        or validated_start.started_at > validated_now
+        or str(validated_start.organization_id) != lineage.organization_id
+        or str(validated_start.search_attempt_id) != lineage.search_attempt_ref
+        or validated_start.operation_key != lineage.operation_key
+        or validated_start.started_by_workload != lineage.network_workload_identity
+    ):
+        raise EncryptedTransferError("TRANSFER_V3_DISPATCH_START_EVIDENCE_INVALID")
+    return validated_start
+
+
+def _network_dispatch_result_claim_hash_v3(
+    *,
+    request_ref: EncryptedNetworkDispatchTransferRefV3,
+    binding: NetworkDispatchEnvelopeBindingRefV3,
+) -> str:
+    return canonical_sha256(
+        {
+            "binding_hash": binding.binding_hash,
+            "direction": TransferDirection.SEARCH_RESULT.value,
+            "operation_kind": request_ref.operation_kind.value,
+            "request_object_hash": request_ref.object_hash,
+            "request_object_ref": request_ref.object_ref,
+            "request_plaintext_hash": request_ref.plaintext_hash,
+            "schema_version": "showra.growth.network-dispatch-result-claim.v3",
+        }
+    )
+
+
+def _network_dispatch_execution_claim_v3(
+    *,
+    request_ref: EncryptedNetworkDispatchTransferRefV3,
+    started_binding: StartedNetworkDispatchBindingEvidenceV3,
+    claimed_at: datetime,
+) -> NetworkDispatchExecutionClaimV3:
+    binding = started_binding.binding
+    values: dict[str, object] = {
+        "operation_kind": started_binding.operation_kind,
+        "start_permit_hash": started_binding.start_permit_hash,
+        "binding_hash": binding.binding_hash,
+        "authorization_hash": binding.authorization_hash,
+        "organization_id": started_binding.organization_id,
+        "search_attempt_id": started_binding.search_attempt_id,
+        "operation_key": started_binding.operation_key,
+        "network_worker_identity": started_binding.started_by_workload,
+        "request_object_ref": request_ref.object_ref,
+        "request_object_hash": request_ref.object_hash,
+        "request_plaintext_hash": request_ref.plaintext_hash,
+        "request_lineage_hash": request_ref.lineage_hash,
+        "claimed_at": claimed_at,
+        "expires_at": started_binding.expires_at,
+    }
+    hash_document = {
+        key: value.value
+        if isinstance(value, StrEnum)
+        else str(value)
+        if isinstance(value, UUID)
+        else value.isoformat()
+        if isinstance(value, datetime)
+        else value
+        for key, value in values.items()
+    }
+    hash_document.update(
+        {
+            "schema_version": "showra.growth.network-dispatch-execution-claim.v3",
+            "status": "CLAIMED",
+        }
+    )
+    return NetworkDispatchExecutionClaimV3(
+        **values,
+        claim_hash=network_dispatch_execution_claim_hash_v3(hash_document),
+    )
+
+
+def _network_dispatch_execution_claim_core_matches_v3(
+    *,
+    actual: NetworkDispatchExecutionClaimV3,
+    expected: NetworkDispatchExecutionClaimV3,
+) -> bool:
+    return actual.model_dump(mode="json", exclude={"claimed_at", "claim_hash"}) == (
+        expected.model_dump(mode="json", exclude={"claimed_at", "claim_hash"})
+    )
+
+
+def _claim_network_execution_once_v3(
+    *,
+    store: ImmutableEncryptedTransferStoreV1,
+    claim: NetworkDispatchExecutionClaimV3,
+) -> tuple[bool, NetworkDispatchExecutionClaimV3]:
+    lock_hash = canonical_sha256(
+        {
+            "binding_hash": claim.binding_hash,
+            "operation_kind": claim.operation_kind.value,
+            "schema_version": "showra.growth.network-execution-claim-lock.v3",
+        }
+    )
+    with store.exclusive_claim_lock(claim_hash=lock_hash):
+        filename = store._claim_filename(claim.binding_hash)
+        payload = _canonical_bytes(claim)
+        claims_fd = store._open_directory("network_execution_claims")
+        try:
+            created = store._write_once_at(claims_fd, filename, payload)
+            if created:
+                return True, claim
+            existing_payload = store._read_at(claims_fd, filename, max_bytes=64_000)
+        finally:
+            os.close(claims_fd)
+        if existing_payload is None:
+            raise EncryptedTransferError("TRANSFER_V3_NETWORK_EXECUTION_CLAIM_MISSING")
+        try:
+            existing = NetworkDispatchExecutionClaimV3.model_validate_json(existing_payload)
+        except (TypeError, ValueError) as error:
+            raise EncryptedTransferError("TRANSFER_V3_NETWORK_EXECUTION_CLAIM_CORRUPT") from error
+        return False, existing
+
+
+def _read_network_execution_claim_v3(
+    *,
+    store: ImmutableEncryptedTransferStoreV1,
+    binding_hash: str,
+) -> NetworkDispatchExecutionClaimV3 | None:
+    filename = store._claim_filename(binding_hash)
+    claims_fd = store._open_directory("network_execution_claims")
+    try:
+        payload = store._read_at(claims_fd, filename, max_bytes=64_000)
+    finally:
+        os.close(claims_fd)
+    if payload is None:
+        return None
+    try:
+        return NetworkDispatchExecutionClaimV3.model_validate_json(payload)
+    except (TypeError, ValueError) as error:
+        raise EncryptedTransferError("TRANSFER_V3_NETWORK_EXECUTION_CLAIM_CORRUPT") from error
+
+
+def _seal_network_dispatch_execution_request_v3(
+    *,
+    authority_registry: NetworkDispatchBrokerAuthorityRegistryV3,
+    authorization: NetworkDispatchAuthorizationV3,
+    lineage: SearchExecutionLineageV3,
+    execution_request: NetworkDispatchExecutionRequestV3,
+    object_ref: str,
+    keys: LedgerTransferKeyringV1,
+    created_at: datetime,
+    seal: bool,
+) -> tuple[bytes | None, str | None, str | None]:
+    try:
+        payload = FrozenNetworkDispatchExecutionPayloadV3(
+            operation_kind=authorization.operation_kind,
+            lineage=lineage,
+            dispatch_authorization=authorization,
+            dispatch_capability_token=authority_registry._derive_capability(authorization),
+            execution_request=execution_request,
+        )
+        plaintext = _frozen_network_dispatch_execution_payload_plaintext_v3(payload)
+        plaintext_hash = _sha256_bytes(plaintext)
+        blob = None
+        if seal:
+            blob = _seal_payload(
+                direction=TransferDirection.EXECUTION_REQUEST,
+                object_ref=object_ref,
+                lineage_hash=canonical_sha256(lineage),
+                plaintext=plaintext,
+                sender_key_ref=keys.request_signing_key_ref,
+                signing_private_key=keys.request_signing_private_key,
+                recipient_key_ref=keys.network_request_encryption_key_ref,
+                recipient_public_key=keys.network_request_encryption_public_key,
+                created_at=created_at,
+                expires_at=lineage.expires_at,
+                object_epoch=1,
+            )
+        plaintext = b""
+        return blob, plaintext_hash, None
+    except EncryptedTransferError as error:
+        return None, None, error.code
+    except Exception:
+        return None, None, "TRANSFER_V3_EXECUTION_PAYLOAD_INVALID"
+
+
+def _open_authorized_execution_request_v3(
+    *,
+    request_ref: EncryptedNetworkDispatchTransferRefV3,
+    binding: NetworkDispatchEnvelopeBindingRefV3,
+    blob: bytes,
+    keys: NetworkTransferKeyringV1,
+    now: datetime,
+) -> NetworkDispatchExecutionRequestV3:
+    plaintext = _open_payload(
+        transfer_ref=request_ref,
+        blob=blob,
+        expected_direction=TransferDirection.EXECUTION_REQUEST,
+        trusted_signing_key_ref=keys.ledger_request_signing_key_ref,
+        trusted_signing_public_key=keys.ledger_request_signing_public_key,
+        recipient_key_ref=keys.request_decryption_key_ref,
+        recipient_private_key=keys.request_decryption_private_key,
+        now=now,
+        current_execution_revocation_epoch=keys.current_execution_revocation_epoch,
+    )
+    payload = _parse_frozen_network_dispatch_execution_payload_v3(plaintext)
+    plaintext = b""
+    capability_hash = dispatch_capability_token_sha256_v2(payload.dispatch_capability_token)
+    if (
+        payload.operation_kind is not request_ref.operation_kind
+        or payload.operation_kind is not binding.operation_kind
+        or payload.lineage != request_ref.lineage
+        or binding.request_lineage_hash != request_ref.lineage_hash
+        or not hmac.compare_digest(capability_hash, binding.capability_token_sha256)
+    ):
+        raise EncryptedTransferError("TRANSFER_V3_EXECUTION_AUTHORITY_MISMATCH")
+    return payload.execution_request
+
+
+class LedgerAuthorizedEncryptedNetworkTransferV3:
+    """V3 broker/ledger boundary for explicit SEARCH or ACCOUNT_DISCOVERY routes."""
+
+    def __init__(
+        self,
+        *,
+        store: ImmutableEncryptedTransferStoreV1,
+        keys: LedgerTransferKeyringV1,
+        authority_registry: NetworkDispatchBrokerAuthorityRegistryV3,
+        verifier_keyring: NetworkDispatchBindingVerifierKeyringV3,
+        provider_receipt_keyring: NetworkDispatchProviderReceiptVerifierKeyringV3,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        if type(authority_registry) is not NetworkDispatchBrokerAuthorityRegistryV3:
+            raise TypeError("V3 dispatch broker authority registry is required")
+        if type(verifier_keyring) is not NetworkDispatchBindingVerifierKeyringV3:
+            raise TypeError("V3 dispatch verifier keyring is required")
+        if type(provider_receipt_keyring) is not NetworkDispatchProviderReceiptVerifierKeyringV3:
+            raise TypeError("V3 Provider receipt keyring is required")
+        self._store = store
+        self._keys = keys
+        self._authority_registry = authority_registry
+        self._verifier_keyring = verifier_keyring
+        self._provider_receipt_keyring = provider_receipt_keyring
+        self._clock = clock or _utc_now
+
+    def stage_execution_request(
+        self,
+        *,
+        authorization: NetworkDispatchAuthorizationV3,
+        execution_request: NetworkDispatchExecutionRequestV3,
+        binding_id: UUID,
+    ) -> StagedNetworkDispatchRequestV3:
+        now = _validate_now(self._clock())
+        try:
+            authorization = NetworkDispatchAuthorizationV3.model_validate_json(
+                authorization.model_dump_json()
+            )
+        except (AttributeError, TypeError, ValueError) as error:
+            raise EncryptedTransferError("TRANSFER_V3_DISPATCH_AUTHORIZATION_INVALID") from error
+        lineage = search_execution_lineage_v3_from_authorization(authorization)
+        if not _active_request_matches_operation_v3(
+            authorization.operation_kind,
+            execution_request,
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_REQUEST_OPERATION_MISMATCH")
+        if canonical_sha256(execution_request) != authorization.execution_request_hash:
+            raise EncryptedTransferError("TRANSFER_V3_EXECUTION_AUTHORITY_MISMATCH")
+        if lineage.revocation_epoch != self._keys.current_execution_revocation_epoch:
+            raise EncryptedTransferError("TRANSFER_EXECUTION_EPOCH_REVOKED")
+        if now < lineage.issued_at or now >= lineage.expires_at:
+            raise EncryptedTransferError("TRANSFER_EXECUTION_WINDOW_CLOSED")
+        lineage_hash = canonical_sha256(lineage)
+        claim_hash = canonical_sha256(
+            {
+                "authorization_hash": authorization.authorization_hash,
+                "authorization_ref": authorization.authorization_ref,
+                "direction": TransferDirection.EXECUTION_REQUEST.value,
+                "dispatch_nonce": lineage.dispatch_nonce,
+                "lineage_hash": lineage_hash,
+                "operation_key": lineage.operation_key,
+                "operation_kind": lineage.operation_kind.value,
+                "schema_version": "showra.growth.network-dispatch-request-claim.v3",
+            }
+        )
+        with self._store.claimed_object(claim_hash=claim_hash) as object_ref:
+            state = self._store.state(object_ref)
+            if state is TransferObjectState.TOMBSTONED:
+                raise EncryptedTransferError("TRANSFER_REQUEST_ALREADY_CONSUMED")
+            candidate_blob, plaintext_hash, error_code = (
+                _seal_network_dispatch_execution_request_v3(
+                    authority_registry=self._authority_registry,
+                    authorization=authorization,
+                    lineage=lineage,
+                    execution_request=execution_request,
+                    object_ref=object_ref,
+                    keys=self._keys,
+                    created_at=now,
+                    seal=state not in {TransferObjectState.STAGED, TransferObjectState.COMMITTED},
+                )
+            )
+            if error_code is not None or plaintext_hash is None:
+                _raise_safe_transfer_error(error_code or "TRANSFER_V3_EXECUTION_PAYLOAD_INVALID")
+            if state in {TransferObjectState.STAGED, TransferObjectState.COMMITTED}:
+                blob = _read_existing_transfer_blob(
+                    store=self._store,
+                    object_ref=object_ref,
+                    state=state,
+                )
+            else:
+                if candidate_blob is None:
+                    raise EncryptedTransferError("TRANSFER_V3_EXECUTION_PAYLOAD_INVALID")
+                blob = candidate_blob
+                self._store.stage_once(object_ref=object_ref, blob=blob)
+            request_ref = _ref_v3_from_blob(blob, lineage=lineage)
+            envelope = _verify_envelope_metadata_and_signature(
+                transfer_ref=request_ref,
+                blob=blob,
+                expected_direction=TransferDirection.EXECUTION_REQUEST,
+                trusted_signing_key_ref=self._keys.request_signing_key_ref,
+                trusted_signing_public_key=self._keys.request_signing_private_key.public_key(),
+                recipient_key_ref=self._keys.network_request_encryption_key_ref,
+                now=now,
+                current_execution_revocation_epoch=self._keys.current_execution_revocation_epoch,
+            )
+            if not hmac.compare_digest(envelope.plaintext_hash, plaintext_hash):
+                raise EncryptedTransferError("TRANSFER_REQUEST_IDEMPOTENCY_CONFLICT")
+            binding = self._authority_registry.build_binding(
+                authorization=authorization,
+                request_ref=request_ref,
+                binding_id=binding_id,
+            )
+            return StagedNetworkDispatchRequestV3(
+                operation_kind=authorization.operation_kind,
+                request_ref=request_ref,
+                binding=binding,
+            )
+
+    def open_result(
+        self,
+        *,
+        staged_request: StagedNetworkDispatchRequestV3,
+        started_binding: StartedNetworkDispatchBindingEvidenceV3,
+        result_ref: EncryptedNetworkDispatchTransferRefV3,
+    ) -> FrozenNetworkDispatchResultPayloadV3:
+        now = _validate_now(self._clock())
+        verified_start = verify_started_network_dispatch_for_request_v3(
+            request_ref=staged_request.request_ref,
+            started_binding=started_binding,
+            verifier_keyring=self._verifier_keyring,
+            now=now,
+        )
+        if (
+            staged_request.operation_kind is not result_ref.operation_kind
+            or verified_start.operation_kind is not result_ref.operation_kind
+            or result_ref.direction is not TransferDirection.SEARCH_RESULT
+            or result_ref.lineage != staged_request.request_ref.lineage
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_RESULT_OPERATION_MISMATCH")
+        blob = self._store.read_verified(result_ref)
+        plaintext = _open_payload(
+            transfer_ref=result_ref,
+            blob=blob,
+            expected_direction=TransferDirection.SEARCH_RESULT,
+            trusted_signing_key_ref=self._keys.network_result_signing_key_ref,
+            trusted_signing_public_key=self._keys.network_result_signing_public_key,
+            recipient_key_ref=self._keys.result_decryption_key_ref,
+            recipient_private_key=self._keys.result_decryption_private_key,
+            now=now,
+            current_execution_revocation_epoch=self._keys.current_execution_revocation_epoch,
+        )
+        payload = _parse_frozen_network_dispatch_result_payload_v3(plaintext)
+        plaintext = b""
+        if (
+            payload.operation_kind is not staged_request.operation_kind
+            or payload.lineage != staged_request.request_ref.lineage
+            or payload.dispatch_binding != verified_start
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_RESULT_LINEAGE_MISMATCH")
+        self._provider_receipt_keyring.verify(
+            operation_kind=payload.operation_kind,
+            lineage=payload.lineage,
+            page=payload.result_page,
+        )
+        return payload
+
+    def commit_result(
+        self,
+        *,
+        operation_kind: NetworkDispatchOperationKindV3,
+        result_ref: EncryptedNetworkDispatchTransferRefV3,
+    ) -> None:
+        """Commit only through the explicit enum carried by the result contract."""
+
+        if (
+            type(operation_kind) is not NetworkDispatchOperationKindV3
+            or operation_kind is not result_ref.operation_kind
+            or result_ref.direction is not TransferDirection.SEARCH_RESULT
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_RESULT_OPERATION_MISMATCH")
+        self._store.commit_once(result_ref)
+
+
+class AuthorizedEncryptedNetworkV3:
+    """No-socket V3 dispatcher with an enum route and one durable execution claim."""
+
+    customer_side_effects = False
+    database_access = False
+    production_network_hard_blocked = True
+
+    def __init__(
+        self,
+        *,
+        store: ImmutableEncryptedTransferStoreV1,
+        keys: NetworkTransferKeyringV1,
+        verifier_keyring: NetworkDispatchBindingVerifierKeyringV3,
+        provider_registry: NetworkDispatchProviderRegistryV3,
+        organization_id: UUID,
+        workload_identity: str,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        if type(organization_id) is not UUID:
+            raise TypeError("V3 network dispatch organization id must be a UUID")
+        _NetworkDispatchSigningKeyMetadataV2(
+            key_id=workload_identity,
+            key_version="workload-v1",
+            signing_epoch=1,
+        )
+        if type(verifier_keyring) is not NetworkDispatchBindingVerifierKeyringV3:
+            raise TypeError("V3 dispatch verifier keyring is required")
+        if type(provider_registry) is not NetworkDispatchProviderRegistryV3:
+            raise TypeError("V3 no-socket Provider registry is required")
+        self._store = store
+        self._keys = keys
+        self._verifier_keyring = verifier_keyring
+        self._provider_registry = provider_registry
+        self._organization_id = organization_id
+        self._workload_identity = workload_identity
+        self._clock = clock or _utc_now
+
+    def _verify_before_io(
+        self,
+        *,
+        request_ref: EncryptedNetworkDispatchTransferRefV3,
+        started_binding: StartedNetworkDispatchBindingEvidenceV3,
+        now: datetime,
+    ) -> tuple[
+        EncryptedNetworkDispatchTransferRefV3,
+        StartedNetworkDispatchBindingEvidenceV3,
+    ]:
+        verified_start = verify_started_network_dispatch_for_request_v3(
+            request_ref=request_ref,
+            started_binding=started_binding,
+            verifier_keyring=self._verifier_keyring,
+            now=now,
+        )
+        validated_ref = EncryptedNetworkDispatchTransferRefV3.model_validate_json(
+            request_ref.model_dump_json()
+        )
+        if (
+            validated_ref.operation_kind is not verified_start.operation_kind
+            or validated_ref.lineage.organization_id != str(self._organization_id)
+            or validated_ref.lineage.network_workload_identity != self._workload_identity
+            or verified_start.started_by_workload != self._workload_identity
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_NETWORK_TENANT_OR_WORKLOAD_MISMATCH")
+        return validated_ref, verified_start
+
+    def _recover_staged_result(
+        self,
+        *,
+        request_ref: EncryptedNetworkDispatchTransferRefV3,
+        binding: NetworkDispatchEnvelopeBindingRefV3,
+        now: datetime,
+    ) -> EncryptedNetworkDispatchTransferRefV3 | None:
+        claim_hash = _network_dispatch_result_claim_hash_v3(
+            request_ref=request_ref,
+            binding=binding,
+        )
+        with self._store.exclusive_claim_lock(claim_hash=claim_hash):
+            object_ref = self._store.read_claimed_object_ref(claim_hash=claim_hash)
+            if object_ref is None:
+                return None
+            state = self._store.state(object_ref)
+            if state not in {TransferObjectState.STAGED, TransferObjectState.COMMITTED}:
+                return None
+            blob = _read_existing_transfer_blob(
+                store=self._store,
+                object_ref=object_ref,
+                state=state,
+            )
+            result_ref = _ref_v3_from_blob(blob, lineage=request_ref.lineage)
+            if result_ref.operation_kind is not request_ref.operation_kind:
+                raise EncryptedTransferError("TRANSFER_V3_RESULT_OPERATION_MISMATCH")
+            _verify_envelope_metadata_and_signature(
+                transfer_ref=result_ref,
+                blob=blob,
+                expected_direction=TransferDirection.SEARCH_RESULT,
+                trusted_signing_key_ref=self._keys.result_signing_key_ref,
+                trusted_signing_public_key=self._keys.result_signing_private_key.public_key(),
+                recipient_key_ref=self._keys.ledger_result_encryption_key_ref,
+                now=now,
+                current_execution_revocation_epoch=self._keys.current_execution_revocation_epoch,
+            )
+            return result_ref
+
+    def _admit_execution(
+        self,
+        *,
+        request_ref: EncryptedNetworkDispatchTransferRefV3,
+        started_binding: StartedNetworkDispatchBindingEvidenceV3,
+    ) -> NetworkDispatchExecutionAdmissionV3:
+        now = _validate_now(self._clock())
+        validated_ref, verified_start = self._verify_before_io(
+            request_ref=request_ref,
+            started_binding=started_binding,
+            now=now,
+        )
+        self._provider_registry.assert_runtime(lineage=validated_ref.lineage)
+        expected_claim = _network_dispatch_execution_claim_v3(
+            request_ref=validated_ref,
+            started_binding=verified_start,
+            claimed_at=now,
+        )
+        created, claim = _claim_network_execution_once_v3(
+            store=self._store,
+            claim=expected_claim,
+        )
+        if not _network_dispatch_execution_claim_core_matches_v3(
+            actual=claim,
+            expected=expected_claim,
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_NETWORK_EXECUTION_CLAIM_CONFLICT")
+        if not created:
+            recovered = self._recover_staged_result(
+                request_ref=validated_ref,
+                binding=verified_start.binding,
+                now=now,
+            )
+            if recovered is None:
+                raise EncryptedTransferError("TRANSFER_V3_NETWORK_EXECUTION_AMBIGUOUS")
+            return NetworkDispatchExecutionAdmissionV3(
+                status=NetworkDispatchExecutionAdmissionStatus.RECOVERED_RESULT,
+                operation_kind=validated_ref.operation_kind,
+                execution_claim=claim,
+                recovered_result_ref=recovered,
+            )
+        blob = self._store.read_verified(validated_ref)
+        request = _open_authorized_execution_request_v3(
+            request_ref=validated_ref,
+            binding=verified_start.binding,
+            blob=blob,
+            keys=self._keys,
+            now=now,
+        )
+        if not _active_request_matches_operation_v3(validated_ref.operation_kind, request):
+            raise EncryptedTransferError("TRANSFER_V3_REQUEST_OPERATION_MISMATCH")
+        return NetworkDispatchExecutionAdmissionV3(
+            status=NetworkDispatchExecutionAdmissionStatus.AUTHORIZED,
+            operation_kind=validated_ref.operation_kind,
+            execution_claim=claim,
+            execution_request=request,
+        )
+
+    def _stage_result(
+        self,
+        *,
+        request_ref: EncryptedNetworkDispatchTransferRefV3,
+        started_binding: StartedNetworkDispatchBindingEvidenceV3,
+        execution_request: NetworkDispatchExecutionRequestV3,
+        result_page: NetworkDispatchResultPageV3,
+    ) -> EncryptedNetworkDispatchTransferRefV3:
+        now = _validate_now(self._clock())
+        validated_ref, verified_start = self._verify_before_io(
+            request_ref=request_ref,
+            started_binding=started_binding,
+            now=now,
+        )
+        operation_kind = validated_ref.operation_kind
+        if not _active_request_matches_operation_v3(
+            operation_kind,
+            execution_request,
+        ) or not (_result_matches_operation_v3(operation_kind, result_page)):
+            raise EncryptedTransferError("TRANSFER_V3_RESULT_OPERATION_MISMATCH")
+        expected_claim = _network_dispatch_execution_claim_v3(
+            request_ref=validated_ref,
+            started_binding=verified_start,
+            claimed_at=now,
+        )
+        claim = _read_network_execution_claim_v3(
+            store=self._store,
+            binding_hash=verified_start.binding.binding_hash,
+        )
+        if claim is None or not _network_dispatch_execution_claim_core_matches_v3(
+            actual=claim,
+            expected=expected_claim,
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_NETWORK_EXECUTION_NOT_ADMITTED")
+        lineage = validated_ref.lineage
+        if (
+            execution_request.search_attempt_ref != lineage.search_attempt_ref
+            or execution_request.provider_binding_ref != lineage.provider_binding_ref
+            or execution_request.request_nonce != lineage.request_nonce
+            or execution_request.provider_capabilities_hash != lineage.provider_capabilities_hash
+            or execution_request.query_hash != lineage.query_hash
+            or canonical_sha256(execution_request) != lineage.execution_request_hash
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_EXECUTION_AUTHORITY_MISMATCH")
+        result_payload = FrozenNetworkDispatchResultPayloadV3(
+            operation_kind=operation_kind,
+            lineage=lineage,
+            execution_request_hash=lineage.execution_request_hash,
+            dispatch_binding=verified_start,
+            result_page=result_page,
+        )
+        plaintext = _canonical_bytes(result_payload)
+        result_claim_hash = _network_dispatch_result_claim_hash_v3(
+            request_ref=validated_ref,
+            binding=verified_start.binding,
+        )
+        with self._store.claimed_object(claim_hash=result_claim_hash) as object_ref:
+            state = self._store.state(object_ref)
+            if state is TransferObjectState.TOMBSTONED:
+                raise EncryptedTransferError("TRANSFER_RESULT_ALREADY_CONSUMED")
+            if state in {TransferObjectState.STAGED, TransferObjectState.COMMITTED}:
+                blob = _read_existing_transfer_blob(
+                    store=self._store,
+                    object_ref=object_ref,
+                    state=state,
+                )
+            else:
+                blob = _seal_payload(
+                    direction=TransferDirection.SEARCH_RESULT,
+                    object_ref=object_ref,
+                    lineage_hash=validated_ref.lineage_hash,
+                    plaintext=plaintext,
+                    sender_key_ref=self._keys.result_signing_key_ref,
+                    signing_private_key=self._keys.result_signing_private_key,
+                    recipient_key_ref=self._keys.ledger_result_encryption_key_ref,
+                    recipient_public_key=self._keys.ledger_result_encryption_public_key,
+                    created_at=now,
+                    expires_at=lineage.expires_at,
+                    object_epoch=1,
+                )
+                self._store.stage_once(object_ref=object_ref, blob=blob)
+            result_ref = _ref_v3_from_blob(blob, lineage=lineage)
+            envelope = _verify_envelope_metadata_and_signature(
+                transfer_ref=result_ref,
+                blob=blob,
+                expected_direction=TransferDirection.SEARCH_RESULT,
+                trusted_signing_key_ref=self._keys.result_signing_key_ref,
+                trusted_signing_public_key=self._keys.result_signing_private_key.public_key(),
+                recipient_key_ref=self._keys.ledger_result_encryption_key_ref,
+                now=now,
+                current_execution_revocation_epoch=self._keys.current_execution_revocation_epoch,
+            )
+            if not hmac.compare_digest(envelope.plaintext_hash, _sha256_bytes(plaintext)):
+                raise EncryptedTransferError("TRANSFER_RESULT_IDEMPOTENCY_CONFLICT")
+            self._store.tombstone_once(
+                transfer_ref=validated_ref,
+                acknowledged_hash=result_ref.object_hash,
+                consumed_at=now,
+                reason="NETWORK_RESULT_STAGED",
+            )
+            return result_ref
+
+    def execute_once(
+        self,
+        *,
+        request_ref: EncryptedNetworkDispatchTransferRefV3,
+        started_binding: StartedNetworkDispatchBindingEvidenceV3,
+    ) -> NetworkDispatchOutcomeV3:
+        """Dispatch exclusively by the signed operation enum, never by an ID prefix."""
+
+        admission = self._admit_execution(
+            request_ref=request_ref,
+            started_binding=started_binding,
+        )
+        if admission.status is NetworkDispatchExecutionAdmissionStatus.RECOVERED_RESULT:
+            if admission.recovered_result_ref is None:
+                raise EncryptedTransferError("TRANSFER_V3_NETWORK_RESULT_RECOVERY_INVALID")
+            return NetworkDispatchOutcomeV3(
+                operation_kind=admission.operation_kind,
+                status=NetworkDispatchSearchOutcomeStatus.RESULT_RECOVERED,
+                result_ref=admission.recovered_result_ref,
+            )
+        request = admission.execution_request
+        operation_kind = admission.operation_kind
+        if request is None or not _active_request_matches_operation_v3(
+            operation_kind,
+            request,
+        ):
+            raise EncryptedTransferError("TRANSFER_V3_NETWORK_EXECUTION_ADMISSION_INVALID")
+        if operation_kind is NetworkDispatchOperationKindV3.SEARCH:
+            if type(request) is not LiveSearchExecutionRequestV1:
+                raise EncryptedTransferError("TRANSFER_V3_REQUEST_OPERATION_MISMATCH")
+            page: NetworkDispatchResultPageV3 = self._provider_registry.invoke_search(
+                lineage=request_ref.lineage,
+                request=request,
+                captured_at=request_ref.created_at,
+            )
+        elif operation_kind is NetworkDispatchOperationKindV3.ACCOUNT_DISCOVERY:
+            if type(request) is not LiveAccountDiscoveryExecutionRequestV2:
+                raise EncryptedTransferError("TRANSFER_V3_REQUEST_OPERATION_MISMATCH")
+            page = self._provider_registry.invoke_account_discovery_v2(
+                lineage=request_ref.lineage,
+                request=request,
+                captured_at=request_ref.created_at,
+            )
+        else:
+            raise EncryptedTransferError("TRANSFER_V3_OPERATION_UNSUPPORTED")
+        result_ref = self._stage_result(
+            request_ref=request_ref,
+            started_binding=started_binding,
+            execution_request=request,
+            result_page=page,
+        )
+        return NetworkDispatchOutcomeV3(
+            operation_kind=operation_kind,
             status=NetworkDispatchSearchOutcomeStatus.RESULT_STAGED,
             result_ref=result_ref,
         )
