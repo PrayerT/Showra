@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-14 00:00 CST（UTC+08:00）
+更新时间：2026-08-14 02:26 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -31,11 +31,14 @@ AccountResearcher 自主搜索
 
 截至本次记录（2026-08-14）：
 
-- 2026-08-14 已在当前阿里云账号的 `cn-beijing` 新建 Showra 专用 Resource Group、VPC、四个
-  vSwitch、两个安全组、私有远程 state Bucket，并创建 Catalog、Growth、InvenTree 三套物理独立的
-  PostgreSQL 16 RDS。所有 OpenTofu apply 都是纯新增，既有其他项目资源未被引用或修改。当前只是
-  `FOUNDATION_AND_DATA_CREATED`，尚未部署 Growth 应用/Worker、创建业务账号或迁移数据；真实外发与
-  客户侧副作用仍为 0。TableStore state lock 因账号服务未启用而保持关闭，当前仅允许单操作员执行 IaC。
+- 2026-08-14 已在当前阿里云账号的 `cn-beijing` 完成 Showra 专用有限 Pilot 上线：Catalog、Growth、
+  InvenTree 三套物理独立 PostgreSQL RDS，专用 ARM64 ECS/EIP、私有 Release/Media OSS、6 个独立
+  HTTPS Host 和 15 个容器均已运行。Catalog `110` 个产品/`325` 个媒体文件、Growth `4` 个组织、
+  InvenTree `2` 个 Part/`1` 个 StockItem 已迁移；真实 ECS 重启后 6 个公网探针约 15 秒内全部恢复
+  `200`，关键容器健康检查全绿。Foundation/Data/Runtime 三个 OpenTofu plan 均无漂移，既有其他项目
+  资源未被引用或修改。Growth 的模型、长期 Agent Worker、自动 dispatch、LIVE page、canonical
+  Journey、SMTP 与真实发送继续关闭，客户侧副作用为 `0`；这证明三产品基础服务上线，不证明甲方
+  真实 Growth Pilot 已验收。TableStore state lock、KMS/实例角色、HA/ALB/SLS 与浏览器视觉验收仍未完成。
 - 2026-08-12 已按甲方最新口径完成最短真实 Demo 链：正式 LIVE Study
   `b03b5470-b966-485c-a1b7-46b96736440c` 的 CNInfo 搜索产出候选
   `1488edee-4786-4745-9f08-bf0f62360df3`（扬州海昌新材股份有限公司），并从公开半年报
