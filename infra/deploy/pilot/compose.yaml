@@ -1,0 +1,259 @@
+name: showra-pilot
+
+x-catalog-environment: &catalog-environment
+  SHOWRA_ENV: production
+  SHOWRA_DEBUG: "false"
+  SHOWRA_SECRET_KEY: ${CATALOG_SECRET_KEY:?required}
+  SHOWRA_DATABASE_URL: ${CATALOG_DATABASE_URL:?required}
+  SHOWRA_REDIS_URL: redis://:${CATALOG_REDIS_PASSWORD:?required}@catalog-redis:6379/0
+  SHOWRA_ALLOWED_HOSTS: showra.yisuitec.com,showra-admin.yisuitec.com,showra-api.yisuitec.com,catalog-api,localhost,127.0.0.1
+  SHOWRA_CORS_ALLOWED_ORIGINS: https://showra.yisuitec.com,https://showra-admin.yisuitec.com
+  SHOWRA_SECURE_HSTS_SECONDS: "3600"
+  SHOWRA_STORAGE_BACKEND: local
+  SHOWRA_MODEL_PROVIDER: offline
+  SHOWRA_EMAIL_BACKEND: django.core.mail.backends.dummy.EmailBackend
+  SHOWRA_CATALOG_SERVICE_SIGNING_KEY: ${CATALOG_GROWTH_SIGNING_KEY:?required}
+
+x-growth-environment: &growth-environment
+  GROWTH_ENV: production
+  GROWTH_DEBUG: "false"
+  GROWTH_DISABLE_DOTENV: "1"
+  GROWTH_SECRET_KEY: ${GROWTH_SECRET_KEY:?required}
+  GROWTH_DATABASE_URL: ${GROWTH_DATABASE_URL:?required}
+  GROWTH_REDIS_URL: redis://:${GROWTH_REDIS_PASSWORD:?required}@growth-redis:6379/0
+  GROWTH_ALLOWED_HOSTS: showra-growth.yisuitec.com,showra-growth-api.yisuitec.com,growth-api,localhost,127.0.0.1
+  GROWTH_CORS_ALLOWED_ORIGINS: https://showra-growth.yisuitec.com
+  GROWTH_SECURE_HSTS_SECONDS: "3600"
+  GROWTH_TEMPORAL_ADDRESS: temporal:7233
+  GROWTH_TEMPORAL_NAMESPACE: showra-growth-dry-run-v1
+  GROWTH_TEMPORAL_TASK_QUEUE: showra-growth-agent-dry-run-v1
+  GROWTH_RUNTIME_AUTODISPATCH: "false"
+  GROWTH_LLM_PROVIDER: offline
+  GROWTH_CATALOG_API_BASE_URL: http://catalog-api:8000/api/v1
+  GROWTH_CATALOG_SERVICE_SIGNING_KEY: ${CATALOG_GROWTH_SIGNING_KEY:?required}
+  GROWTH_CATALOG_TLS_REQUIRED: "false"
+  GROWTH_SHOWROOM_PUBLIC_ORIGIN: https://showra.yisuitec.com
+  GROWTH_LIVE_PAGE_CONTENT_ENABLED: "false"
+  GROWTH_CANONICAL_QUALIFICATION_JOURNEY_ENABLED: "false"
+  GROWTH_OFFICIAL_CANONICAL_SINK_READINESS_ENABLED: "false"
+  GROWTH_SMTP_ENABLED: "false"
+  GROWTH_SMTP_LIVE_SEND_ENABLED: "false"
+
+services:
+  edge:
+    image: docker.m.daocloud.io/library/caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - edge_data:/data
+      - edge_config:/config
+    restart: always
+
+  showroom-web:
+    image: showra/showroom-web:pilot-arm64
+    restart: always
+
+  admin-web:
+    image: showra/admin-web:pilot-arm64
+    restart: always
+
+  growth-web:
+    image: showra/growth-web:pilot-arm64
+    restart: always
+
+  catalog-api:
+    image: showra/catalog-api:pilot-arm64
+    environment: *catalog-environment
+    volumes:
+      - catalog_media:/app/services/api/media
+      - ./catalog-healthcheck.py:/usr/local/bin/showra-healthcheck:ro
+    depends_on:
+      catalog-redis:
+        condition: service_healthy
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/local/bin/showra-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  catalog-worker:
+    image: showra/catalog-api:pilot-arm64
+    command: ["celery", "-A", "config", "worker", "-l", "warning", "--concurrency", "2"]
+    environment: *catalog-environment
+    volumes:
+      - catalog_media:/app/services/api/media
+    depends_on:
+      catalog-redis:
+        condition: service_healthy
+    restart: always
+
+  catalog-redis:
+    image: docker.m.daocloud.io/library/redis:7-alpine
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${CATALOG_REDIS_PASSWORD:?required}
+    volumes:
+      - catalog_redis:/data
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  growth-api:
+    image: showra/growth-api:pilot-arm64
+    environment: *growth-environment
+    volumes:
+      - ./growth-healthcheck.py:/usr/local/bin/showra-healthcheck:ro
+    depends_on:
+      growth-redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/local/bin/showra-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  growth-worker:
+    image: showra/growth-api:pilot-arm64
+    command: ["celery", "-A", "config", "worker", "-l", "warning", "--concurrency", "2"]
+    environment: *growth-environment
+    depends_on:
+      growth-redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    restart: always
+
+  growth-redis:
+    image: docker.m.daocloud.io/library/redis:7-alpine
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${GROWTH_REDIS_PASSWORD:?required}
+    volumes:
+      - growth_redis:/data
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  temporal:
+    image: showra/temporal-server:1.31.2-arm64
+    environment:
+      BIND_ON_IP: 0.0.0.0
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: ${GROWTH_RDS_HOST:?required}
+      POSTGRES_USER: showra_temporal
+      POSTGRES_PWD: ${TEMPORAL_DATABASE_PASSWORD:?required}
+      DBNAME: showra_temporal
+      VISIBILITY_DBNAME: showra_temporal_visibility
+      SKIP_DB_CREATE: "true"
+      NUM_HISTORY_SHARDS: "1"
+    restart: always
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  inventree-server:
+    image: inventree/inventree:1.5.0
+    environment: &inventree-environment
+      INVENTREE_SITE_URL: https://showra-wms.yisuitec.com
+      INVENTREE_ALLOWED_HOSTS: showra-wms.yisuitec.com,inventree-server,localhost,127.0.0.1
+      INVENTREE_TRUSTED_ORIGINS: https://showra-wms.yisuitec.com
+      INVENTREE_USE_X_FORWARDED_HOST: "True"
+      INVENTREE_USE_X_FORWARDED_PORT: "True"
+      INVENTREE_USE_X_FORWARDED_PROTO: "True"
+      INVENTREE_AUTO_UPDATE: "True"
+      INVENTREE_LOG_LEVEL: WARNING
+      INVENTREE_TIMEZONE: Asia/Shanghai
+      INVENTREE_LANGUAGE: zh-hans
+      INVENTREE_PLUGINS_ENABLED: "False"
+      INVENTREE_CACHE_ENABLED: "True"
+      INVENTREE_CACHE_HOST: inventree-redis
+      INVENTREE_CACHE_PORT: "6379"
+      INVENTREE_CACHE_PASSWORD: ${INVENTREE_REDIS_PASSWORD:?required}
+      INVENTREE_DB_ENGINE: postgresql
+      INVENTREE_DB_NAME: inventree
+      INVENTREE_DB_HOST: ${INVENTREE_RDS_HOST:?required}
+      INVENTREE_DB_PORT: "5432"
+      INVENTREE_DB_USER: inventree_admin
+      INVENTREE_DB_PASSWORD: ${INVENTREE_DATABASE_PASSWORD:?required}
+      INVENTREE_GUNICORN_TIMEOUT: "90"
+    volumes:
+      - inventree_data:/home/inventree/data
+      - ./inventree-healthcheck.py:/usr/local/bin/showra-healthcheck:ro
+    depends_on:
+      inventree-redis:
+        condition: service_healthy
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/local/bin/showra-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+
+  inventree-worker:
+    image: inventree/inventree:1.5.0
+    command: ["invoke", "worker"]
+    environment: *inventree-environment
+    volumes:
+      - inventree_data:/home/inventree/data
+    depends_on:
+      inventree-server:
+        condition: service_healthy
+    restart: always
+
+  inventree-proxy:
+    image: docker.m.daocloud.io/library/caddy:2-alpine
+    volumes:
+      - ./inventree.Caddyfile:/etc/caddy/Caddyfile:ro
+      - inventree_data:/srv/inventree:ro
+      - inventree_proxy_data:/data
+      - inventree_proxy_config:/config
+    depends_on:
+      inventree-server:
+        condition: service_healthy
+    restart: always
+
+  inventree-redis:
+    image: docker.m.daocloud.io/library/redis:7-alpine
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${INVENTREE_REDIS_PASSWORD:?required}
+    volumes:
+      - inventree_redis:/data
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  edge_data:
+  edge_config:
+  catalog_media:
+  catalog_redis:
+  growth_redis:
+  inventree_data:
+  inventree_redis:
+  inventree_proxy_data:
+  inventree_proxy_config:

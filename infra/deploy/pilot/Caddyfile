@@ -1,0 +1,59 @@
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=3600"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+showra.yisuitec.com {
+	import security_headers
+
+	handle /api/v1/* {
+		reverse_proxy catalog-api:8000
+	}
+
+	handle {
+		reverse_proxy showroom-web:3000
+	}
+}
+
+showra-admin.yisuitec.com {
+	import security_headers
+
+	handle /api/v1/* {
+		reverse_proxy catalog-api:8000
+	}
+
+	handle {
+		reverse_proxy admin-web:8080
+	}
+}
+
+showra-api.yisuitec.com {
+	import security_headers
+	reverse_proxy catalog-api:8000
+}
+
+showra-growth.yisuitec.com {
+	import security_headers
+
+	handle /api/v1/growth/* {
+		reverse_proxy growth-api:8001
+	}
+
+	handle {
+		reverse_proxy growth-web:8080
+	}
+}
+
+showra-growth-api.yisuitec.com {
+	import security_headers
+	reverse_proxy growth-api:8001
+}
+
+showra-wms.yisuitec.com {
+	import security_headers
+	reverse_proxy inventree-proxy:80
+}
