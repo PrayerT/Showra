@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">万识品牌标志</title>
+  <desc id="desc">四个识别角围绕一个数字一，代表从万物中确认一处可信事实</desc>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#176B4D"/>
+  <path fill="#F6F3EA" d="M14 14h16v7H21v9h-7V14Zm20 0h16v16h-7v-9h-9v-7ZM14 36h7v7h9v7H14V36Zm29 0h7v14H34v-7h9v-7Z"/>
+  <path fill="#F4C58D" d="m27 29 8-7h5v19h-7v-9l-3 3-3-6Z"/>
+</svg>

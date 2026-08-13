@@ -11,6 +11,7 @@ from __future__ import annotations
 import secrets
 import uuid
 from copy import deepcopy
+from enum import StrEnum
 from typing import Any
 
 from django.db import models, transaction
@@ -52,8 +53,24 @@ from .models import (
 
 GROWTH_PAGE_CONFIGURATION_KEY = "_growth_managed"
 GROWTH_PAGE_CONTRACT_VERSION = "1.0"
+CONTROLLED_PRIVATE_PAGE_CONTRACT_VERSION = "2.0"
+CONTROLLED_PRIVATE_PAGE_SUBJECT_TYPE = "CONTROLLED_PRIVATE_PAGE_CASE"
+CONTROLLED_PRIVATE_PAGE_VARIANT = "CONTROLLED_PRIVATE_PAGE_CASE_V1"
+GROWTH_PAGE_VARIANT = "GROWTH_PERSONALIZED_V1"
 GROWTH_PAGE_PROVIDER_ID = "showra-catalog-pages-v1"
 SUPPORTED_GROWTH_PAGE_TEMPLATES = {"sintera-pm-dfm-v1"}
+
+
+class GrowthPageCtaIntent(StrEnum):
+    TECHNICAL_REQUIREMENTS = "TECHNICAL_REQUIREMENTS"
+    DRAWING_REVIEW = "DRAWING_REVIEW"
+    SAMPLE_REQUEST = "SAMPLE_REQUEST"
+
+
+_GROWTH_PAGE_CTA_CAPABILITY = {
+    GrowthPageCtaIntent.DRAWING_REVIEW: "DRAWING_UPLOAD",
+    GrowthPageCtaIntent.SAMPLE_REQUEST: "SAMPLE_REQUEST",
+}
 
 
 class GrowthPageIntegrityError(APIException):
@@ -126,6 +143,11 @@ class GrowthPageCreateSerializer(serializers.Serializer):
     recipient_name = serializers.CharField(min_length=1, max_length=255)
     recipient_label = serializers.CharField(required=False, allow_blank=True, max_length=255)
     language = serializers.ChoiceField(choices=["zh-CN", "en"], default="zh-CN")
+    cta_intent = serializers.ChoiceField(
+        choices=[item.value for item in GrowthPageCtaIntent],
+        required=False,
+        allow_null=True,
+    )
     expires_at = serializers.DateTimeField(required=False, allow_null=True)
 
     def validate_approved_claim_refs(self, values):
@@ -156,6 +178,118 @@ class GrowthPageCreateSerializer(serializers.Serializer):
         return attrs
 
 
+class ControlledPrivatePageCreateSerializer(serializers.Serializer):
+    """Closed v2 S2S body for a private page-case, never a Journey."""
+
+    contract_version = serializers.ChoiceField(
+        choices=[CONTROLLED_PRIVATE_PAGE_CONTRACT_VERSION],
+    )
+    execution_mode = serializers.ChoiceField(choices=["LIVE"])
+    scenario_id = serializers.JSONField(required=True, allow_null=True)
+    growth_organization_id = serializers.RegexField(
+        r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160
+    )
+    subject_type = serializers.ChoiceField(choices=[CONTROLLED_PRIVATE_PAGE_SUBJECT_TYPE])
+    subject_id = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160)
+    subject_version = serializers.IntegerField(min_value=1)
+    subject_content_hash = serializers.RegexField(r"^sha256:[0-9a-f]{64}$")
+    authority_ref = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160)
+    authority_hash = serializers.RegexField(r"^sha256:[0-9a-f]{64}$")
+    study_ref = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160)
+    study_research_scope_hash = serializers.RegexField(r"^sha256:[0-9a-f]{64}$")
+    qualification_supplement_ref = serializers.RegexField(
+        r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160
+    )
+    qualification_supplement_hash = serializers.RegexField(r"^sha256:[0-9a-f]{64}$")
+    content_plan_artifact_ref = serializers.RegexField(
+        r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160
+    )
+    content_plan_artifact_hash = serializers.RegexField(r"^sha256:[0-9a-f]{64}$")
+    content_plan_application_ref = serializers.RegexField(
+        r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160
+    )
+    content_plan_application_hash = serializers.RegexField(r"^sha256:[0-9a-f]{64}$")
+    admission_class = serializers.ChoiceField(choices=["RESEARCH_REVIEW", "EVIDENCE_REVIEW"])
+    unknown_gate_codes = serializers.ListField(
+        child=serializers.ChoiceField(
+            choices=["ACCOUNT_TYPE", "APPLICATION_TECHNICAL_FIT", "EXCLUSION"]
+        ),
+        min_length=1,
+        max_length=3,
+    )
+    review_intent = serializers.ChoiceField(choices=["DRAWING_REVIEW"])
+    application_fit_gate_outcome = serializers.ChoiceField(choices=["UNKNOWN"])
+    product_snapshot_id = serializers.UUIDField()
+    template_version = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160)
+    approved_claim_refs = serializers.ListField(
+        child=serializers.CharField(min_length=1, max_length=160),
+        min_length=1,
+        max_length=32,
+    )
+    modules = GrowthPageModuleSerializer(many=True, min_length=1, max_length=16)
+    logical_operation_id = serializers.RegexField(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160)
+    action_version = serializers.IntegerField(min_value=1)
+    recipient_name = serializers.CharField(min_length=1, max_length=255)
+    recipient_label = serializers.CharField(required=False, allow_blank=True, max_length=255)
+    language = serializers.ChoiceField(choices=["zh-CN", "en"], default="zh-CN")
+    public_access = serializers.BooleanField()
+    delivery_authorization = serializers.ChoiceField(choices=["NONE"])
+    buyer_label_authorization = serializers.ChoiceField(choices=["NONE"])
+    customer_side_effects = serializers.BooleanField()
+    interaction_authorization = serializers.ChoiceField(choices=["NONE"])
+    expires_at = serializers.DateTimeField()
+
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            unknown_fields = sorted(set(data) - set(self.fields))
+            if unknown_fields:
+                raise serializers.ValidationError(
+                    {field: "私有页面契约不接受此字段。" for field in unknown_fields}
+                )
+        return super().to_internal_value(data)
+
+    def validate_approved_claim_refs(self, values):
+        if values != sorted(set(values)):
+            raise serializers.ValidationError("approved_claim_refs 必须排序且不能重复。")
+        return values
+
+    def validate_modules(self, values):
+        keys = [item["module_key"] for item in values]
+        if len(keys) != len(set(keys)):
+            raise serializers.ValidationError("module_key 不能重复。")
+        return values
+
+    def validate(self, attrs):
+        if attrs["scenario_id"] is not None:
+            raise serializers.ValidationError({"scenario_id": "LIVE 页面不能携带场景标识。"})
+        if attrs["public_access"] is not False:
+            raise serializers.ValidationError({"public_access": "私有页面不能公开访问。"})
+        if attrs["customer_side_effects"] is not False:
+            raise serializers.ValidationError(
+                {"customer_side_effects": "页面生成不能产生客户侧副作用。"}
+            )
+        if attrs.get("recipient_label", "") != "":
+            raise serializers.ValidationError(
+                {"recipient_label": "受控私页不能携带买家或收件人标签。"}
+            )
+        expected_unknowns = (
+            ["APPLICATION_TECHNICAL_FIT"]
+            if attrs["admission_class"] == "RESEARCH_REVIEW"
+            else ["ACCOUNT_TYPE", "APPLICATION_TECHNICAL_FIT", "EXCLUSION"]
+        )
+        if attrs["unknown_gate_codes"] != expected_unknowns:
+            raise serializers.ValidationError(
+                {"unknown_gate_codes": "未知 Gate 必须与 admission_class 精确匹配。"}
+            )
+        if attrs["template_version"] not in SUPPORTED_GROWTH_PAGE_TEMPLATES:
+            raise serializers.ValidationError(
+                {"template_version": "当前 Showra 页面模板不受支持。"}
+            )
+        if attrs["expires_at"] <= timezone.now():
+            raise serializers.ValidationError({"expires_at": "页面过期时间必须晚于当前时间。"})
+        return attrs
+
+
 class GrowthPageBoundOperationSerializer(serializers.Serializer):
     catalog_organization_id = serializers.UUIDField()
     execution_mode = serializers.ChoiceField(choices=["SANDBOX", "LIVE"])
@@ -170,7 +304,10 @@ def growth_page_envelope(page: SharePage) -> dict[str, Any] | None:
     envelope = configuration.get(GROWTH_PAGE_CONFIGURATION_KEY)
     if not isinstance(envelope, dict):
         return None
-    if envelope.get("contract_version") != GROWTH_PAGE_CONTRACT_VERSION:
+    if envelope.get("contract_version") not in {
+        GROWTH_PAGE_CONTRACT_VERSION,
+        CONTROLLED_PRIVATE_PAGE_CONTRACT_VERSION,
+    }:
         return None
     return envelope
 
@@ -180,6 +317,17 @@ def is_growth_managed_page(page: SharePage) -> bool:
     # Presence of the reserved marker is enough to keep normal user mutation and
     # live projection fail closed, even when the envelope itself is corrupted.
     return GROWTH_PAGE_CONFIGURATION_KEY in configuration
+
+
+def is_controlled_private_growth_page(page: SharePage) -> bool:
+    """Fail closed for both the signed contract and its public renderer marker."""
+
+    configuration = page.configuration if isinstance(page.configuration, dict) else {}
+    envelope = configuration.get(GROWTH_PAGE_CONFIGURATION_KEY)
+    return configuration.get("page_variant") == CONTROLLED_PRIVATE_PAGE_VARIANT or (
+        isinstance(envelope, dict)
+        and envelope.get("contract_version") == CONTROLLED_PRIVATE_PAGE_CONTRACT_VERSION
+    )
 
 
 def public_configuration_for_growth_page(page: SharePage) -> dict[str, Any]:
@@ -424,9 +572,30 @@ def _frozen_assets(snapshot: CatalogProductSnapshot) -> list[dict[str, Any]]:
     ]
 
 
-def _cta_label(snapshot: CatalogProductSnapshot, *, language: str) -> str:
+def _cta_label(
+    snapshot: CatalogProductSnapshot,
+    *,
+    language: str,
+    cta_intent: str | None,
+) -> str:
     capabilities = snapshot.content.get("cta_capabilities")
     values = set(capabilities) if isinstance(capabilities, list) else set()
+    if cta_intent is not None:
+        intent = GrowthPageCtaIntent(cta_intent)
+        required_capability = _GROWTH_PAGE_CTA_CAPABILITY.get(intent)
+        if required_capability is not None and required_capability not in values:
+            raise serializers.ValidationError(
+                {
+                    "cta_intent": (
+                        f"{intent.value} requires ProductSnapshot capability {required_capability}."
+                    )
+                }
+            )
+        if intent is GrowthPageCtaIntent.DRAWING_REVIEW:
+            return "上传图纸进行技术确认" if language == "zh-CN" else "Upload drawing for review"
+        if intent is GrowthPageCtaIntent.SAMPLE_REQUEST:
+            return "申请样品" if language == "zh-CN" else "Request a sample"
+        return "提交技术需求" if language == "zh-CN" else "Discuss your requirements"
     if "DRAWING_UPLOAD" in values:
         return "上传图纸进行技术确认" if language == "zh-CN" else "Upload drawing for review"
     if "SAMPLE_REQUEST" in values:
@@ -536,15 +705,71 @@ def _build_growth_page_material(
 ) -> dict[str, Any]:
     language = values["language"]
     first_module = values["modules"][0]
+    controlled_private = values["contract_version"] == CONTROLLED_PRIVATE_PAGE_CONTRACT_VERSION
     public_configuration = {
+        "page_variant": (
+            CONTROLLED_PRIVATE_PAGE_VARIANT if controlled_private else GROWTH_PAGE_VARIANT
+        ),
+        "template_version": values["template_version"],
         "eyebrow": "SHOWRA · VERIFIED PRODUCT",
         "hero_title": first_module["heading"],
         "hero_description": first_module["body"],
-        "cta_label": _cta_label(snapshot, language=language),
+        "cta_label": (
+            "内部预览 · 不可发送"
+            if controlled_private and language == "zh-CN"
+            else (
+                "Internal preview · no delivery authority"
+                if controlled_private
+                else _cta_label(
+                    snapshot,
+                    language=language,
+                    cta_intent=values.get("cta_intent"),
+                )
+            )
+        ),
         "response_promise": (
-            "提交后由供应商确认技术与商务条件"
-            if language == "zh-CN"
-            else "Technical and commercial terms are confirmed by the supplier"
+            (
+                "仅供内部研究，不构成真实买家判断或联系授权"
+                if language == "zh-CN"
+                else "Internal research only; no buyer label or contact authority"
+            )
+            if controlled_private
+            else (
+                "提交后由供应商确认技术与商务条件"
+                if language == "zh-CN"
+                else "Technical and commercial terms are confirmed by the supplier"
+            )
+        ),
+        **(
+            {
+                "admission_class": values["admission_class"],
+                "unknown_gate_codes": values["unknown_gate_codes"],
+                "review_intent": "DRAWING_REVIEW",
+                "application_fit_gate_outcome": values["application_fit_gate_outcome"],
+                "unknown_disclosure": (
+                    (
+                        "应用适配尚未确认；必须基于泵体、介质、图纸与寿命要求完成工程评审。"
+                        if language == "zh-CN"
+                        else (
+                            "Application fit is unconfirmed and requires engineering "
+                            "review of the pump body, medium, drawings, and lifetime "
+                            "requirements."
+                        )
+                    )
+                    if values["admission_class"] == "RESEARCH_REVIEW"
+                    else (
+                        "企业账户类型、应用技术适配与排除项均尚未核实；仅可继续内部证据与图纸评审。"
+                        if language == "zh-CN"
+                        else (
+                            "Account type, application fit, and exclusion remain "
+                            "unverified; only internal evidence and drawing review is allowed."
+                        )
+                    )
+                ),
+                "interaction_authorization": "NONE",
+            }
+            if controlled_private
+            else {}
         ),
         "trust_items": [
             "产品事实来自冻结的 Catalog 快照"
@@ -573,7 +798,7 @@ def _build_growth_page_material(
         "public_slug": None,
         "language": language,
         "currency": snapshot.organization.default_currency,
-        "tracking_level": "BASIC",
+        "tracking_level": "OFF" if controlled_private else "BASIC",
         "seo_index": False,
         "configuration": public_configuration,
         "expires_at": canonicalize(values.get("expires_at")),
@@ -597,27 +822,64 @@ def _build_growth_page_material(
             "status": "LOCALIZED",
         },
     }
-    return canonicalize(
-        {
-            "contract_version": GROWTH_PAGE_CONTRACT_VERSION,
-            "provider_id": GROWTH_PAGE_PROVIDER_ID,
-            "page_version_id": str(page_id),
-            "catalog_organization_id": str(snapshot.organization_id),
-            "growth_organization_id": values["growth_organization_id"],
-            "execution_mode": values["execution_mode"],
-            "scenario_id": values.get("scenario_id"),
-            "journey_id": values["journey_id"],
-            "campaign_id": values["campaign_id"],
-            "product_snapshot_id": str(snapshot.id),
-            "product_snapshot_content_hash": f"sha256:{snapshot.content_hash}",
-            "template_version": values["template_version"],
-            "approved_claim_refs": values["approved_claim_refs"],
-            "logical_operation_id": values["logical_operation_id"],
-            "action_version": values["action_version"],
-            "version_created_at": created_at,
-            "public_payload": public_payload,
-        }
-    )
+    material = {
+        "contract_version": values["contract_version"],
+        "provider_id": GROWTH_PAGE_PROVIDER_ID,
+        "page_version_id": str(page_id),
+        "catalog_organization_id": str(snapshot.organization_id),
+        "growth_organization_id": values["growth_organization_id"],
+        "execution_mode": values["execution_mode"],
+        "scenario_id": values.get("scenario_id"),
+        "product_snapshot_id": str(snapshot.id),
+        "product_snapshot_content_hash": f"sha256:{snapshot.content_hash}",
+        "template_version": values["template_version"],
+        "approved_claim_refs": values["approved_claim_refs"],
+        "logical_operation_id": values["logical_operation_id"],
+        "action_version": values["action_version"],
+        "version_created_at": created_at,
+        "public_payload": public_payload,
+    }
+    if controlled_private:
+        material.update(
+            {
+                "subject_type": values["subject_type"],
+                "subject_id": values["subject_id"],
+                "subject_version": values["subject_version"],
+                "subject_content_hash": values["subject_content_hash"],
+                "authority_ref": values["authority_ref"],
+                "authority_hash": values["authority_hash"],
+                "study_ref": values["study_ref"],
+                "study_research_scope_hash": values["study_research_scope_hash"],
+                "qualification_supplement_ref": values["qualification_supplement_ref"],
+                "qualification_supplement_hash": values["qualification_supplement_hash"],
+                "content_plan_artifact_ref": values["content_plan_artifact_ref"],
+                "content_plan_artifact_hash": values["content_plan_artifact_hash"],
+                "content_plan_application_ref": values["content_plan_application_ref"],
+                "content_plan_application_hash": values["content_plan_application_hash"],
+                "admission_class": values["admission_class"],
+                "unknown_gate_codes": values["unknown_gate_codes"],
+                "review_intent": values["review_intent"],
+                "application_fit_gate_outcome": values["application_fit_gate_outcome"],
+                "public_access": False,
+                "delivery_authorization": "NONE",
+                "buyer_label_authorization": "NONE",
+                "customer_side_effects": False,
+                "interaction_authorization": "NONE",
+            }
+        )
+    else:
+        material.update(
+            {
+                "journey_id": values["journey_id"],
+                "campaign_id": values["campaign_id"],
+                **(
+                    {"cta_intent": values["cta_intent"]}
+                    if values.get("cta_intent") is not None
+                    else {}
+                ),
+            }
+        )
+    return canonicalize(material)
 
 
 def _single_growth_page_link(page: SharePage) -> ShareLink:
@@ -634,12 +896,11 @@ def _controlled_preview_ref(page: SharePage) -> str:
 def _growth_page_response(page: SharePage, *, provider_status: str) -> dict[str, Any]:
     verified = require_growth_managed_page(page)
     material = verified["material"]
-    return {
+    payload = {
         "page_version_id": str(page.id),
         "provider_id": GROWTH_PAGE_PROVIDER_ID,
         "catalog_organization_id": material["catalog_organization_id"],
         "execution_mode": material["execution_mode"],
-        "journey_id": material["journey_id"],
         "status": provider_status,
         "template_version": material["template_version"],
         "content_hash": verified["content_hash"],
@@ -648,6 +909,33 @@ def _growth_page_response(page: SharePage, *, provider_status: str) -> dict[str,
         "simulation": material["execution_mode"] != "LIVE",
         "created_at": page.created_at,
     }
+    if material["contract_version"] == CONTROLLED_PRIVATE_PAGE_CONTRACT_VERSION:
+        payload.update(
+            {
+                "subject_type": material["subject_type"],
+                "subject_id": material["subject_id"],
+                "subject_version": material["subject_version"],
+                "subject_content_hash": material["subject_content_hash"],
+                "authority_hash": material["authority_hash"],
+                "study_research_scope_hash": material["study_research_scope_hash"],
+                "qualification_supplement_hash": material["qualification_supplement_hash"],
+                "content_plan_artifact_ref": material["content_plan_artifact_ref"],
+                "content_plan_artifact_hash": material["content_plan_artifact_hash"],
+                "content_plan_application_ref": material["content_plan_application_ref"],
+                "content_plan_application_hash": material["content_plan_application_hash"],
+                "admission_class": material["admission_class"],
+                "unknown_gate_codes": material["unknown_gate_codes"],
+                "review_intent": material["review_intent"],
+                "application_fit_gate_outcome": material["application_fit_gate_outcome"],
+                "delivery_authorization": "NONE",
+                "buyer_label_authorization": "NONE",
+                "customer_side_effects": False,
+                "interaction_authorization": "NONE",
+            }
+        )
+    else:
+        payload["journey_id"] = material["journey_id"]
+    return payload
 
 
 class GrowthPageBaseView(APIView):
@@ -693,7 +981,12 @@ class GrowthPageCreateView(GrowthPageBaseView):
         organization = request.catalog_organization
 
         def create():
-            serializer = GrowthPageCreateSerializer(data=request.data)
+            serializer_class = (
+                ControlledPrivatePageCreateSerializer
+                if request.data.get("contract_version") == CONTROLLED_PRIVATE_PAGE_CONTRACT_VERSION
+                else GrowthPageCreateSerializer
+            )
+            serializer = serializer_class(data=request.data)
             serializer.is_valid(raise_exception=True)
             values = serializer.validated_data
             snapshot = get_object_or_404(
@@ -739,7 +1032,7 @@ class GrowthPageCreateView(GrowthPageBaseView):
             )
             public_configuration = deepcopy(material["public_payload"]["configuration"])
             public_configuration[GROWTH_PAGE_CONFIGURATION_KEY] = {
-                "contract_version": GROWTH_PAGE_CONTRACT_VERSION,
+                "contract_version": values["contract_version"],
                 "content_hash": content_hash,
                 "controlled_preview_ref_hash": controlled_preview_ref_hash,
                 "version_material": material,
@@ -753,7 +1046,7 @@ class GrowthPageCreateView(GrowthPageBaseView):
                     status=SharePageStatus.DRAFT,
                     language=values["language"],
                     currency=organization.default_currency,
-                    tracking_level="BASIC",
+                    tracking_level=material["public_payload"]["tracking_level"],
                     seo_index=False,
                     configuration=public_configuration,
                     expires_at=values.get("expires_at"),
@@ -772,8 +1065,12 @@ class GrowthPageCreateView(GrowthPageBaseView):
                     token=link_token,
                     label=values.get("recipient_label", ""),
                     recipient_name=values["recipient_name"],
-                    campaign=values["campaign_id"],
-                    source=ShareLinkSource.EMAIL,
+                    campaign=values.get("campaign_id", ""),
+                    source=(
+                        ShareLinkSource.DIRECT
+                        if values["contract_version"] == CONTROLLED_PRIVATE_PAGE_CONTRACT_VERSION
+                        else ShareLinkSource.EMAIL
+                    ),
                     expires_at=values.get("expires_at"),
                     is_active=True,
                 )
@@ -786,8 +1083,22 @@ class GrowthPageCreateView(GrowthPageBaseView):
                     after={
                         "provider_id": GROWTH_PAGE_PROVIDER_ID,
                         "growth_organization_id": values["growth_organization_id"],
-                        "journey_id": values["journey_id"],
-                        "campaign_id": values["campaign_id"],
+                        **(
+                            {
+                                "subject_type": values["subject_type"],
+                                "subject_id": values["subject_id"],
+                                "subject_version": values["subject_version"],
+                                "authority_hash": values["authority_hash"],
+                                "delivery_authorization": "NONE",
+                                "buyer_label_authorization": "NONE",
+                            }
+                            if values["contract_version"]
+                            == CONTROLLED_PRIVATE_PAGE_CONTRACT_VERSION
+                            else {
+                                "journey_id": values["journey_id"],
+                                "campaign_id": values["campaign_id"],
+                            }
+                        ),
                         "product_snapshot_id": str(snapshot.id),
                         "content_hash": content_hash,
                         "service_subject": request.user.subject,
@@ -829,7 +1140,8 @@ class GrowthPagePublishView(GrowthPageBaseView):
         elif page.status != SharePageStatus.PUBLISHED:
             raise GrowthPageConflict("已停用或终止的 Growth 页面不能重新发布。")
         payload = _growth_page_response(page, provider_status="VALIDATING")
-        payload.pop("journey_id")
+        for field_name in ("journey_id", "subject_type", "subject_id", "subject_version"):
+            payload.pop(field_name, None)
         payload.pop("template_version")
         payload.pop("created_at")
         payload["published_at"] = page.published_at
@@ -898,7 +1210,8 @@ class GrowthPageValidateView(GrowthPageBaseView):
                 reachable = True
                 reason_codes = ["CONTROLLED_PAGE_READY"]
         payload = _growth_page_response(page, provider_status=provider_status)
-        payload.pop("journey_id")
+        for field_name in ("journey_id", "subject_type", "subject_id", "subject_version"):
+            payload.pop(field_name, None)
         payload.pop("template_version")
         payload.pop("created_at")
         payload.update(

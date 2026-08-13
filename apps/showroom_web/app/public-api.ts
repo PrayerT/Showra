@@ -1,3 +1,5 @@
+import type { ShowraGrowthPublicPageConfigurationV1 } from "@showra/contracts/showra-growth-page";
+
 export const SERVER_API_BASE =
   process.env.SHOWRA_API_BASE_URL ||
   process.env.NEXT_PUBLIC_API_BASE_URL ||
@@ -82,7 +84,7 @@ export type PublicPage = {
   currency: string;
   tracking_level: string;
   seo_index: boolean;
-  configuration: Record<string, unknown>;
+  configuration: Record<string, unknown> & Partial<ShowraGrowthPublicPageConfigurationV1>;
   response_hours?: number;
   expires_at?: string;
   share_token?: string;

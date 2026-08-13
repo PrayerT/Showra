@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">万识单色品牌标志</title>
+  <desc id="desc">适合单色印刷的万识识别标志</desc>
+  <g fill="#17231D">
+    <path d="M9 9h20v8H17v12H9V9Zm26 0h20v20h-8V17H35V9ZM9 35h8v12h12v8H9V35Zm38 0h8v20H35v-8h12V35Z"/>
+    <path d="m25 29 9-8h6v22h-8V32l-4 4-3-7Z"/>
+  </g>
+</svg>

@@ -14,6 +14,7 @@ from domains.pages.access import (
     public_page_state,
     validate_access_grant,
 )
+from domains.pages.growth_pages import is_controlled_private_growth_page
 from domains.pages.models import ShareLink, SharePage, SharePageType
 from domains.products.models import Product, ProductStatus
 
@@ -32,6 +33,10 @@ class PublicEventBatchView(APIView):
         data = serializer.validated_data
         page_id = data["events"][0]["page_id"]
         page = get_object_or_404(SharePage, id=page_id)
+        if is_controlled_private_growth_page(page):
+            return Response(
+                {"accepted": 0, "tracking_level": "OFF"}, status=status.HTTP_202_ACCEPTED
+            )
         state = public_page_state(page)
         if state:
             return Response(

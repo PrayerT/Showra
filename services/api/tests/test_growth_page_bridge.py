@@ -8,7 +8,14 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from domains.accounts.models import AuditLog, Organization, OrganizationMember, OrganizationRole
+from domains.accounts.models import (
+    AuditLog,
+    Notification,
+    Organization,
+    OrganizationMember,
+    OrganizationRole,
+)
+from domains.analytics.models import BuyerSession, TrackingEvent
 from domains.assets.models import Asset, AssetType
 from domains.pages.growth_pages import GROWTH_PAGE_CONFIGURATION_KEY
 from domains.pages.models import ShareLink, SharePage
@@ -59,7 +66,12 @@ def _service_client(organization, *, scopes=(CATALOG_GROWTH_PAGE_WRITE_SCOPE,)):
     return client
 
 
-def _snapshot_for_growth_page(organization, *, suffix="001"):
+def _snapshot_for_growth_page(
+    organization,
+    *,
+    suffix="001",
+    cta_capabilities=("DRAWING_UPLOAD",),
+):
     product = Product.objects.create(
         organization=organization,
         capture_profile="FAST",
@@ -156,7 +168,7 @@ def _snapshot_for_growth_page(organization, *, suffix="001"):
             "original_image_count": 1,
             "page_payload_ready": True,
         },
-        "cta_capabilities": ["DRAWING_UPLOAD"],
+        "cta_capabilities": list(cta_capabilities),
         "evidence_refs": [
             {
                 "evidence_id": item["evidence_id"],
@@ -227,6 +239,60 @@ def _create_payload(context, **overrides):
     return payload
 
 
+def _controlled_private_page_payload(context, **overrides):
+    payload = {
+        "contract_version": "2.0",
+        "execution_mode": "LIVE",
+        "scenario_id": None,
+        "growth_organization_id": "growth-org-private-001",
+        "subject_type": "CONTROLLED_PRIVATE_PAGE_CASE",
+        "subject_id": str(uuid.uuid4()),
+        "subject_version": 1,
+        "subject_content_hash": prefixed_content_hash({"case": "private-001"}),
+        "authority_ref": "controlled-private-page-authority:private001",
+        "authority_hash": prefixed_content_hash({"authority": "private-001"}),
+        "study_ref": str(uuid.uuid4()),
+        "study_research_scope_hash": prefixed_content_hash({"study": "private-001"}),
+        "qualification_supplement_ref": str(uuid.uuid4()),
+        "qualification_supplement_hash": prefixed_content_hash({"supplement": "private-001"}),
+        "content_plan_artifact_ref": f"agent-artifact:{uuid.uuid4()}",
+        "content_plan_artifact_hash": prefixed_content_hash({"artifact": "private-001"}),
+        "content_plan_application_ref": f"artifact-application:{uuid.uuid4()}",
+        "content_plan_application_hash": prefixed_content_hash({"application": "private-001"}),
+        "admission_class": "RESEARCH_REVIEW",
+        "unknown_gate_codes": ["APPLICATION_TECHNICAL_FIT"],
+        "review_intent": "DRAWING_REVIEW",
+        "application_fit_gate_outcome": "UNKNOWN",
+        "product_snapshot_id": str(context["snapshot"].id),
+        "template_version": "sintera-pm-dfm-v1",
+        "approved_claim_refs": [context["selected_claim_id"]],
+        "modules": [
+            {
+                "module_key": "controlled-private-opening",
+                "heading": "面向传动项目的内部预览",
+                "body": (
+                    "仅供内部研究；应用适配未知，需泵体、介质、图纸与寿命要求评审；"
+                    "不表示真实买家资格或联系许可。"
+                ),
+                "evidence_refs": [context["selected_claim_id"]],
+            }
+        ],
+        "logical_operation_id": "controlled-private-page-operation-001",
+        "action_version": 1,
+        "recipient_name": "华东电动工具制造有限公司",
+        "recipient_label": "",
+        "language": "zh-CN",
+        "public_access": False,
+        "delivery_authorization": "NONE",
+        "buyer_label_authorization": "NONE",
+        "customer_side_effects": False,
+        "interaction_authorization": "NONE",
+        "expires_at": (timezone.now() + timedelta(days=7)).isoformat(),
+    }
+    payload.update(overrides)
+    return payload
+
+
 def _create_page(client, context, *, key="growth-page-create", payload=None):
     return client.post(
         reverse("catalog-growth-page-create"),
@@ -283,6 +349,196 @@ def test_growth_page_service_scope_tenant_isolation_and_idempotency():
     )
     assert changed.status_code == 409
     assert changed.data["code"] == "idempotency_conflict"
+
+
+@pytest.mark.django_db
+def test_controlled_private_page_uses_explicit_case_subject_and_zero_effect_contract():
+    organization = Organization.objects.create(
+        name="Private Preview Factory",
+        slug="controlled-private-page",
+    )
+    context = _snapshot_for_growth_page(organization)
+    client = _service_client(organization)
+    payload = _controlled_private_page_payload(context)
+
+    created = _create_page(
+        client,
+        context,
+        key="controlled-private-page-create",
+        payload=payload,
+    )
+
+    assert created.status_code == 201, created.data
+    assert created.data["execution_mode"] == "LIVE"
+    assert created.data["subject_type"] == "CONTROLLED_PRIVATE_PAGE_CASE"
+    assert created.data["subject_id"] == payload["subject_id"]
+    assert created.data["subject_version"] == 1
+    assert created.data["subject_content_hash"] == payload["subject_content_hash"]
+    assert created.data["authority_hash"] == payload["authority_hash"]
+    assert created.data["study_research_scope_hash"] == payload["study_research_scope_hash"]
+    assert created.data["qualification_supplement_hash"] == payload["qualification_supplement_hash"]
+    assert created.data["public_access"] is False
+    assert created.data["delivery_authorization"] == "NONE"
+    assert created.data["buyer_label_authorization"] == "NONE"
+    assert created.data["customer_side_effects"] is False
+    assert created.data["admission_class"] == "RESEARCH_REVIEW"
+    assert created.data["unknown_gate_codes"] == ["APPLICATION_TECHNICAL_FIT"]
+    assert created.data["review_intent"] == "DRAWING_REVIEW"
+    assert created.data["application_fit_gate_outcome"] == "UNKNOWN"
+    assert created.data["interaction_authorization"] == "NONE"
+    assert created.data["simulation"] is False
+    assert "journey_id" not in created.data
+
+    page = SharePage.objects.get(id=created.data["page_version_id"])
+    link = page.share_links.get()
+    material = page.configuration[GROWTH_PAGE_CONFIGURATION_KEY]["version_material"]
+    assert material["contract_version"] == "2.0"
+    assert material["subject_id"] == payload["subject_id"]
+    assert material["public_payload"]["configuration"]["page_variant"] == (
+        "CONTROLLED_PRIVATE_PAGE_CASE_V1"
+    )
+    assert material["public_payload"]["configuration"]["review_intent"] == ("DRAWING_REVIEW")
+    assert material["public_payload"]["configuration"]["admission_class"] == ("RESEARCH_REVIEW")
+    assert material["public_payload"]["configuration"]["unknown_gate_codes"] == [
+        "APPLICATION_TECHNICAL_FIT"
+    ]
+    assert (
+        "泵体、介质、图纸与寿命要求"
+        in material["public_payload"]["configuration"]["unknown_disclosure"]
+    )
+    assert "journey_id" not in material
+    assert "campaign_id" not in material
+    assert link.campaign == ""
+    assert link.source == "DIRECT"
+    assert page.public_slug is None
+    assert page.tracking_level == "OFF"
+    assert material["public_payload"]["tracking_level"] == "OFF"
+
+
+@pytest.mark.django_db
+def test_controlled_private_share_token_never_creates_tracking_or_buyer_signals():
+    organization = Organization.objects.create(
+        name="Private Zero Tracking Factory",
+        slug="controlled-private-zero-tracking",
+    )
+    context = _snapshot_for_growth_page(organization)
+    service = _service_client(organization)
+    created = _create_page(
+        service,
+        context,
+        key="controlled-private-zero-tracking-create",
+        payload=_controlled_private_page_payload(context),
+    )
+    assert created.status_code == 201, created.data
+    page = SharePage.objects.get(id=created.data["page_version_id"])
+    link = page.share_links.get()
+    published = service.post(
+        reverse("catalog-growth-page-publish", args=[page.id]),
+        _operation_payload(context),
+        format="json",
+    )
+    assert published.status_code == 200, published.data
+
+    # The signed page contract is the final fence even if the mutable column drifts.
+    SharePage.objects.filter(id=page.id).update(tracking_level="BASIC")
+    response = APIClient().post(
+        reverse("public-event-batch"),
+        {
+            "anonymous_id": "must-not-be-persisted",
+            "share_token": link.token,
+            "events": [
+                {
+                    "event_id": str(uuid.uuid4()),
+                    "event_type": "page_view",
+                    "page_id": str(page.id),
+                    "occurred_at": timezone.now().isoformat(),
+                }
+            ],
+        },
+        format="json",
+    )
+
+    assert response.status_code == 202
+    assert response.data == {"accepted": 0, "tracking_level": "OFF"}
+    assert BuyerSession.objects.filter(page=page).count() == 0
+    assert TrackingEvent.objects.filter(page=page).count() == 0
+    assert Notification.objects.filter(organization=organization).count() == 0
+
+
+@pytest.mark.django_db
+def test_evidence_review_exposes_exact_three_unknowns_without_interaction() -> None:
+    organization = Organization.objects.create(
+        name="Evidence Review Factory",
+        slug="controlled-evidence-review",
+    )
+    context = _snapshot_for_growth_page(organization)
+    client = _service_client(organization)
+    payload = _controlled_private_page_payload(
+        context,
+        admission_class="EVIDENCE_REVIEW",
+        unknown_gate_codes=[
+            "ACCOUNT_TYPE",
+            "APPLICATION_TECHNICAL_FIT",
+            "EXCLUSION",
+        ],
+    )
+
+    created = _create_page(
+        client,
+        context,
+        key="controlled-evidence-review-create",
+        payload=payload,
+    )
+
+    assert created.status_code == 201, created.data
+    assert created.data["admission_class"] == "EVIDENCE_REVIEW"
+    assert created.data["unknown_gate_codes"] == [
+        "ACCOUNT_TYPE",
+        "APPLICATION_TECHNICAL_FIT",
+        "EXCLUSION",
+    ]
+    page = SharePage.objects.get(id=created.data["page_version_id"])
+    configuration = page.configuration[GROWTH_PAGE_CONFIGURATION_KEY]["version_material"][
+        "public_payload"
+    ]["configuration"]
+    assert configuration["admission_class"] == "EVIDENCE_REVIEW"
+    assert configuration["unknown_gate_codes"] == created.data["unknown_gate_codes"]
+    assert "账户类型、应用技术适配与排除项均尚未核实" in configuration["unknown_disclosure"]
+    assert configuration["interaction_authorization"] == "NONE"
+    assert configuration["cta_label"] == "内部预览 · 不可发送"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        ("journey_id", "fake-journey"),
+        ("campaign_id", "fake-campaign"),
+        ("cta_intent", "SAMPLE_REQUEST"),
+        ("public_access", True),
+        ("delivery_authorization", "ACTIVE"),
+        ("buyer_label_authorization", "ACTIVE_BUYER_SIGNAL"),
+        ("customer_side_effects", True),
+        ("interaction_authorization", "ACTIVE"),
+        ("application_fit_gate_outcome", "PASS"),
+    ),
+)
+def test_controlled_private_page_rejects_send_identity_or_authority_fields(field, value):
+    organization = Organization.objects.create(
+        name=f"Private Preview Reject {field}",
+        slug=f"controlled-private-reject-{field.replace('_', '-')}",
+    )
+    context = _snapshot_for_growth_page(organization)
+
+    response = _create_page(
+        _service_client(organization),
+        context,
+        key=f"controlled-private-reject-{field}",
+        payload=_controlled_private_page_payload(context, **{field: value}),
+    )
+
+    assert response.status_code == 400
+    assert SharePage.objects.filter(organization=organization).count() == 0
 
 
 @pytest.mark.django_db
@@ -353,6 +609,12 @@ def test_growth_page_projects_only_selected_claims_and_hides_internal_envelope()
     material = envelope["version_material"]
     assert envelope["content_hash"] == prefixed_content_hash(material)
     product = material["public_payload"]["products"][0]
+    public_configuration = material["public_payload"]["configuration"]
+    assert public_configuration["page_variant"] == "GROWTH_PERSONALIZED_V1"
+    assert public_configuration["template_version"] == "sintera-pm-dfm-v1"
+    assert public_configuration["modules"] == _create_payload(context)["modules"]
+    assert public_configuration["cta_label"] == "上传图纸进行技术确认"
+    assert "cta_intent" not in material
     assert product["approved_claims"] == [context["snapshot"].content["approved_claims"][0]]
     assert product["description"]["value"] == "支持按图进行技术评估。"
     assert product["commercial_terms"] == {}
@@ -372,6 +634,95 @@ def test_growth_page_projects_only_selected_claims_and_hides_internal_envelope()
     assert detail.status_code == 200
     assert GROWTH_PAGE_CONFIGURATION_KEY not in detail.data["configuration"]
     assert "version_material" not in str(detail.data)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("cta_intent", "cta_capabilities", "language", "expected_label"),
+    (
+        ("TECHNICAL_REQUIREMENTS", (), "zh-CN", "提交技术需求"),
+        ("DRAWING_REVIEW", ("DRAWING_UPLOAD",), "en", "Upload drawing for review"),
+        ("SAMPLE_REQUEST", ("SAMPLE_REQUEST",), "zh-CN", "申请样品"),
+    ),
+)
+def test_growth_page_explicit_cta_intent_is_capability_bound_and_frozen(
+    cta_intent,
+    cta_capabilities,
+    language,
+    expected_label,
+):
+    organization = Organization.objects.create(
+        name=f"CTA Factory {cta_intent}",
+        slug=f"growth-page-cta-{cta_intent.lower().replace('_', '-')}",
+    )
+    context = _snapshot_for_growth_page(
+        organization,
+        cta_capabilities=cta_capabilities,
+    )
+    response = _create_page(
+        _service_client(organization),
+        context,
+        key=f"growth-page-{cta_intent.lower()}",
+        payload=_create_payload(context, cta_intent=cta_intent, language=language),
+    )
+
+    assert response.status_code == 201, response.data
+    page = SharePage.objects.get(id=response.data["page_version_id"])
+    material = page.configuration[GROWTH_PAGE_CONFIGURATION_KEY]["version_material"]
+    assert material["cta_intent"] == cta_intent
+    assert material["public_payload"]["configuration"]["cta_label"] == expected_label
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("cta_intent", "cta_capabilities"),
+    (
+        ("DRAWING_REVIEW", ()),
+        ("SAMPLE_REQUEST", ("DRAWING_UPLOAD",)),
+    ),
+)
+def test_growth_page_explicit_cta_intent_without_capability_fails_closed(
+    cta_intent,
+    cta_capabilities,
+):
+    organization = Organization.objects.create(
+        name=f"Blocked CTA Factory {cta_intent}",
+        slug=f"growth-page-blocked-cta-{cta_intent.lower().replace('_', '-')}",
+    )
+    context = _snapshot_for_growth_page(
+        organization,
+        cta_capabilities=cta_capabilities,
+    )
+    response = _create_page(
+        _service_client(organization),
+        context,
+        key=f"growth-page-blocked-{cta_intent.lower()}",
+        payload=_create_payload(context, cta_intent=cta_intent),
+    )
+
+    assert response.status_code == 400
+    assert "cta_intent" in response.data["details"]
+    assert SharePage.objects.filter(organization=organization).count() == 0
+
+
+@pytest.mark.django_db
+def test_growth_page_rejects_unknown_cta_intent_before_materialization():
+    organization = Organization.objects.create(
+        name="Invalid CTA Factory",
+        slug="growth-page-invalid-cta",
+    )
+    context = _snapshot_for_growth_page(organization)
+
+    response = _create_page(
+        _service_client(organization),
+        context,
+        key="growth-page-invalid-cta",
+        payload=_create_payload(context, cta_intent="AUTO_QUOTE"),
+    )
+
+    assert response.status_code == 400
+    assert "cta_intent" in response.data["details"]
+    assert SharePage.objects.filter(organization=organization).count() == 0
 
 
 @pytest.mark.django_db

@@ -5,6 +5,11 @@ import { createElement, useEffect, useMemo, useState, type FormEvent, type React
 import { CLIENT_API_BASE, type PublicPage, type PublicProduct } from "./public-api";
 import { clearPageGrant, loadPageGrant, savePageGrant } from "./page-access";
 import {
+  GrowthLanding,
+  allowsPublicInteractionTracking,
+  resolveGrowthLanding,
+} from "./growth-landing";
+import {
   ArrowLeft,
   ArrowRight,
   AlertTriangle,
@@ -68,6 +73,45 @@ function isCustomerDisplayImage(asset: PublicProduct["assets"][number]) {
   );
 }
 
+export function resolveShowroomRoutePath(pathname: string, basePath: string) {
+  const normalizedPathname = pathname || "/";
+  const normalizedBasePath = basePath === "/" ? "" : basePath.replace(/\/+$/, "");
+  if (!normalizedBasePath) return normalizedPathname;
+  if (normalizedPathname === normalizedBasePath) return "/";
+  if (normalizedPathname.startsWith(`${normalizedBasePath}/`)) {
+    return normalizedPathname.slice(normalizedBasePath.length) || "/";
+  }
+  return normalizedPathname;
+}
+
+export function scopeShowroomNavigationTarget(target: string, basePath: string, targeted: boolean) {
+  if (!targeted || !target.startsWith("/") || target.startsWith("//")) return target;
+  const normalizedBasePath = basePath === "/" ? "" : basePath.replace(/\/+$/, "");
+  if (
+    !normalizedBasePath ||
+    target === normalizedBasePath ||
+    target.startsWith(`${normalizedBasePath}/`) ||
+    target.startsWith(`${normalizedBasePath}?`) ||
+    target.startsWith(`${normalizedBasePath}#`)
+  ) {
+    return target;
+  }
+  return `${normalizedBasePath}${target}`;
+}
+
+export function shouldShowGeneratedAssetLabel(
+  asset: PublicProduct["assets"][number] | undefined,
+  page: PublicPage | undefined,
+) {
+  return Boolean(asset?.generated && page?.access.ai_labels_visible !== false);
+}
+
+export function isCuratedCatalogPage(page: PublicPage | undefined) {
+  return Boolean(
+    page?.type === "TARGETED" && page.products.length > 1 && page.products.length <= 6,
+  );
+}
+
 function browserUuid() {
   const browserCrypto = globalThis.crypto;
   if (typeof browserCrypto?.randomUUID === "function") return browserCrypto.randomUUID();
@@ -104,6 +148,7 @@ let showroomBasePath = "/p/jiaguang";
 let currentPublicPage: PublicPage | undefined;
 let currentPageAccessToken = "";
 let invalidateCurrentPageAccess = () => {};
+const sharedPublicAssetUrls = new Map<string, Promise<string>>();
 const publicAssetRequestUrl = (assetId: string) => {
   return `${CLIENT_API_BASE}/public/assets/${assetId}/content`;
 };
@@ -118,6 +163,19 @@ async function publicAssetBlob(assetId: string) {
   if (!response.ok) throw new Error("素材暂时无法读取");
   return response.blob();
 }
+function cachedPublicAssetUrl(assetId: string) {
+  const key = `${currentPublicPage?.id || "public"}:${assetId}`;
+  const cached = sharedPublicAssetUrls.get(key);
+  if (cached) return cached;
+  const request = publicAssetBlob(assetId)
+    .then((blob) => URL.createObjectURL(blob))
+    .catch((error) => {
+      sharedPublicAssetUrls.delete(key);
+      throw error;
+    });
+  sharedPublicAssetUrls.set(key, request);
+  return request;
+}
 function usePublicAssetUrl(assetId?: string) {
   const directUrl =
     assetId && !currentPublicPage?.share_token ? publicAssetRequestUrl(assetId) : "";
@@ -125,18 +183,14 @@ function usePublicAssetUrl(assetId?: string) {
   useEffect(() => {
     setUrl(directUrl);
     if (!assetId || directUrl || !currentPageAccessToken) return;
-    let revoked = false;
-    let objectUrl = "";
-    void publicAssetBlob(assetId)
-      .then((blob) => {
-        if (revoked) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
+    let active = true;
+    void cachedPublicAssetUrl(assetId)
+      .then((objectUrl) => {
+        if (active) setUrl(objectUrl);
       })
       .catch(() => setUrl(""));
     return () => {
-      revoked = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      active = false;
     };
   }, [assetId, currentPageAccessToken, directUrl]);
   return url;
@@ -320,6 +374,26 @@ function normalizeProduct(product: PublicProduct, index: number, language = "zh-
   };
 }
 
+function curatedProductFamily(product: Product, language = "zh-CN") {
+  const identity = `${product.name} ${product.model}`;
+  if (/转子|gerotor/i.test(identity)) return tx(language, "泵类转子", "Pump rotors");
+  if (/轴承|轴套|bushing|bearing/i.test(identity))
+    return tx(language, "轴套与滑动件", "Bushings and bearings");
+  if (/齿轮|gear/i.test(identity)) return tx(language, "传动齿轮", "Transmission gears");
+  return tx(language, "协同制造样件", "Manufacturing samples");
+}
+
+function curatedCardAsset(product: Product, curated: boolean) {
+  if (!curated) return undefined;
+  const preferScene = /PM-BATCH-B-06/i.test(product.model);
+  const preferredType = preferScene ? "SCENE_IMAGE" : "WHITE_BACKGROUND";
+  return (
+    product.source.assets.find(
+      (asset) => asset.type === preferredType && isCustomerDisplayImage(asset),
+    ) || product.source.assets.find(isCustomerDisplayImage)
+  );
+}
+
 function productPrice(product: Product, language: string) {
   const terms = product.source.commercial_terms;
   const min = Number(terms.price_min);
@@ -391,6 +465,13 @@ export function ShowroomApp({
   const shareToken = basePath.startsWith("/s/") ? basePath.split("/").filter(Boolean)[1] : "";
   currentPublicPage = activePage;
   currentPageAccessToken = pageAccessToken;
+  const growthLandingResolution = activePage
+    ? resolveGrowthLanding(activePage)
+    : ({ kind: "not-growth" } as const);
+  const usesGrowthChrome = growthLandingResolution.kind !== "not-growth";
+  const usesCuratedCatalog =
+    isCuratedCatalogPage(activePage) && growthLandingResolution.kind === "not-growth";
+  const interactionTrackingAllowed = allowsPublicInteractionTracking(activePage, previewMode);
   const activeLanguage =
     activePage?.products[0]?.localization_status?.requested_language ||
     activePage?.language ||
@@ -400,6 +481,7 @@ export function ShowroomApp({
     : [];
   showroomBasePath = basePath;
   const path = usePathname();
+  const routePath = resolveShowroomRoutePath(path, basePath);
   const router = useRouter();
   const [requestedLanguage, setRequestedLanguage] = useState(
     initialLanguage ||
@@ -535,7 +617,8 @@ export function ShowroomApp({
   }, [compare, hydratedScope, storageScope]);
   const go = (to: string) => {
     if (previewMode) return;
-    const target = new URL(to, window.location.origin);
+    const scopedTarget = scopeShowroomNavigationTarget(to, basePath, Boolean(shareToken));
+    const target = new URL(scopedTarget, window.location.origin);
     target.searchParams.set("lang", requestedLanguage);
     router.push(`${target.pathname}${target.search}${target.hash}`);
     setMobile(false);
@@ -549,7 +632,7 @@ export function ShowroomApp({
     product_id?: string,
     payload: Record<string, unknown> = {},
   ) => {
-    if (previewMode || !currentPublicPage) return;
+    if (!interactionTrackingAllowed || !currentPublicPage) return;
     if (shareToken && !pageAccessToken) return;
     let anonymous_id = localStorage.getItem("showra_anonymous_id");
     if (!anonymous_id) {
@@ -589,7 +672,7 @@ export function ShowroomApp({
     }
   };
   useEffect(() => {
-    if (previewMode) return;
+    if (!interactionTrackingAllowed) return;
     const flush = async () => {
       let queue: Array<{
         event_type: string;
@@ -606,10 +689,13 @@ export function ShowroomApp({
     window.addEventListener("online", flush);
     void flush();
     return () => window.removeEventListener("online", flush);
-  }, [activePage?.id, pageAccessToken, previewMode]);
+  }, [activePage?.id, interactionTrackingAllowed, pageAccessToken]);
   useEffect(() => {
-    if (activePage && !previewMode) void track("page_view", undefined, { path });
-  }, [activePage?.id, pageAccessToken, previewMode]);
+    if (activePage && interactionTrackingAllowed) void track("page_view", undefined, { path });
+  }, [activePage?.id, interactionTrackingAllowed, pageAccessToken]);
+  useEffect(() => {
+    if (!interactionTrackingAllowed) setBuyerSessionId("");
+  }, [interactionTrackingAllowed]);
   const add = (id: string, qty?: number) => {
     const product = products.find((item) => item.id === id);
     const amount = qty ?? (product ? minimumOrder(product, cartChoices[id]) : 1);
@@ -661,31 +747,76 @@ export function ShowroomApp({
         language={requestedLanguage}
       />
     );
-  else if (previewMode || path === "/" || /^\/(p|s)\/[\w-]+$/.test(path))
-    content = <Catalog {...common} dedicated={path.startsWith("/s/")} />;
-  else if (/\/products\/[\w-]+$/.test(path)) {
-    const id = path.split("/").pop() || "sl-120";
+  else if (
+    growthLandingResolution.kind === "unsupported" &&
+    (previewMode || (Boolean(shareToken) && routePath === "/"))
+  )
+    content = <SystemState state="paused" go={go} language={requestedLanguage} />;
+  else if (
+    growthLandingResolution.kind === "growth" &&
+    (previewMode || (Boolean(shareToken) && routePath === "/"))
+  ) {
+    const product = activePage.products[0];
+    const displayProduct = products[0];
+    content = (
+      <GrowthLanding
+        page={activePage}
+        product={product}
+        configuration={growthLandingResolution.configuration}
+        language={requestedLanguage}
+        productVisual={
+          <ProductVisual
+            tone={displayProduct?.tone || "slate"}
+            product={displayProduct}
+            large
+            language={requestedLanguage}
+          />
+        }
+        onPrimaryAction={() => {
+          if (!product || !displayProduct) return;
+          const sampleRequest = /样品|sample/i.test(growthLandingResolution.configuration.ctaLabel);
+          if (sampleRequest) {
+            setCartChoices((current) => ({
+              ...current,
+              [product.id]: {
+                variant_selection: current[product.id]?.variant_selection || {},
+                variant_id: current[product.id]?.variant_id,
+                sample_requested: true,
+              },
+            }));
+          }
+          if (!cart[product.id]) add(product.id);
+          go("/inquiry");
+        }}
+      />
+    );
+  } else if (previewMode || routePath === "/")
+    content = <Catalog {...common} dedicated={usesCuratedCatalog || path.startsWith("/s/")} />;
+  else if (/^\/products\/[\w-]+$/.test(routePath)) {
+    const id = routePath.split("/").pop() || "sl-120";
     content = (
       <ProductDetail {...common} product={products.find((p) => p.id === id) || products[0]} />
     );
-  } else if (path === "/compare") content = <Compare {...common} />;
-  else if (path === "/procurement-list") content = <Procurement {...common} />;
-  else if (path === "/inquiry") content = <Inquiry {...common} />;
-  else if (path === "/inquiry/success")
+  } else if (routePath === "/compare") content = <Compare {...common} />;
+  else if (routePath === "/procurement-list") content = <Procurement {...common} />;
+  else if (routePath === "/inquiry") content = <Inquiry {...common} />;
+  else if (routePath === "/inquiry/success")
     content = (
       <Success go={go} cart={cart} storageScope={storageScope} language={requestedLanguage} />
     );
-  else if (path.startsWith("/status/"))
+  else if (routePath.startsWith("/status/"))
     content = (
       <SystemState
-        state={path.split("/").pop() || "expired"}
+        state={routePath.split("/").pop() || "expired"}
         go={go}
         language={requestedLanguage}
       />
     );
   else content = <SystemState state="not-found" go={go} language={requestedLanguage} />;
   return (
-    <div className={`buyer-app ${previewMode ? "preview-mode" : ""}`}>
+    <div
+      className={`buyer-app ${previewMode ? "preview-mode" : ""} ${usesCuratedCatalog ? "curated-showroom" : ""}`}
+    >
       <a className="skip-link" href="#main-content">
         {tx(requestedLanguage, "跳到主要内容", "Skip to main content")}
       </a>
@@ -696,15 +827,16 @@ export function ShowroomApp({
         setMobile={setMobile}
         language={requestedLanguage}
         onLanguage={switchLanguage}
+        dedicatedGrowth={usesGrowthChrome}
       />
       <div
         id="main-content"
         className="showroom-route-stage"
-        key={`${path}:${activePage?.id || initialState || "state"}`}
+        key={`${routePath}:${activePage?.id || initialState || "state"}`}
       >
         {content}
       </div>
-      <BuyerFooter go={go} language={requestedLanguage} />
+      <BuyerFooter go={go} language={requestedLanguage} dedicatedGrowth={usesGrowthChrome} />
     </div>
   );
 }
@@ -734,6 +866,7 @@ function TopNav({
   setMobile,
   language,
   onLanguage,
+  dedicatedGrowth,
 }: {
   go: (x: string) => void;
   count: number;
@@ -741,30 +874,40 @@ function TopNav({
   setMobile: (x: boolean) => void;
   language: string;
   onLanguage: (language: string) => void;
+  dedicatedGrowth: boolean;
 }) {
+  const brandContent = (
+    <>
+      <span className="brand-mark">
+        {(currentPublicPage?.organization.brand_name || currentPublicPage?.organization.name || "S")
+          .slice(0, 1)
+          .toUpperCase()}
+      </span>
+      <span>
+        {currentPublicPage?.organization.brand_name ||
+          currentPublicPage?.organization.name ||
+          "SHOWRA"}
+        <small>VERIFIED SHOWROOM</small>
+      </span>
+    </>
+  );
   return (
     <>
-      <header className="buyer-nav">
-        <button className="brand buyer-brand" onClick={() => go(showroomBasePath)}>
-          <span className="brand-mark">
-            {(
-              currentPublicPage?.organization.brand_name ||
-              currentPublicPage?.organization.name ||
-              "S"
-            )
-              .slice(0, 1)
-              .toUpperCase()}
-          </span>
-          <span>
-            {currentPublicPage?.organization.brand_name ||
-              currentPublicPage?.organization.name ||
-              "SHOWRA"}
-            <small>VERIFIED SHOWROOM</small>
-          </span>
-        </button>
-        <nav>
-          <button onClick={() => go(showroomBasePath)}>{tx(language, "产品", "Products")}</button>
-        </nav>
+      <header className={`buyer-nav ${dedicatedGrowth ? "growth-nav" : ""}`}>
+        {dedicatedGrowth ? (
+          <div className="brand buyer-brand" aria-label={supplierName(language)}>
+            {brandContent}
+          </div>
+        ) : (
+          <button className="brand buyer-brand" onClick={() => go(showroomBasePath)}>
+            {brandContent}
+          </button>
+        )}
+        {!dedicatedGrowth && (
+          <nav>
+            <button onClick={() => go(showroomBasePath)}>{tx(language, "产品", "Products")}</button>
+          </nav>
+        )}
         <div className="nav-actions">
           <label className="language-switcher">
             <Globe2 />
@@ -778,32 +921,38 @@ function TopNav({
               <option value="en">English</option>
             </select>
           </label>
-          <button className="list-button" onClick={() => go("/procurement-list")}>
-            <PackageCheck /> {tx(language, "采购清单", "Inquiry list")}
-            <b className="count-pop" key={count}>
-              {count}
-            </b>
-          </button>
-          <button
-            className="menu-button"
-            onClick={() => setMobile(!mobile)}
-            aria-label={
-              mobile
-                ? tx(language, "关闭菜单", "Close menu")
-                : tx(language, "打开菜单", "Open menu")
-            }
-            aria-expanded={mobile}
-          >
-            {mobile ? <X /> : <Menu />}
-          </button>
+          {!dedicatedGrowth && (
+            <>
+              <button className="list-button" onClick={() => go("/procurement-list")}>
+                <PackageCheck /> {tx(language, "采购清单", "Inquiry list")}
+                <b className="count-pop" key={count}>
+                  {count}
+                </b>
+              </button>
+              <button
+                className="menu-button"
+                onClick={() => setMobile(!mobile)}
+                aria-label={
+                  mobile
+                    ? tx(language, "关闭菜单", "Close menu")
+                    : tx(language, "打开菜单", "Open menu")
+                }
+                aria-expanded={mobile}
+              >
+                {mobile ? <X /> : <Menu />}
+              </button>
+            </>
+          )}
         </div>
       </header>
-      <div className={`mobile-nav ${mobile ? "open" : ""}`} aria-hidden={!mobile}>
-        <button onClick={() => go(showroomBasePath)}>{tx(language, "产品", "Products")}</button>
-        <button onClick={() => go("/procurement-list")}>
-          {tx(language, "采购清单", "Inquiry list")} ({count})
-        </button>
-      </div>
+      {!dedicatedGrowth && (
+        <div className={`mobile-nav ${mobile ? "open" : ""}`} aria-hidden={!mobile}>
+          <button onClick={() => go(showroomBasePath)}>{tx(language, "产品", "Products")}</button>
+          <button onClick={() => go("/procurement-list")}>
+            {tx(language, "采购清单", "Inquiry list")} ({count})
+          </button>
+        </div>
+      )}
     </>
   );
 }
@@ -820,6 +969,7 @@ function Catalog({
   dedicated,
   language,
 }: Common & { dedicated: boolean }) {
+  const curated = dedicated && isCuratedCatalogPage(currentPublicPage);
   const [category, setCategory] = useState("");
   const [sort, setSort] = useState("recommended");
   const filtered = useMemo(() => {
@@ -845,12 +995,36 @@ function Catalog({
   const heroProduct = products.find((product) =>
     product.source.assets.some(isCustomerDisplayImage),
   );
-  const heroAsset =
-    heroProduct?.source.assets.find(
-      (asset) => asset.type === "SCENE_IMAGE" && isCustomerDisplayImage(asset),
-    ) || heroProduct?.source.assets.find(isCustomerDisplayImage);
+  const heroAsset = curated
+    ? heroProduct?.source.assets.find(
+        (asset) => asset.type === "WHITE_BACKGROUND" && isCustomerDisplayImage(asset),
+      ) || heroProduct?.source.assets.find(isCustomerDisplayImage)
+    : heroProduct?.source.assets.find(
+        (asset) => asset.type === "SCENE_IMAGE" && isCustomerDisplayImage(asset),
+      ) || heroProduct?.source.assets.find(isCustomerDisplayImage);
+  const productCards = filtered.map((p) => (
+    <ProductCard
+      key={p.id}
+      p={p}
+      go={go}
+      add={add}
+      compared={compare.includes(p.id)}
+      curated={curated}
+      toggleCompare={() => {
+        setCompare((current) =>
+          current.includes(p.id)
+            ? current.filter((id) => id !== p.id)
+            : current.length < 4
+              ? [...current, p.id]
+              : current,
+        );
+        void track("compare_add", p.id);
+      }}
+      language={language}
+    />
+  ));
   return (
-    <main>
+    <main className={curated ? "curated-catalog" : undefined}>
       <section className="catalog-hero">
         <div className="hero-copy">
           {dedicated && (
@@ -878,21 +1052,22 @@ function Catalog({
               )}
             </div>
           )}
-          {(currentPublicPage?.page_localization?.status === "FALLBACK_DEFAULT" ||
-            currentPublicPage?.products.some((product) =>
-              ["FALLBACK_DEFAULT", "FALLBACK_BASE", "PARTIAL"].includes(
-                product.localization_status?.resolved_status || "",
-              ),
-            )) && (
-            <div className="client-note" role="status">
-              <Globe2 />{" "}
-              {tx(
-                language,
-                "部分字段暂无已发布译文，当前显示供应商确认的默认语言内容。",
-                "Some fields do not have a published translation; supplier-confirmed default-language content is shown.",
-              )}
-            </div>
-          )}
+          {!curated &&
+            (currentPublicPage?.page_localization?.status === "FALLBACK_DEFAULT" ||
+              currentPublicPage?.products.some((product) =>
+                ["FALLBACK_DEFAULT", "FALLBACK_BASE", "PARTIAL"].includes(
+                  product.localization_status?.resolved_status || "",
+                ),
+              )) && (
+              <div className="client-note" role="status">
+                <Globe2 />{" "}
+                {tx(
+                  language,
+                  "部分字段暂无已发布译文，当前显示供应商确认的默认语言内容。",
+                  "Some fields do not have a published translation; supplier-confirmed default-language content is shown.",
+                )}
+              </div>
+            )}
           <p className="eyebrow light">
             {String(currentPublicPage?.configuration.eyebrow || "VERIFIED PRODUCT CATALOG")}
           </p>
@@ -920,10 +1095,20 @@ function Catalog({
                 )}
           </p>
           <div className="hero-actions">
-            <button className="primary" onClick={() => go("/inquiry")}>
+            <button
+              className="primary"
+              onClick={() => {
+                document.getElementById("products")?.scrollIntoView({
+                  behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                    ? "auto"
+                    : "smooth",
+                  block: "start",
+                });
+              }}
+            >
               {String(
                 currentPublicPage?.configuration.cta_label ||
-                  tx(language, "提交询价", "Send inquiry"),
+                  tx(language, "浏览产品", "Browse products"),
               )}{" "}
               <ArrowRight />
             </button>
@@ -963,8 +1148,8 @@ function Catalog({
               </button>
             )}
           </div>
-          <small className="hero-promise">{responseTimePromise(language)}</small>
-          {trustItems().length > 0 && (
+          {!curated && <small className="hero-promise">{responseTimePromise(language)}</small>}
+          {!curated && trustItems().length > 0 && (
             <div className="trust-row">
               {trustItems().map((item, index) => (
                 <span key={item}>
@@ -981,190 +1166,204 @@ function Catalog({
             asset={heroAsset}
             large
           />
-          <div className="verified-card">
-            <BadgeCheck />
-            <span>
-              <strong>Verified supplier data</strong>
-              <small>
-                {currentPublicPage?.configuration._demo_data === true
-                  ? tx(language, "Showra 演示目录", "Showra demo catalog")
-                  : tx(
-                      language,
-                      `产品事实由${supplierName(language)}发布`,
-                      `Product facts published by ${supplierName(language)}`,
-                    )}
-              </small>
+          {curated && shouldShowGeneratedAssetLabel(heroAsset, currentPublicPage) && (
+            <span className="hero-media-note">
+              <Sparkles /> {tx(language, "产品示意图 · AI 生成", "Product visual · AI-generated")}
             </span>
-          </div>
+          )}
+          {!curated && (
+            <div className="verified-card">
+              <BadgeCheck />
+              <span>
+                <strong>Verified supplier data</strong>
+                <small>
+                  {currentPublicPage?.configuration._demo_data === true
+                    ? tx(language, "Showra 演示目录", "Showra demo catalog")
+                    : tx(
+                        language,
+                        `产品事实由${supplierName(language)}发布`,
+                        `Product facts published by ${supplierName(language)}`,
+                      )}
+                </small>
+              </span>
+            </div>
+          )}
         </div>
       </section>
       <section className="catalog-section" id="products">
         <header className="section-title">
           <div>
-            <p className="eyebrow">PRODUCT COLLECTION</p>
-            <h2>{tx(language, "为你的项目选择产品", "Choose products for your project")}</h2>
+            <p className="eyebrow">
+              {curated ? tx(language, "精选产品", "Selected products") : "PRODUCT COLLECTION"}
+            </p>
+            <h2>
+              {curated
+                ? tx(
+                    language,
+                    `为${currentPublicPage?.recipient?.name || "你"}精选的产品`,
+                    `Selected for ${currentPublicPage?.recipient?.name || "you"}`,
+                  )
+                : tx(language, "为你的项目选择产品", "Choose products for your project")}
+            </h2>
             <p>
-              {tx(
-                language,
-                "浏览已审核的规格、变体和商业信息，添加到采购清单后统一询价。",
-                "Browse verified specifications, variants, and commercial information, then send one inquiry.",
-              )}
+              {curated
+                ? tx(
+                    language,
+                    "从泵类转子、传动件到轴套配套，点击产品查看图片与已确认信息。",
+                    "Review selected pump rotors, transmission components, and bushing products.",
+                  )
+                : tx(
+                    language,
+                    "浏览已审核的规格、变体和商业信息，添加到采购清单后统一询价。",
+                    "Browse verified specifications, variants, and commercial information, then send one inquiry.",
+                  )}
             </p>
           </div>
-          <div className="catalog-stats">
-            <span>
-              <strong>{products.length}</strong>
-              {tx(language, "已审核产品", " verified products")}
-            </span>
-            <span>
-              <strong>{new Set(products.map((item) => item.category)).size}</strong>
-              {tx(language, "产品系列", " product families")}
-            </span>
-          </div>
-        </header>
-        <div className="toolbar">
-          <div className="buyer-search">
-            <Search />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={tx(
-                language,
-                "搜索产品名称、型号或应用场景",
-                "Search products, models, or applications",
-              )}
-            />
-          </div>
-          <select
-            aria-label={tx(language, "产品排序", "Sort products")}
-            value={sort}
-            onChange={(event) => setSort(event.target.value)}
-          >
-            <option value="recommended">{tx(language, "推荐排序", "Recommended")}</option>
-            <option value="latest">{tx(language, "最新发布", "Newest")}</option>
-            <option value="price">{tx(language, "价格由低到高", "Price: low to high")}</option>
-          </select>
-        </div>
-        <div className="catalog-layout">
-          <aside className="categories">
-            <strong>{tx(language, "产品分类", "Categories")}</strong>
-            {["", ...new Set(products.map((item) => item.category))].map((x) => (
-              <button
-                className={category === x ? "active" : ""}
-                onClick={() => setCategory(x)}
-                key={x}
-              >
-                {x || tx(language, "全部产品", "All products")}
-                <span>
-                  {!x ? products.length : products.filter((p) => p.category === x).length}
-                </span>
-              </button>
-            ))}
-            <div className="support-box">
-              <CircleHelp />
-              <strong>{tx(language, "需要选型建议？", "Need selection advice?")}</strong>
-              <p>
-                {tx(
-                  language,
-                  "告诉我们项目参数，供应商会通过询价中填写的联系方式回复。",
-                  "Share your project requirements and the supplier will reply using your inquiry contact details.",
-                )}
-              </p>
-              <button onClick={() => go("/inquiry")}>
-                {tx(language, "联系工程师", "Contact an engineer")}
-              </button>
-            </div>
-          </aside>
-          <div>
-            <div className="result-meta">
+          {!curated && (
+            <div className="catalog-stats">
               <span>
-                {tx(language, "显示", "Showing")} <strong>{filtered.length}</strong>{" "}
-                {tx(language, "个产品", "products")}
+                <strong>{products.length}</strong>
+                {tx(language, "已审核产品", " verified products")}
+              </span>
+              <span>
+                <strong>{new Set(products.map((item) => item.category)).size}</strong>
+                {tx(language, "产品系列", " product families")}
               </span>
             </div>
-            <div className="product-grid filtered-grid" key={`${category}:${sort}`}>
-              {filtered.map((p) => (
-                <ProductCard
-                  key={p.id}
-                  p={p}
-                  go={go}
-                  add={add}
-                  compared={compare.includes(p.id)}
-                  toggleCompare={() => {
-                    setCompare((x) =>
-                      x.includes(p.id)
-                        ? x.filter((i) => i !== p.id)
-                        : x.length < 4
-                          ? [...x, p.id]
-                          : x,
-                    );
-                    void track("compare_add", p.id);
-                  }}
-                  language={language}
-                />
-              ))}
+          )}
+        </header>
+        {!curated && (
+          <div className="toolbar">
+            <div className="buyer-search">
+              <Search />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={tx(
+                  language,
+                  "搜索产品名称、型号或应用场景",
+                  "Search products, models, or applications",
+                )}
+              />
             </div>
-            {!filtered.length && (
-              <div className="no-results">
-                <Search />
-                <h3>{tx(language, "没有匹配的产品", "No matching products")}</h3>
+            <select
+              aria-label={tx(language, "产品排序", "Sort products")}
+              value={sort}
+              onChange={(event) => setSort(event.target.value)}
+            >
+              <option value="recommended">{tx(language, "推荐排序", "Recommended")}</option>
+              <option value="latest">{tx(language, "最新发布", "Newest")}</option>
+              <option value="price">{tx(language, "价格由低到高", "Price: low to high")}</option>
+            </select>
+          </div>
+        )}
+        {curated ? (
+          <div className="product-grid filtered-grid curated-grid">{productCards}</div>
+        ) : (
+          <div className="catalog-layout">
+            <aside className="categories">
+              <strong>{tx(language, "产品分类", "Categories")}</strong>
+              {["", ...new Set(products.map((item) => item.category))].map((x) => (
+                <button
+                  className={category === x ? "active" : ""}
+                  onClick={() => setCategory(x)}
+                  key={x}
+                >
+                  {x || tx(language, "全部产品", "All products")}
+                  <span>
+                    {!x ? products.length : products.filter((p) => p.category === x).length}
+                  </span>
+                </button>
+              ))}
+              <div className="support-box">
+                <CircleHelp />
+                <strong>{tx(language, "需要选型建议？", "Need selection advice?")}</strong>
                 <p>
                   {tx(
                     language,
-                    "请尝试其他关键词或选择全部产品。",
-                    "Try another keyword or view all products.",
+                    "告诉我们项目参数，供应商会通过询价中填写的联系方式回复。",
+                    "Share your project requirements and the supplier will reply using your inquiry contact details.",
                   )}
                 </p>
-                <button
-                  className="secondary"
-                  onClick={() => {
-                    setQuery("");
-                    setCategory("");
-                  }}
-                >
-                  {tx(language, "清除筛选", "Clear filters")}
+                <button onClick={() => go("/inquiry")}>
+                  {tx(language, "联系工程师", "Contact an engineer")}
                 </button>
               </div>
-            )}
+            </aside>
+            <div>
+              <div className="result-meta">
+                <span>
+                  {tx(language, "显示", "Showing")} <strong>{filtered.length}</strong>{" "}
+                  {tx(language, "个产品", "products")}
+                </span>
+              </div>
+              <div className="product-grid filtered-grid" key={`${category}:${sort}`}>
+                {productCards}
+              </div>
+              {!filtered.length && (
+                <div className="no-results">
+                  <Search />
+                  <h3>{tx(language, "没有匹配的产品", "No matching products")}</h3>
+                  <p>
+                    {tx(
+                      language,
+                      "请尝试其他关键词或选择全部产品。",
+                      "Try another keyword or view all products.",
+                    )}
+                  </p>
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      setQuery("");
+                      setCategory("");
+                    }}
+                  >
+                    {tx(language, "清除筛选", "Clear filters")}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </section>
-      <div
-        className={`compare-dock ${compare.length ? "open" : ""}`}
-        role="status"
-        aria-hidden={!compare.length}
-      >
-        <span>
-          <Layers3 />
-          <strong>
-            {tx(
-              language,
-              `已选择 ${compare.length} 个产品进行比较`,
-              `${compare.length} products selected for comparison`,
-            )}
-          </strong>
-        </span>
-        <div>
-          {compare.map((id) => (
-            <ProductMini key={id} p={products.find((p) => p.id === id)!} />
-          ))}
+      {!curated && (
+        <div
+          className={`compare-dock ${compare.length ? "open" : ""}`}
+          role="status"
+          aria-hidden={!compare.length}
+        >
+          <span>
+            <Layers3 />
+            <strong>
+              {tx(
+                language,
+                `已选择 ${compare.length} 个产品进行比较`,
+                `${compare.length} products selected for comparison`,
+              )}
+            </strong>
+          </span>
+          <div>
+            {compare.map((id) => (
+              <ProductMini key={id} p={products.find((p) => p.id === id)!} />
+            ))}
+          </div>
+          <button
+            className="primary"
+            onClick={() => go("/compare")}
+            tabIndex={compare.length ? 0 : -1}
+          >
+            {tx(language, "比较产品", "Compare products")} <ArrowRight />
+          </button>
+          <button
+            className="icon"
+            onClick={() => setCompare([])}
+            aria-label={tx(language, "清空比较", "Clear comparison")}
+            tabIndex={compare.length ? 0 : -1}
+          >
+            <X />
+          </button>
         </div>
-        <button
-          className="primary"
-          onClick={() => go("/compare")}
-          tabIndex={compare.length ? 0 : -1}
-        >
-          {tx(language, "比较产品", "Compare products")} <ArrowRight />
-        </button>
-        <button
-          className="icon"
-          onClick={() => setCompare([])}
-          aria-label={tx(language, "清空比较", "Clear comparison")}
-          tabIndex={compare.length ? 0 : -1}
-        >
-          <X />
-        </button>
-      </div>
+      )}
     </main>
   );
 }
@@ -1174,6 +1373,7 @@ function ProductCard({
   go,
   add,
   compared,
+  curated = false,
   toggleCompare,
   language,
 }: {
@@ -1181,29 +1381,38 @@ function ProductCard({
   go: (x: string) => void;
   add: (id: string) => void;
   compared: boolean;
+  curated?: boolean;
   toggleCompare: () => void;
   language: string;
 }) {
   const price = productPrice(p, language);
   const moq = productMoq(p, language);
   const lead = productLead(p, language);
+  const primaryImage = curatedCardAsset(p, curated) || p.source.assets.find(isCustomerDisplayImage);
+  const showGeneratedLabel = shouldShowGeneratedAssetLabel(primaryImage, currentPublicPage);
   return (
-    <article className="product-card">
+    <article className={`product-card ${curated ? "curated-product-card" : ""}`}>
       <div className="product-image">
         <button
           className="visual-link"
           onClick={() => go(`${showroomBasePath}/products/${p.id}`)}
           aria-label={tx(language, `查看${p.name}`, `View ${p.name}`)}
         >
-          <ProductVisual tone={p.tone} product={p} />
-          <span className="verified">
-            {p.demo ? <Info /> : <BadgeCheck />}{" "}
-            {p.demo ? tx(language, "演示数据", "Demo data") : tx(language, "已审核", "Verified")}
+          <ProductVisual tone={p.tone} product={p} asset={primaryImage} />
+          <span className={`verified ${showGeneratedLabel ? "ai-generated" : ""}`}>
+            {p.demo ? <Info /> : showGeneratedLabel ? <Sparkles /> : <BadgeCheck />}{" "}
+            {p.demo
+              ? tx(language, "演示数据", "Demo data")
+              : showGeneratedLabel
+                ? tx(language, "产品示意图 · AI 生成", "Product visual · AI-generated")
+                : tx(language, "已审核", "Verified")}
           </span>
         </button>
       </div>
       <div className="product-info">
-        <span className="product-category">{p.category}</span>
+        <span className="product-category">
+          {curated ? curatedProductFamily(p, language) : p.category}
+        </span>
         <button className="product-name" onClick={() => go(`${showroomBasePath}/products/${p.id}`)}>
           <strong>{p.name}</strong>
           <small>{p.model}</small>
@@ -1232,12 +1441,24 @@ function ProductCard({
           </dl>
         )}
         <div className="card-actions">
-          <button className="compare-check" onClick={toggleCompare}>
-            <span className={compared ? "checked" : ""}>{compared && <Check />}</span>{" "}
-            {tx(language, "比较", "Compare")}
-          </button>
+          {curated ? (
+            <button
+              className="view-product"
+              onClick={() => go(`${showroomBasePath}/products/${p.id}`)}
+            >
+              {tx(language, "查看详情", "View details")} <ArrowRight />
+            </button>
+          ) : (
+            <button className="compare-check" onClick={toggleCompare}>
+              <span className={compared ? "checked" : ""}>{compared && <Check />}</span>{" "}
+              {tx(language, "比较", "Compare")}
+            </button>
+          )}
           <button className="add-list" onClick={() => add(p.id)}>
-            <Plus /> {tx(language, "加入采购清单", "Add to inquiry list")}
+            <Plus />
+            {curated
+              ? tx(language, "加入需求清单", "Add to request list")
+              : tx(language, "加入采购清单", "Add to inquiry list")}
           </button>
         </div>
       </div>
@@ -1283,6 +1504,8 @@ function ProductDetail({
   const localizedPrice = productPrice(p, language);
   const localizedMoq = productMoq(p, language);
   const localizedLead = productLead(p, language);
+  const displayedAsset = show3D && modelAsset ? modelAsset : imageAssets[assetIndex];
+  const showGeneratedLabel = shouldShowGeneratedAssetLabel(displayedAsset, currentPublicPage);
   useEffect(() => {
     void track("product_view", p.id);
   }, [p.id]);
@@ -1318,8 +1541,11 @@ function ProductDetail({
                 <ProductVisual tone={p.tone} product={p} asset={imageAssets[assetIndex]} large />
               )}
             </div>
-            <span>
-              <Sparkles /> {tx(language, "供应商审核的产品图", "Supplier-reviewed product image")}
+            <span className={showGeneratedLabel ? "ai-generated" : ""}>
+              {showGeneratedLabel ? <Sparkles /> : <BadgeCheck />}{" "}
+              {showGeneratedLabel
+                ? tx(language, "产品示意图 · AI 生成", "Product visual · AI-generated")
+                : tx(language, "供应商审核的产品图", "Supplier-reviewed product image")}
             </span>
             {modelAsset && (
               <button
@@ -2669,7 +2895,42 @@ function SystemState({
   );
 }
 
-function BuyerFooter({ go, language }: { go: (x: string) => void; language: string }) {
+function BuyerFooter({
+  go,
+  language,
+  dedicatedGrowth,
+}: {
+  go: (x: string) => void;
+  language: string;
+  dedicatedGrowth: boolean;
+}) {
+  if (dedicatedGrowth) {
+    return (
+      <footer className="buyer-footer growth-footer">
+        <div className="footer-brand">
+          <span className="brand-mark">{supplierName().slice(0, 1).toUpperCase()}</span>
+          <span>
+            <strong>{supplierName()}</strong>
+            <small>
+              {tx(
+                language,
+                "产品事实由供应商发布，项目适配与商务条件需进一步确认。",
+                "Product facts are published by the supplier; project fit and commercial terms require confirmation.",
+              )}
+            </small>
+          </span>
+        </div>
+        <section>
+          <span>
+            © {new Date().getFullYear()} {supplierName()}
+          </span>
+          <span>
+            Secure page powered by <b>Showra</b>
+          </span>
+        </section>
+      </footer>
+    );
+  }
   return (
     <footer className="buyer-footer">
       <div className="footer-brand">
@@ -2745,10 +3006,25 @@ function ProductVisual({
     (asset && isCustomerDisplayImage(asset) ? asset : undefined) ||
     product?.source.assets.find(isCustomerDisplayImage);
   const imageUrl = usePublicAssetUrl(image?.id);
+  if (image && !imageUrl)
+    return (
+      <div
+        className={`buyer-product-visual loading ${large ? "large" : ""}`}
+        role="img"
+        aria-label={tx(language, "产品图片加载中", "Product image loading")}
+      >
+        <span className="product-visual-skeleton" />
+      </div>
+    );
   if (image && imageUrl)
     return (
       <div className={`buyer-product-visual actual ${large ? "large" : ""}`}>
-        <img src={imageUrl} alt={product?.name || tx(language, "产品图片", "Product image")} />
+        <img
+          src={imageUrl}
+          alt={product?.name || tx(language, "产品图片", "Product image")}
+          decoding="async"
+          loading={large ? "eager" : "lazy"}
+        />
       </div>
     );
   if (product)
