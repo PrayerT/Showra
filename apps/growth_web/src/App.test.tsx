@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import App from "./App";
-import { clearGrowthSession } from "./api";
+import { clearGrowthSession, type PersonalizedPageVersion } from "./api";
 
 const scenarioId = "d932182d-a5ac-52a8-a159-ec71ef12312c";
 const experimentId = "11111111-1111-4111-8111-111111111111";
@@ -12,6 +12,9 @@ const programCampaignId = "77777777-7777-4777-8777-777777777777";
 const sentJourneyId = "33333333-3333-4333-8333-333333333333";
 const reviewJourneyId = "44444444-4444-4444-8444-444444444444";
 const engagedJourneyId = "55555555-5555-4555-8555-555555555555";
+const liveJourneyId = "88888888-8888-4888-8888-888888888888";
+const livePageId = "99999999-9999-4999-8999-999999999999";
+const originalViewportWidth = window.innerWidth;
 
 const selectedHypothesis = {
   id: "hypothesis-1",
@@ -125,6 +128,36 @@ function growthMandate(overrides: Record<string, unknown> = {}) {
     updated_at: "2026-08-06T00:00:00Z",
     ...overrides,
   };
+}
+
+function liveResearchMandate(overrides: Record<string, unknown> = {}) {
+  return growthMandate({
+    id: "live-mandate-1",
+    execution_mode: "LIVE",
+    portfolio_scope: {
+      research_only: true,
+      customer_side_effects: false,
+      source_fetch: false,
+      page_publish: false,
+    },
+    allowed_product_ids: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"],
+    allowed_channels: [],
+    daily_delivery_limit: 0,
+    total_budget: "20.00",
+    max_followups: 0,
+    allow_auto_create_experiment: false,
+    allow_auto_promote: false,
+    max_active_experiments: 0,
+    max_active_programs: 0,
+    experiment_budget_cap: "0.00",
+    program_budget_cap: "0.00",
+    status: "DRAFT",
+    version: 1,
+    activated_at: null,
+    created_at: "2026-08-07T00:00:00Z",
+    updated_at: "2026-08-07T00:00:00Z",
+    ...overrides,
+  });
 }
 
 function successfulApiFetch() {
@@ -717,6 +750,203 @@ function successfulApiFetch() {
   });
 }
 
+function liveOperationsApiFetch({
+  includeJourney = true,
+  pageVersions,
+}: {
+  includeJourney?: boolean;
+  pageVersions?: PersonalizedPageVersion[];
+} = {}) {
+  const baseFetch = successfulApiFetch();
+  const summary = journey(liveJourneyId, {
+    campaign_id: "live-campaign-1",
+    mandate_id: "live-mandate-1",
+    runtime_binding_id: "live-binding-1",
+    execution_mode: "LIVE",
+    simulation: false,
+    scenario_id: null,
+    account_profile: { company_name: "恒立液压" },
+    legal_entity_key: "legal-entity:CN-JS:91320000TEST",
+    status: "PAGE_READY",
+    delivery_readiness: "READY",
+    personalized_page_version_id: livePageId,
+    latest_delivery_attempt_id: null,
+  });
+  const pages = pageVersions ?? [
+    {
+      id: livePageId,
+      campaign_id: "live-campaign-1",
+      product_snapshot_id: "product-snapshot-1",
+      version: 2,
+      provider_binding_version: "catalog-page-v2",
+      provider_page_version_ref: "opaque-page-ref-2",
+      template_version: "growth-account-v2",
+      approved_claim_refs: ["claim-1"],
+      content_ref: "opaque-content-ref:must-not-be-rendered",
+      content_hash: `sha256:${"c".repeat(64)}`,
+      public_access: false,
+      status: "READY",
+      ready_at: "2026-08-10T04:00:00Z",
+      disabled_at: null,
+      expires_at: "2026-08-17T04:00:00Z",
+      created_at: "2026-08-10T03:55:00Z",
+      preview_allowed: true,
+      preview_url: "https://preview.showra.example/controlled/page-v2",
+    },
+    {
+      id: "legacy-page-1",
+      campaign_id: "live-campaign-1",
+      product_snapshot_id: "product-snapshot-1",
+      version: 1,
+      provider_binding_version: "catalog-page-v1",
+      provider_page_version_ref: "opaque-page-ref-1",
+      template_version: "growth-account-v1",
+      approved_claim_refs: ["claim-1"],
+      content_ref: "https://must-not-be-used.example/token-from-content-ref",
+      content_hash: `sha256:${"d".repeat(64)}`,
+      public_access: false,
+      status: "READY",
+      ready_at: "2026-08-09T04:00:00Z",
+      disabled_at: null,
+      expires_at: "2026-08-16T04:00:00Z",
+      created_at: "2026-08-09T03:55:00Z",
+    },
+    {
+      id: "validating-page-3",
+      campaign_id: "live-campaign-1",
+      product_snapshot_id: "product-snapshot-1",
+      version: 3,
+      provider_binding_version: "catalog-page-v3",
+      provider_page_version_ref: "opaque-page-ref-3",
+      template_version: "growth-account-v3",
+      approved_claim_refs: ["claim-1"],
+      content_ref: "opaque-content-ref:validating",
+      content_hash: `sha256:${"e".repeat(64)}`,
+      public_access: false,
+      status: "VALIDATING",
+      ready_at: null,
+      disabled_at: null,
+      expires_at: "2026-08-18T04:00:00Z",
+      created_at: "2026-08-10T04:10:00Z",
+      preview_allowed: true,
+      preview_url: "https://preview.showra.example/must-not-open-before-ready",
+    },
+  ];
+
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input.toString(), "http://growth.test");
+    const path = url.pathname;
+    if (path.endsWith("/company-growth-teams/current/runtime")) {
+      return jsonResponse({
+        team: {
+          id: "team-1",
+          organization_id: "org-1",
+          status: "ACTIVE",
+          active_runtime_binding_id: "live-binding-1",
+          agent_roster_version: "company-growth-roster-v2",
+          last_event_cursor: 8,
+          last_team_run_id: null,
+          last_progress_at: "2026-08-10T04:00:00Z",
+          next_wake_at: null,
+          pause_reason: null,
+          degraded_reason: null,
+          version: 5,
+          created_at: "2026-08-06T00:00:00Z",
+          updated_at: "2026-08-10T04:00:00Z",
+        },
+        runtime_binding: {
+          id: "live-binding-1",
+          team_id: "team-1",
+          execution_mode: "LIVE",
+          execution_profile: "LIVE_SHADOW",
+          simulation: false,
+          scenario_id: null,
+          scenario_version: null,
+          activation_epoch: 6,
+          mandate_id: "live-mandate-1",
+          mandate_version: 2,
+          generation: 1,
+          desired_state: "RUNNING",
+          observed_state: "RUNNING",
+          last_domain_revision: 12,
+          last_heartbeat_at: "2026-08-10T04:00:00Z",
+          started_at: "2026-08-10T03:00:00Z",
+          stopped_at: null,
+          created_at: "2026-08-10T03:00:00Z",
+          updated_at: "2026-08-10T04:00:00Z",
+        },
+      });
+    }
+    if (path.endsWith("/growth-mandates")) {
+      return jsonResponse([liveResearchMandate({ status: "ACTIVE", version: 2 })]);
+    }
+    if (path.endsWith("/team-runs") || path.endsWith("/team-memory-records")) {
+      return jsonResponse([]);
+    }
+    if (path.endsWith("/portfolio/dashboard")) {
+      return jsonResponse({
+        scope: { execution_mode: "LIVE", simulation: false, scenario_id: null },
+        catalog_sync: {
+          contract_version: "1.0",
+          indexed_product_count: 1,
+          last_event_cursor: 88,
+          status: "IDLE",
+          last_synced_at: "2026-08-10T03:00:00Z",
+          last_error_code: "",
+        },
+        scenario: null,
+        latest_portfolio_snapshot: null,
+        product_classification: {
+          product_count: 1,
+          evaluated_product_count: 1,
+          unevaluated_product_count: 0,
+          detail_loaded_product_count: 1,
+          by_category: [],
+          by_readiness: [{ status: "READY", count: 1 }],
+        },
+        hypothesis_count: 1,
+        opportunity_backlog_count: 0,
+        selected_hypothesis: selectedHypothesis,
+      });
+    }
+    if (path.endsWith("/opportunity-backlog")) return jsonResponse(page([]));
+    if (path.endsWith(`/prospect-journeys/${liveJourneyId}`)) {
+      return jsonResponse({
+        ...summary,
+        evidence_refs: [],
+        evidence_objects: [],
+        gate_results: [],
+        score_components: [],
+        channel_endpoints: [],
+        page_versions: pages,
+        message_versions: [],
+        policy_decisions: [],
+        delivery_attempts: [],
+        engagement_events: [],
+        followup_schedules: [],
+        handoffs: [],
+      });
+    }
+    if (path.endsWith(`/prospect-journeys/${liveJourneyId}/timeline`)) {
+      return jsonResponse([]);
+    }
+    if (path.endsWith("/prospect-journeys")) {
+      return jsonResponse(page(includeJourney ? [summary] : []));
+    }
+    if (
+      ["/market-experiments", "/growth-programs", "/autopilot-campaigns", "/handoffs"].some(
+        (suffix) => path.endsWith(suffix),
+      )
+    ) {
+      return jsonResponse(page([]));
+    }
+    if (path.endsWith("/search-rounds/latest-strategy")) {
+      return jsonResponse({ latest: null });
+    }
+    return baseFetch(input, init);
+  });
+}
+
 beforeEach(() => {
   clearGrowthSession();
 });
@@ -726,6 +956,10 @@ afterEach(() => {
   clearGrowthSession();
   vi.unstubAllGlobals();
   window.location.hash = "";
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: originalViewportWidth,
+  });
 });
 
 test("renders Slice 4 graduation, Program batch, and governed Memory without real-result claims", async () => {
@@ -778,6 +1012,89 @@ test("renders Slice 4 graduation, Program batch, and governed Memory without rea
   expect(screen.getByText("企业主体复核")).toBeTruthy();
 });
 
+test("shows LIVE verified Journey pages as a controlled read-only view at mobile width", async () => {
+  window.location.hash = "#operations";
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: 375,
+  });
+  window.dispatchEvent(new Event("resize"));
+  vi.stubGlobal("fetch", liveOperationsApiFetch());
+
+  render(<App />);
+
+  expect(await screen.findByRole("heading", { name: "LIVE 自主增长运行" })).toBeTruthy();
+  expect(
+    screen.getByText(
+      /LIVE 只展示服务端已确认的真实运行对象；UNVERIFIED 候选不会被显示为 Journey、页面或买家/,
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText(/DRY_RUN 模拟经营证据/)).toBeNull();
+  expect(
+    within(screen.getByRole("navigation", { name: "Growth 主导航" })).getAllByRole("link"),
+  ).toHaveLength(3);
+  expect(screen.getByRole("heading", { name: "已验证 Journey 与专属页" })).toBeTruthy();
+
+  const journeyCard = screen.getByRole("heading", { name: "恒立液压" }).closest("article");
+  expect(journeyCard).toBeTruthy();
+  expect(within(journeyCard!).getByText("LIVE")).toBeTruthy();
+  expect(within(journeyCard!).getByText("已关联服务端页面版本")).toBeTruthy();
+
+  const trigger = within(journeyCard!).getByRole("button", {
+    name: "查看 Journey 与页面",
+  });
+  trigger.focus();
+  expect(document.activeElement).toBe(trigger);
+  fireEvent.click(trigger);
+
+  const inspection = await screen.findByRole("region", { name: "恒立液压" });
+  await waitFor(() => expect(document.activeElement).toBe(inspection));
+  expect(within(inspection).getByRole("heading", { name: "受控页面版本" })).toBeTruthy();
+  expect(within(inspection).getAllByText("受控预览 · 非公开")).toHaveLength(3);
+  expect(within(inspection).getAllByText("当前版本")).toHaveLength(1);
+  expect(within(inspection).getAllByText("v2").length).toBeGreaterThan(0);
+  expect(within(inspection).getAllByText("growth-account-v2").length).toBeGreaterThan(0);
+  expect(within(inspection).getAllByText("有效期")).toHaveLength(3);
+
+  const preview = within(inspection).getByRole("link", {
+    name: "在新窗口预览 恒立液压 专属页 v2",
+  });
+  expect(preview.getAttribute("href")).toBe("https://preview.showra.example/controlled/page-v2");
+  expect(preview.getAttribute("target")).toBe("_blank");
+  expect(preview.getAttribute("rel")?.split(" ")).toEqual(
+    expect.arrayContaining(["noopener", "noreferrer"]),
+  );
+  expect(within(inspection).getAllByRole("link", { name: /在新窗口预览/ })).toHaveLength(1);
+  expect(within(inspection).getByText(/服务端未授权预览/)).toBeTruthy();
+  expect(within(inspection).getByText(/页面未处于 READY/)).toBeTruthy();
+  expect(document.querySelector("iframe")).toBeNull();
+  expect(document.querySelector('a[href*="must-not-be-used"]')).toBeNull();
+  expect(screen.queryByText(/must-not-be-rendered|must-not-be-used/)).toBeNull();
+
+  fireEvent.keyDown(inspection, { key: "Escape" });
+  await waitFor(() => {
+    expect(screen.queryByRole("region", { name: "恒立液压" })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+test("keeps UNVERIFIED LIVE discovery proposals out of Journey and page UI", async () => {
+  window.location.hash = "#operations";
+  vi.stubGlobal("fetch", liveOperationsApiFetch({ includeJourney: false }));
+
+  render(<App />);
+
+  expect(await screen.findByRole("heading", { name: "LIVE 自主增长运行" })).toBeTruthy();
+  expect(screen.getByText("候选仍为 UNVERIFIED")).toBeTruthy();
+  expect(
+    screen.getByText(
+      /服务端尚未创建已验证 ProspectJourney，也未创建专属页面；official evidence proposal 不会被前端升级为客户/,
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Journey 与页面/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /新窗口预览/ })).toBeNull();
+});
+
 test("shows a typed Journey API error instead of fake zero-success metrics", async () => {
   window.location.hash = "#operations";
   const baseFetch = successfulApiFetch();
@@ -792,9 +1109,7 @@ test("shows a typed Journey API error instead of fake zero-success metrics", asy
           "/autopilot-campaigns",
           "/prospect-journeys",
           "/handoffs",
-        ].some(
-          (suffix) => url.pathname.endsWith(suffix),
-        )
+        ].some((suffix) => url.pathname.endsWith(suffix))
       ) {
         return jsonResponse({ code: "not_found" }, 404);
       }
@@ -1062,6 +1377,243 @@ test("saves a Mandate draft, authorizes start once, and polls the persisted comm
   );
 });
 
+test("starts LIVE read-only research once through an independent lineage and keeps DRY_RUN untouched", async () => {
+  window.location.hash = "#autopilot";
+  const baseFetch = successfulApiFetch();
+  const writes: Array<{ path: string; method: string; headers: Headers; body: unknown }> = [];
+  let releaseAuthorization: () => void = () => undefined;
+  const authorizationGate = new Promise<void>((resolve) => {
+    releaseAuthorization = resolve;
+  });
+  const command = {
+    id: "live-command-1",
+    command_type: "START",
+    status: "PENDING",
+    error_code: "",
+    error_details: {},
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input.toString(), "http://growth.test");
+      const method = init?.method ?? "GET";
+      const headers = new Headers(init?.headers);
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+
+      if (url.pathname.endsWith("/company-growth-teams/current/runtime")) {
+        return jsonResponse({
+          team: {
+            id: "team-1",
+            organization_id: "org-1",
+            status: "READY",
+            active_runtime_binding_id: null,
+            agent_roster_version: "company-growth-roster-v2",
+            last_event_cursor: 0,
+            last_team_run_id: null,
+            last_progress_at: null,
+            next_wake_at: null,
+            pause_reason: null,
+            degraded_reason: null,
+            version: 1,
+            created_at: "2026-08-06T00:00:00Z",
+            updated_at: "2026-08-06T00:00:00Z",
+          },
+          runtime_binding: null,
+        });
+      }
+      if (url.pathname.endsWith("/growth-mandates") && method === "GET") {
+        return jsonResponse([growthMandate(), liveResearchMandate()]);
+      }
+      if (url.pathname.endsWith("/growth-mandates/live-mandate-1/authorize-live-research")) {
+        writes.push({ path: url.pathname, method, headers, body });
+        await authorizationGate;
+        return jsonResponse(
+          {
+            mandate: liveResearchMandate({ status: "ACTIVE" }),
+            runtime_binding: {
+              id: "live-binding-1",
+              execution_mode: "LIVE",
+              execution_profile: "LIVE_SHADOW",
+            },
+            command,
+            team_run_ref: "team-run:live-team-run-1",
+            runtime_lane: "AGENT_LED_LIVE_RESEARCH_V2",
+          },
+          202,
+        );
+      }
+      if (url.pathname.endsWith("/commands/live-command-1")) {
+        return jsonResponse({ ...command, status: "APPLIED", applied_at: "2026-08-10T03:01:00Z" });
+      }
+      return baseFetch(input, init);
+    }),
+  );
+
+  render(<App />);
+
+  expect(await screen.findByRole("heading", { name: "独立的真实公开信息研究" })).toBeTruthy();
+  expect(screen.getByText(/只启动九岗位团队的真实公开企业信息研究/)).toBeTruthy();
+  expect(screen.getByText("发送额度 0，允许渠道 0")).toBeTruthy();
+  const button = screen.getByRole("button", { name: "授权并启动 LIVE 只读研究" });
+  fireEvent.click(button);
+  fireEvent.click(button);
+
+  expect(await screen.findByText(/正在授权独立 LIVE 只读研究链/)).toBeTruthy();
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  releaseAuthorization();
+  const success = await screen.findByText(
+    "LIVE 只读研究已启动；客户侧发送仍为零，DRY_RUN 数据未被升级或复用。",
+  );
+  await waitFor(() => expect(document.activeElement).toBe(success));
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(/AGENT_LED_LIVE_RESEARCH_V2 · Binding/)).toBeTruthy();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    path: "/api/v1/growth/growth-mandates/live-mandate-1/authorize-live-research",
+    method: "POST",
+    body: {},
+  });
+  expect(writes[0].headers.get("Idempotency-Key")).toMatch(
+    /^growth-web:authorize-live-research:live-mandate-1:/,
+  );
+  expect(writes[0].path).not.toContain("authorize-and-start");
+});
+
+test("creates a new LIVE research draft after the retired legacy mandate", async () => {
+  window.location.hash = "#autopilot";
+  const baseFetch = successfulApiFetch();
+  const writes: Array<{ path: string; method: string; headers: Headers; body: unknown }> = [];
+  let draftCreated = false;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input.toString(), "http://growth.test");
+      const method = init?.method ?? "GET";
+      const headers = new Headers(init?.headers);
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+
+      if (url.pathname.endsWith("/company-growth-teams/current/runtime")) {
+        return jsonResponse({
+          team: {
+            id: "team-1",
+            organization_id: "org-1",
+            status: "READY",
+            active_runtime_binding_id: null,
+            agent_roster_version: "company-growth-roster-v2",
+            last_event_cursor: 0,
+            last_team_run_id: null,
+            last_progress_at: null,
+            next_wake_at: null,
+            pause_reason: null,
+            degraded_reason: null,
+            version: 2,
+            created_at: "2026-08-06T00:00:00Z",
+            updated_at: "2026-08-10T04:00:00Z",
+          },
+          runtime_binding: null,
+        });
+      }
+      if (url.pathname.endsWith("/growth-mandates") && method === "GET") {
+        return jsonResponse([
+          growthMandate(),
+          liveResearchMandate({
+            id: draftCreated ? "live-mandate-2" : "live-mandate-1",
+            status: draftCreated ? "DRAFT" : "REVOKED",
+            version: draftCreated ? 2 : 1,
+            activated_at: draftCreated ? null : "2026-08-07T00:00:00Z",
+          }),
+        ]);
+      }
+      if (url.pathname.endsWith("/growth-mandates/live-mandate-1/versions")) {
+        writes.push({ path: url.pathname, method, headers, body });
+        draftCreated = true;
+        return jsonResponse(
+          liveResearchMandate({ id: "live-mandate-2", status: "DRAFT", version: 2 }),
+          201,
+        );
+      }
+      return baseFetch(input, init);
+    }),
+  );
+
+  render(<App />);
+
+  const createButton = await screen.findByRole("button", {
+    name: "创建新的 LIVE 研究草案",
+  });
+  fireEvent.click(createButton);
+
+  expect(await screen.findByRole("button", { name: "授权并启动 LIVE 只读研究" })).toBeTruthy();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    path: "/api/v1/growth/growth-mandates/live-mandate-1/versions",
+    method: "POST",
+    body: {},
+  });
+  expect(writes[0].headers.get("Idempotency-Key")).toMatch(
+    /^growth-web:live-research-mandate-version:live-mandate-1:/,
+  );
+});
+
+test("keeps LIVE research fail-closed and focuses the server error", async () => {
+  window.location.hash = "#autopilot";
+  const baseFetch = successfulApiFetch();
+  let authorizationCalls = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input.toString(), "http://growth.test");
+      const method = init?.method ?? "GET";
+      if (url.pathname.endsWith("/company-growth-teams/current/runtime")) {
+        return jsonResponse({
+          team: {
+            id: "team-1",
+            organization_id: "org-1",
+            status: "READY",
+            active_runtime_binding_id: null,
+            agent_roster_version: "company-growth-roster-v2",
+            last_event_cursor: 0,
+            last_team_run_id: null,
+            last_progress_at: null,
+            next_wake_at: null,
+            pause_reason: null,
+            degraded_reason: null,
+            version: 1,
+            created_at: "2026-08-06T00:00:00Z",
+            updated_at: "2026-08-06T00:00:00Z",
+          },
+          runtime_binding: null,
+        });
+      }
+      if (url.pathname.endsWith("/growth-mandates") && method === "GET") {
+        return jsonResponse([growthMandate(), liveResearchMandate()]);
+      }
+      if (url.pathname.endsWith("/growth-mandates/live-mandate-1/authorize-live-research")) {
+        authorizationCalls += 1;
+        return jsonResponse(
+          {
+            code: "live_research_runtime_binding_open",
+            message: "团队已有未停止的运行时绑定，不能启动 LIVE research。",
+          },
+          409,
+        );
+      }
+      return baseFetch(input, init);
+    }),
+  );
+
+  render(<App />);
+
+  const button = await screen.findByRole("button", { name: "授权并启动 LIVE 只读研究" });
+  fireEvent.click(button);
+
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("团队已有未停止的运行时绑定");
+  await waitFor(() => expect(document.activeElement).toBe(alert));
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  expect(authorizationCalls).toBe(1);
+});
+
 test("opens a scoped Journey timeline and completes Handoff accept and resolve commands", async () => {
   window.location.hash = "#handoffs";
   const baseFetch = successfulApiFetch();
@@ -1324,9 +1876,7 @@ test("renders the LIVE strategy decision section and its empty state", async () 
   render(<App />);
 
   expect(await screen.findByRole("heading", { name: "AI 经营看板" })).toBeTruthy();
-  expect(
-    await screen.findByRole("heading", { name: "换源、耗尽与歧义的策略决策" }),
-  ).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "换源、耗尽与歧义的策略决策" })).toBeTruthy();
   expect(screen.getByText("SOURCE_POLICY_CHANGED")).toBeTruthy();
   expect(screen.getByText("ROUND 2 · RUN FAILED")).toBeTruthy();
   expect(screen.getByText(/sha256:7{11}…7{7}/)).toBeTruthy();
@@ -1343,9 +1893,7 @@ test("shows the strategy section empty state when no LIVE decision exists", asyn
   render(<App />);
 
   expect(await screen.findByRole("heading", { name: "AI 经营看板" })).toBeTruthy();
-  expect(
-    await screen.findByRole("heading", { name: "换源、耗尽与歧义的策略决策" }),
-  ).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "换源、耗尽与歧义的策略决策" })).toBeTruthy();
   expect(screen.getByText(/当前研究轮次已完结或尚未进入 LIVE/)).toBeTruthy();
   expect(screen.queryByText("ROUND 1 · RUN")).toBeNull();
   expect(screen.queryByText("SOURCE_POLICY_CHANGED")).toBeNull();

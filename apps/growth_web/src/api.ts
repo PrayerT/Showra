@@ -1,9 +1,4 @@
-import {
-  GrowthApiError,
-  growthApiRequest,
-  patchGrowthDraft,
-  postGrowthCommand,
-} from "./apiClient";
+import { GrowthApiError, growthApiRequest, patchGrowthDraft, postGrowthCommand } from "./apiClient";
 
 export {
   GrowthApiError,
@@ -272,6 +267,14 @@ export interface MandateAuthorizeAndStartResponse {
   command: RuntimeCommand;
 }
 
+export interface LiveResearchAuthorizeResponse {
+  mandate: GrowthMandate;
+  runtime_binding: TeamRuntimeBinding;
+  command: RuntimeCommand;
+  team_run_ref: string;
+  runtime_lane: "AGENT_LED_LIVE_RESEARCH_V2";
+}
+
 export interface GrowthMandateDraftPatch {
   allowed_regions?: string[];
   allowed_account_types?: string[];
@@ -375,12 +378,7 @@ export interface MarketExperiment {
   updated_at: string;
 }
 
-export type GraduationDecisionKind =
-  | "PROMOTE"
-  | "ITERATE"
-  | "STOP"
-  | "INCONCLUSIVE"
-  | "REVIEW";
+export type GraduationDecisionKind = "PROMOTE" | "ITERATE" | "STOP" | "INCONCLUSIVE" | "REVIEW";
 
 export interface GraduationDecision {
   id: string;
@@ -518,13 +516,41 @@ export interface ProspectJourney {
   updated_at: string;
 }
 
+export type PersonalizedPageVersionStatus =
+  "GENERATED" | "VALIDATING" | "READY" | "BLOCKED" | "DISABLED" | "EXPIRED" | "FAILED";
+
+export interface PersonalizedPageVersion {
+  id: string;
+  campaign_id: string;
+  product_snapshot_id: string;
+  version: number;
+  provider_binding_version: string;
+  provider_page_version_ref: string;
+  template_version: string;
+  approved_claim_refs: string[];
+  content_ref: string;
+  content_hash: string;
+  public_access: boolean;
+  status: PersonalizedPageVersionStatus;
+  ready_at: string | null;
+  disabled_at: string | null;
+  expires_at: string;
+  created_at: string;
+  /**
+   * Preview capability is decided by the Growth API. Older deployments omit
+   * both fields; clients must then keep the page read-only with no link.
+   */
+  preview_allowed?: boolean;
+  preview_url?: string | null;
+}
+
 export interface ProspectJourneyDetail extends ProspectJourney {
   evidence_refs: Array<Record<string, unknown> | string>;
   evidence_objects: Array<Record<string, unknown>>;
   gate_results: Array<Record<string, unknown>>;
   score_components: Array<Record<string, unknown>>;
   channel_endpoints: Array<Record<string, unknown>>;
-  page_versions: Array<Record<string, unknown>>;
+  page_versions: PersonalizedPageVersion[];
   message_versions: Array<Record<string, unknown>>;
   policy_decisions: Array<Record<string, unknown>>;
   delivery_attempts: Array<Record<string, unknown>>;
@@ -563,10 +589,7 @@ export interface Handoff {
 }
 
 export type HandoffResolutionAction =
-  | "RESUME_SCREENING"
-  | "EXCLUDE"
-  | "CONVERT"
-  | "CLOSE_NOT_CONVERTED";
+  "RESUME_SCREENING" | "EXCLUDE" | "CONVERT" | "CLOSE_NOT_CONVERTED";
 
 export interface HandoffCommandResponse {
   handoff: Handoff;
@@ -875,6 +898,20 @@ export async function authorizeAndStartGrowthMandate(
   );
 }
 
+export async function authorizeLiveResearchMandate(
+  mandateId: string,
+  idempotencyKey: string,
+  signal?: AbortSignal,
+): Promise<LiveResearchAuthorizeResponse> {
+  return postGrowthCommand<LiveResearchAuthorizeResponse>(
+    `/growth-mandates/${mandateId}/authorize-live-research`,
+    {
+      idempotencyKey,
+      signal,
+    },
+  );
+}
+
 export async function getGrowthRuntimeCommand(
   commandId: string,
   signal?: AbortSignal,
@@ -939,18 +976,14 @@ export async function getJourneyOperationsView(
   signal?: AbortSignal,
 ): Promise<JourneyOperationsView> {
   const query = modeScopeQuery(scope);
-  const [experiments, programs, campaigns, journeys, handoffs, latestStrategy] =
-    await Promise.all([
-      getAllCursorPages<MarketExperiment>(`/market-experiments?${query}`, signal),
-      getAllCursorPages<GrowthProgram>(`/growth-programs?${query}`, signal),
-      getAllCursorPages<AutopilotCampaign>(`/autopilot-campaigns?${query}`, signal),
-      getAllCursorPages<ProspectJourney>(`/prospect-journeys?${query}`, signal),
-      getAllCursorPages<Handoff>(`/handoffs?${query}`, signal),
-      getJson<LatestSearchRoundStrategyView>(
-        `/search-rounds/latest-strategy?${query}`,
-        signal,
-      ),
-    ]);
+  const [experiments, programs, campaigns, journeys, handoffs, latestStrategy] = await Promise.all([
+    getAllCursorPages<MarketExperiment>(`/market-experiments?${query}`, signal),
+    getAllCursorPages<GrowthProgram>(`/growth-programs?${query}`, signal),
+    getAllCursorPages<AutopilotCampaign>(`/autopilot-campaigns?${query}`, signal),
+    getAllCursorPages<ProspectJourney>(`/prospect-journeys?${query}`, signal),
+    getAllCursorPages<Handoff>(`/handoffs?${query}`, signal),
+    getJson<LatestSearchRoundStrategyView>(`/search-rounds/latest-strategy?${query}`, signal),
+  ]);
   const scopedExperiments = assertExactScope("MarketExperiment", scope, experiments);
   const graduationDecisions = (
     await Promise.all(
@@ -979,20 +1012,14 @@ export async function getProviderHealthView(
   scope: PortfolioDashboard["scope"],
   signal?: AbortSignal,
 ): Promise<ProviderHealthView> {
-  return getJson<ProviderHealthView>(
-    `/provider-health?${modeScopeQuery(scope)}`,
-    signal,
-  );
+  return getJson<ProviderHealthView>(`/provider-health?${modeScopeQuery(scope)}`, signal);
 }
 
 export async function getBudgetStatusView(
   scope: PortfolioDashboard["scope"],
   signal?: AbortSignal,
 ): Promise<BudgetStatusView> {
-  return getJson<BudgetStatusView>(
-    `/budget-status?${modeScopeQuery(scope)}`,
-    signal,
-  );
+  return getJson<BudgetStatusView>(`/budget-status?${modeScopeQuery(scope)}`, signal);
 }
 
 export async function getProspectJourneyDetail(

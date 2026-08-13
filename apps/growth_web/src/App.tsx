@@ -14,7 +14,9 @@ import {
   Database,
   Eye,
   EyeOff,
+  ExternalLink,
   FileCheck2,
+  FilePlus2,
   FlaskConical,
   Layers3,
   LockKeyhole,
@@ -47,6 +49,7 @@ import {
   GrowthApiError,
   acceptGrowthHandoff,
   authorizeAndStartGrowthMandate,
+  authorizeLiveResearchMandate,
   clearGrowthSession,
   createGrowthMandateVersion,
   getGrowthControlPlaneView,
@@ -76,6 +79,7 @@ import {
   type Handoff,
   type HandoffResolutionAction,
   type JourneyOperationsView,
+  type PersonalizedPageVersion,
   type ProviderHealthView,
   type BudgetStatusView,
   type ProductMarketHypothesis,
@@ -351,6 +355,32 @@ function accountName(journey: ProspectJourney | undefined): string {
   );
 }
 
+function journeyScope(journey: ProspectJourney): JourneyScope {
+  return {
+    execution_mode: journey.execution_mode,
+    simulation: journey.simulation,
+    scenario_id: journey.scenario_id,
+  };
+}
+
+function controlledPreviewUrl(page: PersonalizedPageVersion): string | null {
+  if (
+    page.status !== "READY" ||
+    page.preview_allowed !== true ||
+    page.public_access !== false ||
+    typeof page.preview_url !== "string" ||
+    !page.preview_url.trim()
+  ) {
+    return null;
+  }
+  try {
+    const url = new URL(page.preview_url);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function currentMandate(
   mandates: GrowthMandate[],
   executionMode?: GrowthMandate["execution_mode"],
@@ -363,6 +393,44 @@ function currentMandate(
     scoped.find((mandate) => mandate.status === "PAUSED") ??
     scoped[0] ??
     null
+  );
+}
+
+function latestMandate(
+  mandates: GrowthMandate[],
+  executionMode: GrowthMandate["execution_mode"],
+  status: string,
+): GrowthMandate | null {
+  return (
+    mandates
+      .filter((mandate) => mandate.execution_mode === executionMode && mandate.status === status)
+      .sort((left, right) => right.version - left.version)[0] ?? null
+  );
+}
+
+function isReadOnlyLiveResearchMandate(mandate: GrowthMandate): boolean {
+  const scope = mandate.portfolio_scope;
+  return (
+    mandate.execution_mode === "LIVE" &&
+    mandate.status === "DRAFT" &&
+    scope.research_only === true &&
+    scope.customer_side_effects === false &&
+    scope.source_fetch === false &&
+    scope.page_publish === false &&
+    Array.isArray(mandate.allowed_product_ids) &&
+    mandate.allowed_product_ids.length > 0 &&
+    mandate.allowed_product_ids.length <= 50 &&
+    mandate.allowed_regions.length > 0 &&
+    mandate.allowed_account_types.length > 0 &&
+    mandate.allowed_channels.length === 0 &&
+    mandate.daily_delivery_limit === 0 &&
+    mandate.max_followups === 0 &&
+    Number(mandate.experiment_budget_cap) === 0 &&
+    Number(mandate.program_budget_cap) === 0 &&
+    mandate.max_active_experiments === 0 &&
+    mandate.max_active_programs === 0 &&
+    mandate.allow_auto_create_experiment === false &&
+    mandate.allow_auto_promote === false
   );
 }
 
@@ -721,7 +789,14 @@ function mandateDraftForm(mandate: GrowthMandate): MandateDraftFormState {
 }
 
 function commaSeparatedValues(value: string): string[] {
-  return [...new Set(value.split(/[,，\n]/).map((item) => item.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      value
+        .split(/[,，\n]/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
 }
 
 function mandatePatchFromForm(form: MandateDraftFormState): GrowthMandateDraftPatch {
@@ -768,25 +843,60 @@ function MandateWritePanel({
   canManage: boolean;
   onReload: () => void;
 }) {
-  const executionMode = binding?.execution_mode ?? scenario?.execution_mode ?? "DRY_RUN";
-  const draft =
-    mandates.find(
-      (item) => item.execution_mode === executionMode && item.status === "DRAFT",
-    ) ?? null;
+  const executionMode =
+    binding?.execution_mode !== "LIVE"
+      ? (binding?.execution_mode ?? scenario?.execution_mode ?? "DRY_RUN")
+      : (scenario?.execution_mode ?? "DRY_RUN");
+  const draft = latestMandate(mandates, executionMode, "DRAFT");
   const authorized = currentMandate(mandates, executionMode);
   const basis = draft ?? authorized;
+  const liveDraft = latestMandate(mandates, "LIVE", "DRAFT");
+  const liveAuthorized = currentMandate(mandates, "LIVE");
+  const latestLiveMandate =
+    mandates
+      .filter((item) => item.execution_mode === "LIVE")
+      .sort((left, right) => right.version - left.version)[0] ?? null;
+  const liveMandate = liveDraft ?? liveAuthorized ?? latestLiveMandate;
+  const liveVersionSource = liveDraft ? null : latestLiveMandate;
+  const existingLiveAuthorization = mandates.find(
+    (item) =>
+      item.execution_mode === "LIVE" && (item.status === "ACTIVE" || item.status === "PAUSED"),
+  );
   const [form, setForm] = useState<MandateDraftFormState | null>(
     basis ? mandateDraftForm(basis) : null,
   );
   const [writeState, setWriteState] = useState<MandateWriteState>({ kind: "idle" });
   const [command, setCommand] = useState<RuntimeCommand | null>(null);
+  const [liveWriteState, setLiveWriteState] = useState<MandateWriteState>({ kind: "idle" });
+  const [liveCommand, setLiveCommand] = useState<RuntimeCommand | null>(null);
+  const [liveReceipt, setLiveReceipt] = useState<{
+    bindingId: string;
+    teamRunRef: string;
+    runtimeLane: string;
+  } | null>(null);
   const startKey = useRef<string | null>(null);
+  const liveStartKey = useRef<string | null>(null);
+  const operationInFlight = useRef(false);
   const operationController = useRef<AbortController | null>(null);
+  const liveFeedback = useRef<HTMLParagraphElement | null>(null);
 
   useEffect(() => {
     setForm(basis ? mandateDraftForm(basis) : null);
     startKey.current = null;
   }, [basis?.id, basis?.version]);
+
+  useEffect(() => {
+    liveStartKey.current = null;
+    setLiveCommand(null);
+    setLiveReceipt(null);
+    setLiveWriteState({ kind: "idle" });
+  }, [liveDraft?.id, liveDraft?.version]);
+
+  useEffect(() => {
+    if (liveWriteState.kind === "success" || liveWriteState.kind === "error") {
+      liveFeedback.current?.focus();
+    }
+  }, [liveWriteState]);
 
   useEffect(
     () => () => {
@@ -805,14 +915,14 @@ function MandateWritePanel({
   }, [form]);
   const dirty = Boolean(
     draft &&
-      patch &&
-      (patch.allowed_regions?.join("|") !== draft.allowed_regions.join("|") ||
-        patch.allowed_account_types?.join("|") !== draft.allowed_account_types.join("|") ||
-        patch.daily_delivery_limit !== draft.daily_delivery_limit ||
-        patch.total_budget !== Number(draft.total_budget).toFixed(2) ||
-        patch.max_followups !== draft.max_followups),
+    patch &&
+    (patch.allowed_regions?.join("|") !== draft.allowed_regions.join("|") ||
+      patch.allowed_account_types?.join("|") !== draft.allowed_account_types.join("|") ||
+      patch.daily_delivery_limit !== draft.daily_delivery_limit ||
+      patch.total_budget !== Number(draft.total_budget).toFixed(2) ||
+      patch.max_followups !== draft.max_followups),
   );
-  const busy = writeState.kind === "busy";
+  const busy = writeState.kind === "busy" || liveWriteState.kind === "busy";
   const openBinding = binding !== null && binding.observed_state !== "STOPPED";
   const startProfile =
     scenario?.status === "ACTIVE" && scenario.execution_profile === "OFFLINE_REPLAY"
@@ -821,6 +931,13 @@ function MandateWritePanel({
         ? { execution_profile: "RUNTIME_PROBE" as const }
         : null;
   const startable = basis?.execution_mode === "DRY_RUN" && startProfile !== null;
+  const liveShapeValid = liveDraft ? isReadOnlyLiveResearchMandate(liveDraft) : false;
+  const liveStartable =
+    liveDraft !== null &&
+    liveShapeValid &&
+    existingLiveAuthorization === undefined &&
+    !openBinding &&
+    liveWriteState.kind !== "success";
 
   const updateField = (field: keyof MandateDraftFormState, value: string) => {
     setForm((current) => (current ? { ...current, [field]: value } : current));
@@ -837,7 +954,12 @@ function MandateWritePanel({
     return updated;
   };
 
-  const runOperation = async (operation: (signal: AbortSignal) => Promise<void>) => {
+  const runOperation = async (
+    operation: (signal: AbortSignal) => Promise<void>,
+    onError: (state: MandateWriteState) => void = setWriteState,
+  ) => {
+    if (operationInFlight.current) return;
+    operationInFlight.current = true;
     operationController.current?.abort();
     const controller = new AbortController();
     operationController.current = controller;
@@ -845,7 +967,9 @@ function MandateWritePanel({
       await operation(controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
-      setWriteState({ kind: "error", message: errorMessage(error) });
+      onError({ kind: "error", message: errorMessage(error) });
+    } finally {
+      operationInFlight.current = false;
     }
   };
 
@@ -893,26 +1017,91 @@ function MandateWritePanel({
       setWriteState({ kind: "success", message: "启动命令已应用，运行状态已由服务端确认。" });
     });
 
-  if (!basis) {
-    return (
-      <section className="surface-card mandate-write-panel" aria-labelledby="mandate-write-title">
-        <SectionHeading kicker="写操作" title="配置 GrowthMandate" id="mandate-write-title" />
-        <p className="empty-copy">当前组织尚无 Mandate；本次最小切片不会替工厂猜测完整经营边界。</p>
-      </section>
-    );
-  }
+  const handleAuthorizeLiveResearch = () =>
+    void runOperation(async (signal) => {
+      if (liveWriteState.kind === "success") return;
+      if (!liveDraft || !liveShapeValid) {
+        throw new Error("当前没有满足零发送约束的 LIVE 只读研究 Mandate 草案。");
+      }
+      if (existingLiveAuthorization) {
+        throw new Error("团队已有 ACTIVE 或 PAUSED 的 LIVE Mandate，未重复提交授权。");
+      }
+      if (openBinding) {
+        throw new Error("团队已有未停止的 RuntimeBinding，未重复提交 LIVE 启动命令。");
+      }
+      setLiveWriteState({
+        kind: "busy",
+        message: "正在授权独立 LIVE 只读研究链；发送、页面发布和客户侧动作保持关闭…",
+      });
+      const key = liveStartKey.current ?? idempotencyKey(`authorize-live-research:${liveDraft.id}`);
+      liveStartKey.current = key;
+      const response = await authorizeLiveResearchMandate(liveDraft.id, key, signal);
+      setLiveCommand(response.command);
+      setLiveReceipt({
+        bindingId: response.runtime_binding.id,
+        teamRunRef: response.team_run_ref,
+        runtimeLane: response.runtime_lane,
+      });
+      setLiveWriteState({
+        kind: "busy",
+        message: "LIVE 研究启动请求已持久化，正在确认服务端应用状态…",
+      });
+      const applied = await pollGrowthRuntimeCommand(response.command.id, {
+        signal,
+        onUpdate: setLiveCommand,
+      });
+      setLiveCommand(applied);
+      liveStartKey.current = null;
+      setLiveWriteState({
+        kind: "success",
+        message: "LIVE 只读研究已启动；客户侧发送仍为零，DRY_RUN 数据未被升级或复用。",
+      });
+    }, setLiveWriteState);
+
+  const handleCreateLiveResearchDraft = () =>
+    void runOperation(async (signal) => {
+      if (!liveVersionSource) {
+        throw new Error("没有可作为新 LIVE 研究版本依据的 Mandate。");
+      }
+      if (openBinding) {
+        throw new Error("旧 RuntimeBinding 尚未停止，不能创建切换草案。");
+      }
+      setLiveWriteState({ kind: "busy", message: "正在创建新的 LIVE 只读研究草案…" });
+      await createGrowthMandateVersion(
+        liveVersionSource.id,
+        {},
+        idempotencyKey(`live-research-mandate-version:${liveVersionSource.id}`),
+        signal,
+      );
+      setLiveWriteState({
+        kind: "success",
+        message: "新的 LIVE 研究草案已创建；请复核范围后再授权九岗位团队。",
+      });
+      onReload();
+    }, setLiveWriteState);
 
   return (
     <section className="surface-card mandate-write-panel" aria-labelledby="mandate-write-title">
       <SectionHeading
-        kicker="活动级授权"
-        title={draft ? `编辑 Mandate v${draft.version} 草案` : "授权与运行控制"}
+        kicker="经营授权"
+        title={
+          basis
+            ? draft
+              ? `编辑 Mandate v${draft.version} 草案`
+              : "授权与运行控制"
+            : "配置 GrowthMandate"
+        }
         id="mandate-write-title"
-        aside={<StatusBadge value={basis.status} />}
+        aside={basis ? <StatusBadge value={basis.status} /> : undefined}
       />
       {!canManage && <p className="inline-note">当前角色只有读取权限；写操作需要 ORG_ADMIN。</p>}
 
-      {draft && form ? (
+      {!basis ? (
+        <p className="empty-copy">
+          当前组织尚无 DRY_RUN Mandate；系统不会替工厂猜测经营边界，也不会从 LIVE
+          记录反向生成模拟授权。
+        </p>
+      ) : draft && form ? (
         <form className="mandate-form" onSubmit={handleSave}>
           <div className="form-field">
             <label htmlFor="mandate-regions">允许地区</label>
@@ -1014,11 +1203,18 @@ function MandateWritePanel({
         </div>
       )}
 
-      <div className="mandate-command-context">
-        <span>启动档案：{startProfile?.execution_profile ?? "当前上下文不支持"}</span>
-        <span>Scenario：{startProfile && "scenario_id" in startProfile ? compactRef(startProfile.scenario_id) : "无"}</span>
-        {openBinding && <span>当前已有 RuntimeBinding，启动入口保持关闭</span>}
-      </div>
+      {basis && (
+        <div className="mandate-command-context">
+          <span>启动档案：{startProfile?.execution_profile ?? "当前上下文不支持"}</span>
+          <span>
+            Scenario：
+            {startProfile && "scenario_id" in startProfile
+              ? compactRef(startProfile.scenario_id)
+              : "无"}
+          </span>
+          {openBinding && <span>当前已有 RuntimeBinding，启动入口保持关闭</span>}
+        </div>
+      )}
       {writeState.kind !== "idle" && (
         <p
           className={`form-message ${
@@ -1031,7 +1227,9 @@ function MandateWritePanel({
           role={writeState.kind === "error" ? "alert" : "status"}
           aria-live="polite"
         >
-          {writeState.kind === "busy" && <RefreshCw className="spinning" size={17} aria-hidden="true" />}
+          {writeState.kind === "busy" && (
+            <RefreshCw className="spinning" size={17} aria-hidden="true" />
+          )}
           {writeState.kind === "error" ? <CircleAlert size={17} aria-hidden="true" /> : null}
           {writeState.message}
         </p>
@@ -1041,6 +1239,132 @@ function MandateWritePanel({
           Command {compactRef(command.id, 12)} · {command.command_type} · {command.status}
         </p>
       )}
+
+      <section
+        className="live-research-authorization"
+        aria-labelledby="live-research-authorization-title"
+      >
+        <div className="live-research-header">
+          <div>
+            <span className={`mode-badge ${modeClass("LIVE")}`}>LIVE</span>
+            <h3 id="live-research-authorization-title">独立的真实公开信息研究</h3>
+          </div>
+          {liveMandate && <StatusBadge value={liveMandate.status} />}
+        </div>
+        <p id="live-research-boundary" className="live-research-copy">
+          只启动九岗位团队的真实公开企业信息研究；不会发送邮件或消息，不会发布客户页面，也不会把
+          DRY_RUN 的产品、企业、互动或结论原地升级为 LIVE。
+        </p>
+        <ul className="live-research-guards" aria-label="LIVE 只读研究安全边界">
+          <li>
+            <Eye size={17} aria-hidden="true" />
+            <span>只读研究公开企业信息</span>
+          </li>
+          <li>
+            <LockKeyhole size={17} aria-hidden="true" />
+            <span>发送额度 0，允许渠道 0</span>
+          </li>
+          <li>
+            <ShieldCheck size={17} aria-hidden="true" />
+            <span>创建独立 LIVE lineage</span>
+          </li>
+        </ul>
+
+        {!liveMandate && (
+          <p className="live-research-note">
+            当前没有 LIVE 只读研究 Mandate 草案；DRY_RUN 授权不会自动创建或升级为 LIVE。
+          </p>
+        )}
+        {!liveDraft && liveVersionSource && (
+          <div className="live-research-actions">
+            <span>
+              当前 LIVE Mandate v{liveVersionSource.version} ·{" "}
+              {labelStatus(liveVersionSource.status)}
+            </span>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={handleCreateLiveResearchDraft}
+              disabled={!canManage || busy || openBinding}
+              aria-describedby="live-research-boundary"
+              aria-busy={liveWriteState.kind === "busy"}
+            >
+              <FilePlus2 size={17} aria-hidden="true" />
+              创建新的 LIVE 研究草案
+            </button>
+          </div>
+        )}
+        {liveDraft && !liveShapeValid && (
+          <p className="live-research-note warning" role="status">
+            LIVE 草案尚未满足只读研究硬约束；需由服务端配置为零发送、零渠道、零跟进后才能授权。
+          </p>
+        )}
+        {liveDraft && existingLiveAuthorization && (
+          <p className="live-research-note warning" role="status">
+            已存在 ACTIVE 或 PAUSED 的 LIVE Mandate，不能重复建立另一条 LIVE 授权链。
+          </p>
+        )}
+        {liveDraft && openBinding && !existingLiveAuthorization && (
+          <p className="live-research-note warning" role="status">
+            团队已有未停止的 RuntimeBinding；为防止跨模式并行，LIVE 启动入口保持关闭。
+          </p>
+        )}
+        {liveMandate && !liveDraft && (
+          <p className="live-research-note">
+            当前 LIVE Mandate 为 {labelStatus(liveMandate.status)}；首次授权只接受最新
+            DRAFT，不会重复提交。
+          </p>
+        )}
+
+        {liveDraft && (
+          <div className="live-research-actions">
+            <span>
+              Mandate v{liveDraft.version} · {liveDraft.allowed_regions.join("、") || "未配置地区"}
+            </span>
+            <button
+              type="button"
+              className="primary-button"
+              onClick={handleAuthorizeLiveResearch}
+              disabled={!canManage || busy || !liveStartable}
+              aria-describedby="live-research-boundary"
+              aria-busy={liveWriteState.kind === "busy"}
+            >
+              <ShieldCheck size={17} aria-hidden="true" />
+              授权并启动 LIVE 只读研究
+            </button>
+          </div>
+        )}
+
+        {liveWriteState.kind !== "idle" && (
+          <p
+            ref={liveFeedback}
+            tabIndex={-1}
+            className={`form-message ${
+              liveWriteState.kind === "error"
+                ? "error"
+                : liveWriteState.kind === "success"
+                  ? "success"
+                  : "pending"
+            }`}
+            role={liveWriteState.kind === "error" ? "alert" : "status"}
+            aria-live="polite"
+          >
+            {liveWriteState.kind === "busy" && (
+              <RefreshCw className="spinning" size={17} aria-hidden="true" />
+            )}
+            {liveWriteState.kind === "error" && <CircleAlert size={17} aria-hidden="true" />}
+            {liveWriteState.kind === "success" && <CheckCircle2 size={17} aria-hidden="true" />}
+            {liveWriteState.message}
+          </p>
+        )}
+        {liveCommand && liveReceipt && (
+          <p className="command-receipt">
+            {liveReceipt.runtimeLane} · Binding {compactRef(liveReceipt.bindingId, 12)} · TeamRun{" "}
+            {compactRef(liveReceipt.teamRunRef, 16)} · Command {compactRef(liveCommand.id, 12)} ·{" "}
+            {liveCommand.status}
+          </p>
+        )}
+      </section>
     </section>
   );
 }
@@ -1379,6 +1703,76 @@ function OperationsPage({
   budgetStatus: ResourceState<BudgetStatusView>;
   onRetry: () => void;
 }) {
+  const [selectedJourney, setSelectedJourney] = useState<{
+    journeyId: string;
+    scope: JourneyScope;
+    triggerId: string;
+  } | null>(null);
+  const [inspection, setInspection] = useState<ResourceState<JourneyInspection>>({
+    kind: "loading",
+  });
+  const inspectionController = useRef<AbortController | null>(null);
+  const inspectionPanelRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    inspectionController.current?.abort();
+    setSelectedJourney(null);
+    setInspection({ kind: "loading" });
+  }, [journeys]);
+
+  useEffect(
+    () => () => {
+      inspectionController.current?.abort();
+    },
+    [],
+  );
+
+  const loadInspection = useCallback(
+    async (selection: { journeyId: string; scope: JourneyScope; triggerId: string }) => {
+      inspectionController.current?.abort();
+      const controller = new AbortController();
+      inspectionController.current = controller;
+      setSelectedJourney(selection);
+      setInspection({ kind: "loading" });
+      try {
+        const data = await getProspectJourneyInspection(
+          selection.journeyId,
+          selection.scope,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setInspection({ kind: "ready", data });
+        window.requestAnimationFrame(() => inspectionPanelRef.current?.focus());
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setInspection({ kind: "error", message: errorMessage(error) });
+        window.requestAnimationFrame(() => inspectionPanelRef.current?.focus());
+      }
+    },
+    [],
+  );
+
+  const closeInspection = () => {
+    const triggerId = selectedJourney?.triggerId;
+    inspectionController.current?.abort();
+    setSelectedJourney(null);
+    if (triggerId) {
+      window.requestAnimationFrame(() => document.getElementById(triggerId)?.focus());
+    }
+  };
+
+  const handleInspect = (journey: ProspectJourney) => {
+    if (selectedJourney?.journeyId === journey.id) {
+      closeInspection();
+      return;
+    }
+    void loadInspection({
+      journeyId: journey.id,
+      scope: journeyScope(journey),
+      triggerId: `operations-journey-trigger-${journey.id}`,
+    });
+  };
+
   if (portfolio.kind === "loading") {
     return (
       <StatePanel
@@ -1409,6 +1803,14 @@ function OperationsPage({
     ? numberFromRecord(latestRun.usage, "external_side_effect_count")
     : null;
   const funnel = journeys.kind === "ready" ? journeyFunnel(journeys.data.journeys) : [];
+  const executionMode = dashboard.scope.execution_mode;
+  const isLive = executionMode === "LIVE";
+  const verifiedJourneys =
+    journeys.kind === "ready"
+      ? journeys.data.journeys.filter(
+          (journey) => journey.account_gate_status === "PASS" && Boolean(journey.legal_entity_key),
+        )
+      : [];
 
   return (
     <div className="page-stack">
@@ -1417,21 +1819,34 @@ function OperationsPage({
       <section className="hero-panel operations-hero" aria-labelledby="run-title">
         <div>
           <p className="section-kicker">当前自主增长运行</p>
-          <h2 id="run-title">{dashboard.scenario?.name ?? "未命名 Scenario"}</h2>
+          <h2 id="run-title">
+            {dashboard.scenario?.name ?? (isLive ? "LIVE 自主增长运行" : "未命名 Scenario")}
+          </h2>
           <p>AI 在 Mandate 内自主选择产品—市场组合；未知项和硬门槛不会被综合评分绕过。</p>
-          <p className="simulation-disclaimer" role="note">
-            <FlaskConical size={16} aria-hidden="true" />
-            DRY_RUN 模拟经营证据：不代表真实客户、真实送达、真实回复或买家意向。
+          <p className={`simulation-disclaimer ${isLive ? "live" : ""}`} role="note">
+            {isLive ? (
+              <ShieldCheck size={16} aria-hidden="true" />
+            ) : (
+              <FlaskConical size={16} aria-hidden="true" />
+            )}
+            {isLive
+              ? "LIVE 只展示服务端已确认的真实运行对象；UNVERIFIED 候选不会被显示为 Journey、页面或买家。"
+              : "DRY_RUN 模拟经营证据：不代表真实客户、真实送达、真实回复或买家意向。"}
           </p>
         </div>
         <dl className="run-meta">
           <div>
             <dt>执行档案</dt>
-            <dd>{dashboard.scenario?.execution_profile ?? "未确认"}</dd>
+            <dd>
+              {dashboard.scenario?.execution_profile ??
+                (control.kind === "ready"
+                  ? (control.data.runtime.runtime_binding?.execution_profile ?? "未确认")
+                  : "未确认")}
+            </dd>
           </div>
           <div>
-            <dt>模拟时钟</dt>
-            <dd>{formatTime(dashboard.scenario?.clock_origin)}</dd>
+            <dt>{isLive ? "时间基准" : "模拟时钟"}</dt>
+            <dd>{isLive ? "LIVE 服务端时间" : formatTime(dashboard.scenario?.clock_origin)}</dd>
           </div>
           <div>
             <dt>最近 TeamRun 外部副作用</dt>
@@ -1595,7 +2010,7 @@ function OperationsPage({
       <section aria-labelledby="journey-funnel-title">
         <SectionHeading
           id="journey-funnel-title"
-          kicker="DRY_RUN 经营链路"
+          kicker={`${executionMode} 经营链路`}
           title="实验、毕业决策与企业旅程"
           aside={
             journeys.kind === "ready" ? (
@@ -1693,11 +2108,13 @@ function OperationsPage({
                             ))}
                           </div>
                           <small>
-                            模拟送达账户 {numberFromRecord(
+                            {isLive ? "已送达账户" : "模拟送达账户"}{" "}
+                            {numberFromRecord(
                               graduationDecision.evidence_summary,
                               "distinct_delivered_account_count",
                             ) ?? 0}
-                            ，模拟有效业务结果 {numberFromRecord(
+                            ，{isLive ? "有效业务结果" : "模拟有效业务结果"}{" "}
+                            {numberFromRecord(
                               graduationDecision.evidence_summary,
                               "qualified_business_outcome_count",
                             ) ?? 0}
@@ -1794,7 +2211,11 @@ function OperationsPage({
           title="转正与持续批次"
           aside={
             journeys.kind === "ready" ? (
-              <span className="subtle-label">同一 DRY_RUN 模式，不会自动切换 LIVE</span>
+              <span className="subtle-label">
+                {isLive
+                  ? "同一 LIVE lineage；未授权的外发仍保持 BLOCK"
+                  : "同一 DRY_RUN 模式，不会自动切换 LIVE"}
+              </span>
             ) : undefined
           }
         />
@@ -1838,17 +2259,15 @@ function OperationsPage({
               const pinnedMemoryHash = pinnedCampaign
                 ? stringFromRecord(pinnedCampaign.statistics, ["program_memory_content_hash"])
                 : null;
-              const memoryHash = programMemory
-                ? programMemory.content_hash
-                : null;
+              const memoryHash = programMemory ? programMemory.content_hash : null;
               const expectedMemoryRef = programMemory
                 ? `memory-record:${programMemory.id}:v${programMemory.version}`
                 : null;
               const memoryPinMatches = Boolean(
                 expectedMemoryRef &&
-                  pinnedMemoryRef === expectedMemoryRef &&
-                  memoryHash &&
-                  pinnedMemoryHash === memoryHash,
+                pinnedMemoryRef === expectedMemoryRef &&
+                memoryHash &&
+                pinnedMemoryHash === memoryHash,
               );
 
               return (
@@ -1864,7 +2283,12 @@ function OperationsPage({
                     </div>
                     <div className="program-status-stack">
                       <span className="simulation-tag">
-                        <FlaskConical size={14} aria-hidden="true" /> 模拟项目
+                        {isLive ? (
+                          <ShieldCheck size={14} aria-hidden="true" />
+                        ) : (
+                          <FlaskConical size={14} aria-hidden="true" />
+                        )}
+                        {isLive ? "LIVE 项目" : "模拟项目"}
                       </span>
                       <StatusBadge value={program.status} />
                     </div>
@@ -1921,9 +2345,8 @@ function OperationsPage({
                               Program 内批次 {campaign.batch_ordinal} · {campaign.id.slice(0, 8)}
                             </span>
                             <strong>
-                              {campaignJourneyCount}/{campaign.target_count} Journey · {labelStatus(
-                                campaign.status,
-                              )}
+                              {campaignJourneyCount}/{campaign.target_count} Journey ·{" "}
+                              {labelStatus(campaign.status)}
                             </strong>
                           </div>
                         );
@@ -1935,7 +2358,8 @@ function OperationsPage({
                     <div>
                       <span>毕业证据链</span>
                       <strong>
-                        {graduationDecision?.evidence_ref_count ?? 0} 个证据引用 · {graduationDecision?.result_ref_count ?? 0} 个结果引用
+                        {graduationDecision?.evidence_ref_count ?? 0} 个证据引用 ·{" "}
+                        {graduationDecision?.result_ref_count ?? 0} 个结果引用
                       </strong>
                       <small>
                         Policy input {compactRef(graduationDecision?.policy_input_hash)}
@@ -1943,11 +2367,10 @@ function OperationsPage({
                     </div>
                     <div>
                       <span>冻结 Playbook</span>
-                      <strong>
-                        {compactRef(program.validated_playbook_lineage.content_hash)}
-                      </strong>
+                      <strong>{compactRef(program.validated_playbook_lineage.content_hash)}</strong>
                       <small>
-                        来源 Campaign {program.validated_playbook_lineage.source_campaign_refs.length} 个
+                        来源 Campaign{" "}
+                        {program.validated_playbook_lineage.source_campaign_refs.length} 个
                       </small>
                     </div>
                     <div>
@@ -1991,6 +2414,96 @@ function OperationsPage({
               );
             })}
           </div>
+        )}
+      </section>
+
+      <section aria-labelledby="verified-journeys-title">
+        <SectionHeading
+          id="verified-journeys-title"
+          kicker={`${executionMode} 只读客户视图`}
+          title="已验证 Journey 与专属页"
+          aside={
+            journeys.kind === "ready" ? (
+              <span className="subtle-label">企业硬门槛 PASS · {verifiedJourneys.length} 个</span>
+            ) : undefined
+          }
+        />
+        {journeys.kind === "loading" && (
+          <p className="empty-copy">正在同步服务端 Journey 摘要；页面详情只在选择后按需读取。</p>
+        )}
+        {journeys.kind === "error" && (
+          <p className="empty-copy">已验证 Journey 区域沿用上方旅程错误状态；修复后重新读取。</p>
+        )}
+        {journeys.kind === "ready" && verifiedJourneys.length === 0 && (
+          <StatePanel
+            kind="empty"
+            title="候选仍为 UNVERIFIED"
+            message={
+              isLive
+                ? "服务端尚未创建已验证 ProspectJourney，也未创建专属页面；official evidence proposal 不会被前端升级为客户。"
+                : "当前 DRY_RUN 范围没有企业硬门槛 PASS 的 ProspectJourney，也没有可归属的专属页面。"
+            }
+          />
+        )}
+        {journeys.kind === "ready" && verifiedJourneys.length > 0 && (
+          <div className="verified-journey-list">
+            {verifiedJourneys.map((journey) => {
+              const expanded = selectedJourney?.journeyId === journey.id;
+              return (
+                <article className="verified-journey-card" key={journey.id}>
+                  <div className="verified-journey-card-header">
+                    <div>
+                      <p className="section-kicker">企业门槛 PASS</p>
+                      <h3>{accountName(journey)}</h3>
+                    </div>
+                    <StatusBadge value={journey.status} />
+                  </div>
+                  <dl className="verified-journey-meta">
+                    <div>
+                      <dt>执行模式</dt>
+                      <dd>{journey.execution_mode}</dd>
+                    </div>
+                    <div>
+                      <dt>发送准备度</dt>
+                      <dd>{labelStatus(journey.delivery_readiness)}</dd>
+                    </div>
+                    <div>
+                      <dt>专属页</dt>
+                      <dd>
+                        {journey.personalized_page_version_id ? "已关联服务端页面版本" : "尚未创建"}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="read-only-note">
+                    <LockKeyhole size={15} aria-hidden="true" />
+                    {journey.personalized_page_version_id
+                      ? "页面仅按服务端详情与预览许可展示；前端不解析内容引用或 token。"
+                      : "Journey 已验证，但服务端尚未创建 PersonalizedPageVersion。"}
+                  </p>
+                  <button
+                    id={`operations-journey-trigger-${journey.id}`}
+                    type="button"
+                    className="secondary-button verified-journey-action"
+                    onClick={() => handleInspect(journey)}
+                    aria-expanded={expanded}
+                    aria-controls="journey-inspection-panel"
+                  >
+                    <Eye size={17} aria-hidden="true" />
+                    {expanded ? "收起 Journey 与页面" : "查看 Journey 与页面"}
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {selectedJourney && (
+          <JourneyInspectionPanel
+            state={inspection}
+            panelRef={inspectionPanelRef}
+            onClose={closeInspection}
+            onRetry={() => void loadInspection(selectedJourney)}
+          />
         )}
       </section>
 
@@ -2099,13 +2612,12 @@ function OperationsPage({
                           {memory.memory_type} · v{memory.version}
                         </strong>
                         <small>
-                          {memory.scope_type} {memory.scope_id.slice(0, 8)} · {memory.epistemic_classification}
+                          {memory.scope_type} {memory.scope_id.slice(0, 8)} ·{" "}
+                          {memory.epistemic_classification}
                         </small>
                       </span>
                       <span>
-                        <strong>
-                          {compactRef(memory.content_hash)}
-                        </strong>
+                        <strong>{compactRef(memory.content_hash)}</strong>
                         <small>
                           {memory.source_refs.length} 个来源
                           {memory.source_refs
@@ -2129,7 +2641,7 @@ function OperationsPage({
       <section aria-labelledby="provider-health-title">
         <SectionHeading
           id="provider-health-title"
-          kicker="真实 Provider 与 Mandate 预算"
+          kicker={isLive ? "LIVE Provider 与 Mandate 预算" : "模拟 Provider 与 Mandate 预算"}
           title="发送链路与预算状态"
           aside={
             <span className="scope-note">
@@ -2216,11 +2728,17 @@ function OperationsPage({
                     </tbody>
                   </table>
                 ) : (
-                  <p className="empty-copy">当前视图尚无真实发送记录；模拟账本不会计入。</p>
+                  <p className="empty-copy">
+                    {isLive
+                      ? "当前 LIVE 视图尚无真实发送记录；DRY_RUN 账本不会计入。"
+                      : "当前 DRY_RUN 视图尚无模拟发送记录；不会据此宣称真实触达。"}
+                  </p>
                 )}
                 {providerHealth.data.recent_receipts.length > 0 && (
                   <details className="receipts-details">
-                    <summary>最近 Provider 回执（{providerHealth.data.recent_receipts.length}）</summary>
+                    <summary>
+                      最近 Provider 回执（{providerHealth.data.recent_receipts.length}）
+                    </summary>
                     <ul className="receipt-list">
                       {providerHealth.data.recent_receipts.map((receipt) => (
                         <li key={`${receipt.journey_id}-${receipt.attempted_at}`}>
@@ -2304,8 +2822,8 @@ function OperationsPage({
                     <div>
                       <dt>已预留 / 笔数</dt>
                       <dd>
-                        {formatMoney(budgetStatus.data.reserved_total)} {budgetStatus.data.currency} ·{" "}
-                        {budgetStatus.data.reservation_count} 笔
+                        {formatMoney(budgetStatus.data.reserved_total)} {budgetStatus.data.currency}{" "}
+                        · {budgetStatus.data.reservation_count} 笔
                       </dd>
                     </div>
                     <div>
@@ -2345,8 +2863,10 @@ function OperationsPage({
             <span>Autopilot 页选择产品—市场组合、目标与预算后启动。</span>
           </li>
           <li>
-            <strong>查看真实 Journey</strong>
-            <span>Operations 页展示来源、选择理由、门槛与证据；数值标注 LIVE、来源与更新时间。</span>
+            <strong>{isLive ? "查看服务端确认的 Journey" : "查看模拟 Journey"}</strong>
+            <span>
+              Operations 页展示来源、选择理由、门槛与证据；当前范围明确标注为 {executionMode}。
+            </span>
           </li>
           <li>
             <strong>活动级授权 Campaign</strong>
@@ -2368,11 +2888,18 @@ function OperationsPage({
           </p>
           <p>
             <Clock3 size={15} aria-hidden="true" />
-            Provider 与预算数据每 30 秒自动刷新；失败时保留当前数据并停止自动刷新，可用右上角手动刷新。
+            Provider 与预算数据每 30
+            秒自动刷新；失败时保留当前数据并停止自动刷新，可用右上角手动刷新。
           </p>
           <p>
-            <FlaskConical size={15} aria-hidden="true" />
-            当前为 {dashboard.scope.execution_mode} 视图：模拟数据与 LIVE KPI 严格隔离。
+            {isLive ? (
+              <ShieldCheck size={15} aria-hidden="true" />
+            ) : (
+              <FlaskConical size={15} aria-hidden="true" />
+            )}
+            {isLive
+              ? "当前为 LIVE 视图：只展示服务端确认的 LIVE lineage，DRY_RUN 数据不会混入。"
+              : "当前为 DRY_RUN 视图：模拟数据与 LIVE KPI 严格隔离。"}
           </p>
         </div>
       </section>
@@ -2508,9 +3035,7 @@ function buildEvidenceChains(detail: ProspectJourneyDetail): EvidenceChain[] {
     const refs = Array.isArray(gate.evidence_refs)
       ? gate.evidence_refs.filter((item): item is string => typeof item === "string")
       : [];
-    const target = chainRefs.findIndex((chainRefSet) =>
-      refs.some((ref) => chainRefSet.has(ref)),
-    );
+    const target = chainRefs.findIndex((chainRefSet) => refs.some((ref) => chainRefSet.has(ref)));
     if (target >= 0) chains[target].gates.push(gate);
   }
   return chains.filter((chain) => chain.evidence.length > 0 || chain.gates.length > 0);
@@ -2572,7 +3097,9 @@ function EvidenceChainSection({ detail }: { detail: ProspectJourneyDetail }) {
                       <span className="mono-label">
                         {stringFromRecord(evidence, ["scope", "predicate"]) ?? "EVIDENCE"}
                       </span>
-                      <strong>{excerpt ? truncate(excerpt, 96) : (ref ? "证据已入库" : "证据对象")}</strong>
+                      <strong>
+                        {excerpt ? truncate(excerpt, 96) : ref ? "证据已入库" : "证据对象"}
+                      </strong>
                       <small>
                         {stringFromRecord(evidence, ["provider_name", "source_type"]) ?? "未知来源"}
                         {numberFromRecord(evidence, "confidence") != null
@@ -2595,6 +3122,106 @@ function EvidenceChainSection({ detail }: { detail: ProspectJourneyDetail }) {
   );
 }
 
+function JourneyPageVersions({ detail }: { detail: ProspectJourneyDetail }) {
+  if (detail.page_versions.length === 0) {
+    return (
+      <div className="journey-page-versions" aria-labelledby="journey-pages-title">
+        <div>
+          <p className="section-kicker">客户专属页</p>
+          <h3 id="journey-pages-title">尚未创建页面版本</h3>
+        </div>
+        <p className="empty-copy">
+          服务端尚未为这个 Journey 创建 PersonalizedPageVersion；候选或 Journey
+          状态不会被前端解释成页面。
+        </p>
+      </div>
+    );
+  }
+
+  const pages = [...detail.page_versions].sort((left, right) => right.version - left.version);
+  return (
+    <div className="journey-page-versions" aria-labelledby="journey-pages-title">
+      <div className="journey-page-heading">
+        <div>
+          <p className="section-kicker">客户专属页</p>
+          <h3 id="journey-pages-title">受控页面版本</h3>
+        </div>
+        <span className="subtle-label">只读 · {pages.length} 个版本</span>
+      </div>
+      <div className="journey-page-list">
+        {pages.map((page) => {
+          const previewUrl = controlledPreviewUrl(page);
+          const current = detail.personalized_page_version_id === page.id;
+          return (
+            <article className="journey-page-card" key={page.id}>
+              <div className="journey-page-card-header">
+                <div>
+                  <span className="mono-label">页面 v{page.version}</span>
+                  <strong>{page.template_version || "模板版本未返回"}</strong>
+                </div>
+                <div className="journey-page-badges">
+                  {current && <span className="current-page-label">当前版本</span>}
+                  <StatusBadge value={page.status} />
+                </div>
+              </div>
+              <dl className="journey-page-meta">
+                <div>
+                  <dt>版本</dt>
+                  <dd>v{page.version}</dd>
+                </div>
+                <div>
+                  <dt>模板</dt>
+                  <dd>{page.template_version || "未返回"}</dd>
+                </div>
+                <div>
+                  <dt>状态</dt>
+                  <dd>{labelStatus(page.status)}</dd>
+                </div>
+                <div>
+                  <dt>有效期</dt>
+                  <dd>{formatTime(page.expires_at)}</dd>
+                </div>
+              </dl>
+              <div className="controlled-page-row">
+                <span
+                  className={
+                    page.public_access ? "controlled-page-label warning" : "controlled-page-label"
+                  }
+                >
+                  {page.public_access ? (
+                    <AlertTriangle size={15} aria-hidden="true" />
+                  ) : (
+                    <LockKeyhole size={15} aria-hidden="true" />
+                  )}
+                  {page.public_access ? "公开状态异常" : "受控预览 · 非公开"}
+                </span>
+                {previewUrl ? (
+                  <a
+                    className="secondary-button journey-preview-link"
+                    href={previewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`在新窗口预览 ${accountName(detail)} 专属页 v${page.version}`}
+                  >
+                    <ExternalLink size={16} aria-hidden="true" />
+                    新窗口预览
+                  </a>
+                ) : (
+                  <span className="preview-unavailable">
+                    {page.status !== "READY"
+                      ? "页面未处于 READY，暂不提供预览。"
+                      : "服务端未授权预览；前端不会使用内容引用拼接地址。"}
+                  </span>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function JourneyInspectionPanel({
   state,
   panelRef,
@@ -2613,6 +3240,13 @@ function JourneyInspectionPanel({
       aria-labelledby="journey-inspection-title"
       ref={panelRef}
       tabIndex={-1}
+      aria-keyshortcuts="Escape"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          onClose();
+        }
+      }}
     >
       <div className="inspection-header">
         <div>
@@ -2630,14 +3264,21 @@ function JourneyInspectionPanel({
         <StatePanel kind="loading" title="正在读取 Journey" message="同步详情与持久时间线。" />
       )}
       {state.kind === "error" && (
-        <StatePanel kind="error" title="Journey 详情暂不可用" message={state.message} onRetry={onRetry} />
+        <StatePanel
+          kind="error"
+          title="Journey 详情暂不可用"
+          message={state.message}
+          onRetry={onRetry}
+        />
       )}
       {state.kind === "ready" && (
         <div className="inspection-content">
           <dl className="inspection-summary">
             <div>
               <dt>旅程状态</dt>
-              <dd><StatusBadge value={state.data.detail.status} /></dd>
+              <dd>
+                <StatusBadge value={state.data.detail.status} />
+              </dd>
             </div>
             <div>
               <dt>企业硬门槛</dt>
@@ -2645,7 +3286,9 @@ function JourneyInspectionPanel({
             </div>
             <div>
               <dt>机会排序分</dt>
-              <dd>{state.data.detail.account_match_score} · {state.data.detail.priority_band}</dd>
+              <dd>
+                {state.data.detail.account_match_score} · {state.data.detail.priority_band}
+              </dd>
             </div>
             <div>
               <dt>发送准备度</dt>
@@ -2653,11 +3296,16 @@ function JourneyInspectionPanel({
             </div>
             <div>
               <dt>证据 / 门槛</dt>
-              <dd>{state.data.detail.evidence_objects.length} / {state.data.detail.gate_results.length}</dd>
+              <dd>
+                {state.data.detail.evidence_objects.length} /{" "}
+                {state.data.detail.gate_results.length}
+              </dd>
             </div>
             <div>
               <dt>未知项 / 风险</dt>
-              <dd>{state.data.detail.unknowns.length} / {state.data.detail.risks.length}</dd>
+              <dd>
+                {state.data.detail.unknowns.length} / {state.data.detail.risks.length}
+              </dd>
             </div>
           </dl>
 
@@ -2674,6 +3322,8 @@ function JourneyInspectionPanel({
 
           <EvidenceChainSection detail={state.data.detail} />
 
+          <JourneyPageVersions detail={state.data.detail} />
+
           <div className="journey-timeline-block">
             <div>
               <p className="section-kicker">持久时间线</p>
@@ -2689,7 +3339,9 @@ function JourneyInspectionPanel({
                     <div>
                       <span>{timelineTypeLabels[entry.resource_type] ?? entry.resource_type}</span>
                       <strong>{timelineSummary(entry)}</strong>
-                      <small>{formatTime(entry.occurred_at)} · {compactRef(entry.resource_id, 12)}</small>
+                      <small>
+                        {formatTime(entry.occurred_at)} · {compactRef(entry.resource_id, 12)}
+                      </small>
                     </div>
                   </li>
                 ))}
@@ -2698,7 +3350,8 @@ function JourneyInspectionPanel({
           </div>
           <p className="read-only-note">
             <ShieldCheck size={15} aria-hidden="true" />
-            排序分仅用于资源排序，不表示采购或成交概率；详情与时间线均按执行模式和 Scenario 精确读取。
+            排序分仅用于资源排序，不表示采购或成交概率；详情与时间线均按执行模式和 Scenario
+            精确读取。
           </p>
         </div>
       )}
@@ -2821,10 +3474,7 @@ function HandoffsPage({
     }
   };
 
-  const executeHandoffCommand = (
-    handoff: Handoff,
-    action?: HandoffResolutionAction,
-  ) => {
+  const executeHandoffCommand = (handoff: Handoff, action?: HandoffResolutionAction) => {
     if (!canHandle || pendingHandoffId) return;
     mutationController.current?.abort();
     const controller = new AbortController();
@@ -3000,7 +3650,8 @@ function HandoffsPage({
               const choices = resolutionChoices(handoff);
               const selectedAction = selectedResolution[handoff.id] ?? choices[0];
               const assignedToCurrentUser =
-                handoff.assigned_to_id !== null && String(handoff.assigned_to_id) === String(actorId);
+                handoff.assigned_to_id !== null &&
+                String(handoff.assigned_to_id) === String(actorId);
               const commandPending = pendingHandoffId === handoff.id;
               return (
                 <article
@@ -3059,7 +3710,9 @@ function HandoffsPage({
                         aria-expanded={selectedJourney?.journeyId === handoff.journey_id}
                         aria-controls={handoff.journey_id ? "journey-inspection-panel" : undefined}
                       >
-                        {selectedJourney?.journeyId === handoff.journey_id ? "收起旅程" : "查看旅程"}
+                        {selectedJourney?.journeyId === handoff.journey_id
+                          ? "收起旅程"
+                          : "查看旅程"}
                       </button>
 
                       {!canHandle && (
@@ -3178,11 +3831,7 @@ export default function App() {
   const [identity, setIdentity] = useState<IdentityState>({ kind: "checking" });
 
   const selectOrganizationContext = useCallback(
-    async (
-      organizationId: string,
-      organizations: GrowthOrganization[],
-      signal?: AbortSignal,
-    ) => {
+    async (organizationId: string, organizations: GrowthOrganization[], signal?: AbortSignal) => {
       setGrowthOrganization(organizationId);
       setState(initialState);
       const context = await getGrowthOrganizationContext(signal);

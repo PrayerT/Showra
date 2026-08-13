@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   acceptGrowthHandoff,
+  authorizeLiveResearchMandate,
   clearGrowthSession,
   getBudgetStatusView,
   getGrowthControlPlaneView,
@@ -451,6 +452,44 @@ test("adds organization, idempotency, and If-Match headers to typed writes", asy
     body: { daily_delivery_limit: 5 },
   });
   expect(requests[1].headers.get("If-Match")).toBe('"3"');
+});
+
+test("authorizes LIVE research through its empty-body endpoint without using DRY_RUN start", async () => {
+  const requests: Array<{ path: string; method: string; headers: Headers; body: unknown }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({
+        path: new URL(input.toString(), "http://growth.test").pathname,
+        method: init?.method ?? "GET",
+        headers: new Headers(init?.headers),
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+      return jsonResponse({
+        mandate: { id: "live-mandate-1", execution_mode: "LIVE" },
+        runtime_binding: { id: "live-binding-1", execution_mode: "LIVE" },
+        command: { id: "live-command-1", status: "PENDING" },
+        team_run_ref: "team-run:live-1",
+        runtime_lane: "AGENT_LED_LIVE_RESEARCH_V2",
+      });
+    }),
+  );
+
+  const result = await authorizeLiveResearchMandate(
+    "live-mandate-1",
+    "authorize-live-research-1",
+  );
+
+  expect(result.runtime_lane).toBe("AGENT_LED_LIVE_RESEARCH_V2");
+  expect(result.runtime_binding.execution_mode).toBe("LIVE");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({
+    path: "/api/v1/growth/growth-mandates/live-mandate-1/authorize-live-research",
+    method: "POST",
+    body: {},
+  });
+  expect(requests[0].headers.get("Idempotency-Key")).toBe("authorize-live-research-1");
+  expect(requests[0].path).not.toContain("authorize-and-start");
 });
 
 test("fails closed before sending a business request without organization context", async () => {
