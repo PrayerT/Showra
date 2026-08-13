@@ -7,6 +7,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = BASE_DIR.parent.parent
 
 env = environ.Env(
+    SHOWRA_ENV=(str, "development"),
     SHOWRA_DEBUG=(bool, False),
     SHOWRA_ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1", "10.0.2.2"]),
     SHOWRA_CORS_ALLOWED_ORIGINS=(list, ["http://localhost:3000", "http://localhost:5173"]),
@@ -18,7 +19,11 @@ SECRET_KEY = env(
     default="unsafe-development-key-change-before-production-32-bytes",
 )
 DEBUG = env("SHOWRA_DEBUG")
+SHOWRA_ENV = env("SHOWRA_ENV").strip().lower()
 ALLOWED_HOSTS = list(dict.fromkeys([*env("SHOWRA_ALLOWED_HOSTS"), "10.0.2.2"]))
+
+if SHOWRA_ENV == "production" and SECRET_KEY.startswith("unsafe-development-key"):
+    raise RuntimeError("SHOWRA_SECRET_KEY must be explicitly configured in production")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -91,7 +96,18 @@ TIME_ZONE = "Asia/Shanghai"
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+if SHOWRA_ENV == "production":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    USE_X_FORWARDED_HOST = True
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = env.int("SHOWRA_SECURE_HSTS_SECONDS", default=3600)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+    SECURE_HSTS_PRELOAD = False
 
 CORS_ALLOWED_ORIGINS = env("SHOWRA_CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_HEADERS = (

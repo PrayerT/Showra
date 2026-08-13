@@ -9,6 +9,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = BASE_DIR.parent.parent
 
 env = environ.Env(
+    GROWTH_ENV=(str, "development"),
     GROWTH_DEBUG=(bool, False),
     GROWTH_ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1"]),
     GROWTH_CORS_ALLOWED_ORIGINS=(list, ["http://localhost:5174"]),
@@ -41,7 +42,11 @@ SECRET_KEY = env(
     default="unsafe-growth-development-key-change-before-production",
 )
 DEBUG = env("GROWTH_DEBUG")
+GROWTH_ENV = env("GROWTH_ENV").strip().lower()
 ALLOWED_HOSTS = env("GROWTH_ALLOWED_HOSTS")
+
+if GROWTH_ENV == "production" and SECRET_KEY.startswith("unsafe-growth-development-key"):
+    raise RuntimeError("GROWTH_SECRET_KEY must be explicitly configured in production")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -154,7 +159,18 @@ TIME_ZONE = "Asia/Shanghai"
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+if GROWTH_ENV == "production":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    USE_X_FORWARDED_HOST = True
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = env.int("GROWTH_SECURE_HSTS_SECONDS", default=3600)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+    SECURE_HSTS_PRELOAD = False
 
 CORS_ALLOWED_ORIGINS = env("GROWTH_CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key", "x-organization-id")

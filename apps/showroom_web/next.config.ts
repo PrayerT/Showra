@@ -5,6 +5,7 @@ const publicApiProxyBase = process.env.SHOWRA_PUBLIC_API_PROXY_BASE_URL?.replace
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  output: "standalone",
   allowedDevOrigins: ["127.0.0.1", "localhost", "192.168.31.32"],
   async rewrites() {
     if (!publicApiProxyBase) return [];
