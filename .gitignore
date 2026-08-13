@@ -37,8 +37,16 @@ apps/mobile_flutter/ios/Flutter/ephemeral/
 .data/
 
 # Local test and review artifacts
+.tmp/
 .playwright-mcp/
 playwright-report/
 test-results/
 artifacts/
 celerybeat-schedule*
+/admin-overview.png
+/admin-products.png
+/growth-autopilot.png
+/growth-dashboard.png
+/showroom-home.png
+/showroom-home2.png
+/showroom-targeted-page.png
