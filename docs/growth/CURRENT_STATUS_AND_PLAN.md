@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-14 02:26 CST（UTC+08:00）
+更新时间：2026-08-14 13:31 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -10,8 +10,8 @@
 
 ## 0. 当前结论
 
-Showra Catalog 的粉末冶金测试企业、50 个批量产品、自动分类、图片生成/审核和发布链已经可用；另有
-一个产品事实较完整的黄金产品可供 Growth 使用。Showra Growth 已完成生产等价 DRY_RUN 的产品组合
+Showra Catalog 的粉末冶金主演示企业、54 个活跃产品、1 个归档产品、自动分类、图片生成/审核和发布链
+已经可用。Showra Growth 已完成生产等价 DRY_RUN 的产品组合
 扫描、实验、转正、持续 GrowthProgram、Journey、模拟送达、行为、跟进、抑制和 Handoff 闭环，也已
 完成 PostgreSQL、Temporal、模式隔离、Replay、Worker 恢复及三页面 Web 控制面的主要基础。
 
@@ -33,12 +33,26 @@ AccountResearcher 自主搜索
 
 - 2026-08-14 已在当前阿里云账号的 `cn-beijing` 完成 Showra 专用有限 Pilot 上线：Catalog、Growth、
   InvenTree 三套物理独立 PostgreSQL RDS，专用 ARM64 ECS/EIP、私有 Release/Media OSS、6 个独立
-  HTTPS Host 和 15 个容器均已运行。Catalog `110` 个产品/`325` 个媒体文件、Growth `4` 个组织、
+  HTTPS Host 和 15 个容器均已运行。第二套重复验收租户清理后，Catalog 为 `1` 个主演示组织、`55`
+  个产品/`163` 个媒体文件，Growth 为 `3` 个组织（主演示组织加 2 个技术探针组织），
   InvenTree `2` 个 Part/`1` 个 StockItem 已迁移；真实 ECS 重启后 6 个公网探针约 15 秒内全部恢复
   `200`，关键容器健康检查全绿。Foundation/Data/Runtime 三个 OpenTofu plan 均无漂移，既有其他项目
   资源未被引用或修改。Growth 的模型、长期 Agent Worker、自动 dispatch、LIVE page、canonical
   Journey、SMTP 与真实发送继续关闭，客户侧副作用为 `0`；这证明三产品基础服务上线，不证明甲方
   真实 Growth Pilot 已验收。TableStore state lock、KMS/实例角色、HA/ALB/SLS 与浏览器视觉验收仍未完成。
+- 2026-08-14 已清理误作为第二套演示公司的重复 Catalog/Growth 租户：先为 Catalog RDS 创建可用手工
+  全量快照 `3118798158`、为 Growth RDS 创建可用手工全量快照 `3118798181`，再把旧
+  supervisor-less LIVE Shadow binding `27f817ef-cb16-48b9-820a-b12dfa47bc75` 经专用退休通道闭合为
+  `STOPPED`、撤销 Mandate，确认 Temporal signal 和客户侧副作用均为 `0`。随后事务性删除 Growth
+  `1,480` 行与 Catalog `1,688` 行，并清理该重复租户独占的 `104` 个媒体文件（`338,287,517` bytes）；
+  `admin@jiaguang.cn` 已迁移为主演示组织 `EDITOR`。复验主演示 Catalog 仍为 `55` 产品、`163/163`
+  媒体文件可读、`54` 个推广档案、`5` 个页面和 `1` 套 WMS 映射；主演示 Growth 仍为
+  `ACTIVE / RUNNING`、`55` 个 PortfolioReadModel、`23` 个 ProductSnapshot、`48` 个 TeamRun，LIVE
+  DeliveryAttempt/SMTP ledger 仍均为 `0`。清理过程中发现并修复 legacy retirement 在 PostgreSQL
+  nullable reverse join 上的 `FOR UPDATE` 范围错误；完整门禁复跑还暴露了随机 UUID 数字段被误判为
+  电话号码的既有不稳定点，现已只豁免标准 UUID component、继续扫描其余 identifier 文本。两个边界的
+  定向回归合计 `11 passed`；最终完整 Growth 门禁为后端 `2678 passed / 294 skipped`、Web
+  `32 passed`，并通过 Ruff、格式、迁移漂移、类型检查与生产构建。
 - 2026-08-12 已按甲方最新口径完成最短真实 Demo 链：正式 LIVE Study
   `b03b5470-b966-485c-a1b7-46b96736440c` 的 CNInfo 搜索产出候选
   `1488edee-4786-4745-9f08-bf0f62360df3`（扬州海昌新材股份有限公司），并从公开半年报

@@ -1,6 +1,6 @@
 # Showra 阿里云实际部署台账
 
-更新时间：2026-08-14 02:26 CST（UTC+08:00）
+更新时间：2026-08-14 13:31 CST（UTC+08:00）
 状态：`PILOT_ONLINE / ACCEPTANCE_PASSED / ZERO_EXTERNAL_SEND`
 地域：华北 2（北京）`cn-beijing`
 
@@ -89,8 +89,9 @@ Release 与 Catalog media Bucket 均为 private、禁止公共访问、AES256、
 Temporal、InvenTree Server/Worker/Proxy/Redis。Catalog、Growth、InvenTree、三个 Redis 与 Temporal
 均有容器健康检查；所有容器使用 `restart: always`，宿主机已启用 `podman-restart.service`。
 
-数据迁移后的只读计数为：Catalog `2` 个组织、`110` 个产品、`325` 个媒体文件；Growth `4` 个组织、
-`111` 条 migration；InvenTree `777` 条 migration、`2` 个 Part、`1` 个 StockItem。Catalog 当前公开
+重复验收租户清理后的只读计数为：Catalog `1` 个主演示组织、`55` 个产品、`163` 个媒体文件；Growth
+`3` 个组织（主演示组织加 2 个技术探针组织）、`111` 条 migration；InvenTree `777` 条 migration、
+`2` 个 Part、`1` 个 StockItem。Catalog 当前公开
 catalog API 数量仍为 `0`，所以这只证明数据与管理服务上线，不表示已有产品目录被公开发布。
 
 ## 5. 当前验证证据
@@ -110,8 +111,23 @@ catalog API 数量仍为 `0`，所以这只证明数据与管理服务上线，�
 - Release Bucket 的 `2026-08-14-initial` 版本包含 17 个非密钥发布文件及逐文件 SHA-256 manifest；
   曾短暂上传的 runtime secret object 已清除全部版本，当前 `runtime-secrets/` 对象版本数为 `0`。
 - Growth 真实第三方邮件、消息、表单和 Provider send 均为 `0`。
+- 清理第二套重复租户前已创建并核验两份可用手工全量快照：Catalog RDS backup
+  `3118798158`、Growth RDS backup `3118798181`，均为 `Success / IsAvail=1 / MetaStatus=OK`；媒体仍可
+  从私有 Release Bucket 的 `releases/2026-08-14-initial/catalog-media.tar.gz` 恢复。
+- 已删除 Catalog 重复组织 `f3718e4c-9083-5125-8149-0c8873388d0b` 与对应 Growth 重复组织
+  `33c9dd15-b3e8-4c13-a4b1-94785529ecb6`：Growth 删除 `1,480` 行，Catalog 删除 `1,688` 行，另删除
+  `104` 个重复租户独占媒体文件（`338,287,517` bytes）。主演示组织 ID、产品、媒体、页面、WMS、
+  Growth binding 和业务账本复验均未变化；临时停用的用户触发器已全部恢复，数据库内 disabled user
+  trigger 数为 `0`。
+- legacy LIVE Shadow retirement 的 PostgreSQL nullable reverse join 锁范围修复已同步到 Growth API、
+  Worker 与未来重建使用的本地镜像 `localhost/showra/growth-api:pilot-arm64`；补丁文件 SHA-256 为
+  `40fec52914014ff02c671e8813072c63629f0fd4fb057574e011cc0abe106650`，原镜像保留为
+  `pilot-arm64-pre-tenant-cleanup-fix`。完整门禁复跑发现随机 UUID component 偶发被 PII gate 当成电话，
+  对应修复文件 SHA-256 为
+  `d4ccf4fa9dcbf65d6783026f51f7aa765029b28e557d2ff743acc3af13a44695`；UUID 之外的个人数据扫描保持不变。
+  两处修复均已同步运行容器和未来重建镜像，部署后 6 个公网入口再次全部返回 `200`。
 
-本轮完整本地门禁结果：Growth 后端 `2677 passed / 294 skipped`，Growth Web `32` 个测试通过，并通过
+本轮最终完整本地门禁结果：Growth 后端 `2678 passed / 294 skipped`，Growth Web `32` 个测试通过，并通过
 Ruff、迁移漂移、类型检查和 build；Catalog 后端 `281 passed / 4 skipped`，通过 Ruff、格式和迁移漂移；
 Showroom Web `17` 个测试通过，三个 Web 均通过类型检查和 build；Flutter `14` 个测试通过。浏览器技能
 运行时没有可用浏览器实例，因此没有执行 375/768/1024/1440 的真实浏览器截图与交互验收；HTTP、构建
