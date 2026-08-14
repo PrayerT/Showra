@@ -46,6 +46,7 @@ from market_research.services import (
     issue_search_provider_admission,
     reserve_production_search_dispatch,
 )
+from providers.pii_safety import contains_personal_data_in_identifier
 from tests.test_market_research_ledger import (
     HASH_A,
     _binding,
@@ -79,6 +80,17 @@ def test_canonical_search_operation_key_does_not_treat_uuid_digits_as_phone(
 ) -> None:
     assert _validated_canonical_search_operation_key(operation_key) == operation_key
     assert _validated_tenant_operation_ref(operation_key) == operation_key
+
+
+def test_identifier_pii_gate_ignores_uuid_components_but_not_adjacent_phone() -> None:
+    uuid_with_phone_like_digits = "79e382c5-0020-4273-91dd-b3a42732ea49"
+
+    assert not contains_personal_data_in_identifier(
+        f"no-result-successor:{uuid_with_phone_like_digits}:attempt:1"
+    )
+    assert contains_personal_data_in_identifier(
+        f"no-result-successor:{uuid_with_phone_like_digits}:phone:13800138000"
+    )
 
 
 @pytest.mark.parametrize(

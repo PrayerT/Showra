@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import threading
 from copy import deepcopy
 from datetime import timedelta
 
@@ -71,6 +72,15 @@ from tests.test_market_research_ledger import (
 pytestmark = pytest.mark.django_db(transaction=True)
 
 _V2_RECEIPT_HMAC_DOMAIN = b"showra-live-account-discovery-result-v2\0"
+
+
+def _wait_for_quota_window_headroom(*, minimum_seconds: float = 20.0) -> None:
+    """Avoid crossing the real minute boundary while constructing the V2 graph."""
+
+    now = timezone.now()
+    remaining_seconds = 60.0 - now.second - (now.microsecond / 1_000_000)
+    if remaining_seconds < minimum_seconds:
+        threading.Event().wait(remaining_seconds + 0.1)
 
 
 class _V2ReceiptVerifier:
@@ -166,6 +176,7 @@ def _v2_query(study, binding) -> LiveAccountDiscoveryQueryV2:
 
 
 def _v2_graph(slug: str):
+    _wait_for_quota_window_headroom()
     organization = _organization(slug)
     binding = _discovery_binding(organization)
     now = timezone.now()

@@ -241,15 +241,23 @@ def _fail_drained_search_runs(
             "a RESERVED or RUNNING source-fetch attempt prevents retirement",
         )
     now = timezone.now()
-    if (
+    locked_lease_ids = tuple(
         LiveShadowTenantAccessLease.objects.select_for_update()
-        .filter(
+        .filter(search_run_id__in=run_ids)
+        .values_list("id", flat=True)
+    )
+    if (
+        # The revocation/scope-audit predicates add nullable reverse joins.
+        # Lock the lease rows in the simple query above, then evaluate those
+        # joins without FOR UPDATE: PostgreSQL rejects locking the nullable
+        # side of an outer join.
+        LiveShadowTenantAccessLease.objects.filter(
+            id__in=locked_lease_ids,
             search_run_id__in=run_ids,
             expires_at__gt=now,
             revocation__isnull=True,
             scope_audit__isnull=True,
-        )
-        .exists()
+        ).exists()
     ):
         _fail(
             "LEGACY_LIVE_SHADOW_RETIREMENT_ACCESS_LEASE_ACTIVE",

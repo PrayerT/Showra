@@ -91,6 +91,10 @@ _USCC_VALUES = {character: index for index, character in enumerate(_USCC_ALPHABE
 _USCC_WEIGHTS = (1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28)
 _USCC_PATTERN = re.compile(rf"^[{_USCC_ALPHABET}]{{18}}$")
 _UUID_V4_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+_UUID_IDENTIFIER_COMPONENT = re.compile(
+    rf"(?<![0-9a-f]){_UUID_V4_PATTERN}(?![0-9a-f])",
+    re.IGNORECASE,
+)
 _SAFE_OPAQUE_IDENTIFIER = re.compile(
     r"^(?:"
     r"dss1:[a-f0-9]{24}:[A-Za-z0-9_-]{43}|"
@@ -166,7 +170,11 @@ def contains_personal_data_in_identifier(value: str) -> bool:
 
     if _SAFE_OPAQUE_IDENTIFIER.fullmatch(value):
         return False
-    categories = set(redact_personal_data(value).categories)
+    # UUID components are server-owned opaque identifiers.  Scan every other
+    # component normally so a phone number next to a UUID remains blocked,
+    # while random UUID digits cannot intermittently look like a phone number.
+    scan_value = _UUID_IDENTIFIER_COMPONENT.sub("uuid", value)
+    categories = set(redact_personal_data(scan_value).categories)
     return bool(categories - _PHONE_CATEGORIES - {"CONTACT_LABEL"}) or bool(
         categories & _PHONE_CATEGORIES
     )

@@ -233,7 +233,7 @@ def test_legacy_retirement_fails_each_drained_running_search_run(
         def __init__(self, values=()):
             self.values = list(values)
 
-        def select_for_update(self):
+        def select_for_update(self, **_kwargs):
             return self
 
         def filter(self, **_kwargs):
@@ -241,6 +241,11 @@ def test_legacy_retirement_fails_each_drained_running_search_run(
 
         def order_by(self, *_fields):
             return self.values
+
+        def values_list(self, field, *, flat=False):
+            assert field == "id"
+            assert flat
+            return [item.id for item in self.values]
 
         def exists(self):
             return bool(self.values)
