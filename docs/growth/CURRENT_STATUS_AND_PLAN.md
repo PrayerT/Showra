@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-14 13:31 CST（UTC+08:00）
+更新时间：2026-08-14 15:48 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -220,14 +220,17 @@ AccountResearcher 自主搜索
 | 项目 | 当前值 |
 | --- | --- |
 | 分支 | `main` |
-| 本地 HEAD | `0f83c98 fix(growth): adapt tests to PostgreSQL schema guards` |
-| `origin/main` | 本地领先 36 个提交 |
-| 已跟踪但未提交的路径 | 54：本次 Agent-led 控制面、资格门、Provider、运行脚本、测试与续接台账改动 |
-| 未跟踪路径 | 88：Supervisor/ProductTruth/Team V2、六 Agent、SourceVerifier runtime、locator、official bridge、验收器及聚焦测试 |
+| 本地 HEAD | `d65c708 docs(infra): record duplicate tenant cleanup` |
+| `origin/main` | 与本地一致（fetch 复核后 ahead `0` / behind `0`，已全部推送） |
+| 已跟踪但未提交的路径 | 0 |
+| 未跟踪路径 | 0 |
 | 本次删除 | 0 |
 
-P0 基线风险已解除：Growth 实现、验收文档、脚本和契约已按可审查边界提交，工作树可 review、bisect、
-回退。整理提交时必须按可审查边界提交，不能使用 reset、checkout 或清理命令覆盖现有工作。
+P0 基线风险已解除：Growth 实现、验收文档、脚本和契约已按可审查边界提交，并已全部推送到
+`origin/main`；当前工作树干净，可 review、bisect、回退。此前 36 个本地领先提交（含 2026-08-13/14
+的 Catalog 托管库存与批量采集、Showroom 三产品营销体验、Growth canonical live research 管线与 Web
+操作入口、阿里云隔离 Pilot 基础设施/镜像/部署栈/验收记录、租户退休加固与重复租户清理）现已同步
+远端。后续整理提交仍必须按可审查边界提交，不能使用 reset、checkout 或清理命令覆盖现有工作。
 
 当前已推送的关键提交：
 
@@ -238,6 +241,18 @@ P0 基线风险已解除：Growth 实现、验收文档、脚本和契约已按�
 | `8dfb137` | Portfolio Autopilot 规格 |
 | `313b806` | Catalog 粉末冶金企业、产品与生成鲁棒性 |
 | `1f4ab5c` | Catalog 图片批量审核 |
+| `d4510e7` | Catalog 托管库存与批量采集 |
+| `f61ce8b` | Showroom 三产品营销体验 |
+| `9dbbfd9` | Growth canonical live research 管线 |
+| `1aa1f93` | Growth Web live research 操作入口 |
+| `8c9448b` | 阿里云专用 Pilot 基础设施方案 |
+| `c0d2e40` | 阿里云隔离 Pilot 基础与三套 RDS 部署 |
+| `1d6d10b` | 生产可部署应用镜像 |
+| `5e2d58d` | 隔离 Pilot 运行时 provision |
+| `0b07301` | 生产 Pilot 部署栈 |
+| `9d11263` | Pilot 生产上线验收记录 |
+| `d650e7d` | 租户退休保护加固（nullable reverse join `FOR UPDATE` 修复） |
+| `d65c708` | 重复演示租户清理记录与台账更新 |
 
 ### 1.2 2026-08-08 本机冒烟结果
 
@@ -270,6 +285,10 @@ P0 基线风险已解除：Growth 实现、验收文档、脚本和契约已按�
 以下数据来自 2026-08-08 对当前 Catalog 本地数据库的只读查询。当前开发配置实际使用
 `services/api/db.sqlite3`，不是 PostgreSQL；范围为 `PM-BATCH-*` 与
 `PM-GEROTOR-001`：
+
+> 2026-08-14 续接注：当前权威业务数据已迁移到 §0 记录的阿里云生产 Pilot 部署（主演示组织、
+> `55` 产品/`163` 媒体文件、`54` 推广档案、`5` 页面、`1` 套 WMS 映射）。本节以下数字是
+> 2026-08-08 本地开发库的历史快照，仅用于回看当时边界，不再代表当前真实状态。
 
 | 指标 | 当前值 | 解释 |
 | --- | ---: | --- |
@@ -309,6 +328,11 @@ Catalog 尚未完成或不能宣称：
 
 以下是 2026-08-08 当前开发数据库的只读统计。它反映本机开发运行累计对象，不是单次验收样本，也不
 是甲方真实业务 KPI：
+
+> 2026-08-14 续接注：当前权威 LIVE 业务数据已迁移到 §0 记录的阿里云生产 Pilot 部署（Growth `3` 个
+> 组织、`55` 个 PortfolioReadModel、`23` 个 ProductSnapshot、`48` 个 TeamRun，LIVE
+> DeliveryAttempt/SMTP ledger 均为 `0`）。本节以下数字是 2026-08-08 本机开发库的历史统计，不再
+> 代表当前真实状态。
 
 | 聚合 | 当前数量与状态 |
 | --- | --- |
@@ -1285,7 +1309,7 @@ evidence、通用多 Provider 研究和下游 Canary 尚未重新估算；在契
 
 | 风险/依赖 | 当前处理 |
 | --- | --- |
-| 工作树未提交且范围很大 | 当前重新出现：54 个 tracked 修改、88 个 untracked 路径；定向门禁全绿，但仍需按 ProductTruth、Team runtime、Verifier/Provider、控制面/文档拆分审查与提交 |
+| 工作树未提交且范围很大 | 已解除（2026-08-14）：此前 54 个 tracked 修改与 88 个 untracked 路径已按可审查边界全部提交并推送到 `origin/main`，当前工作树干净 |
 | API health 元数据仍显示 `phase: slice-2` | 视为已知监控缺陷；在 Pilot 验收前改成稳定版本/能力字段 |
 | 发现 Agent 自证 | 拆成 AccountResearcher 与 SourceVerifier；最终资格由确定性服务授予 |
 | 搜索摘要被当事实 | 只进入 UNVERIFIED；必须有独立复取 receipt |
