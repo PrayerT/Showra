@@ -368,14 +368,23 @@ def build_django_live_research_team_port_v2() -> LiveResearchTeamRuntimePortV1:
             "production LIVE research Agent input projection factory is not wired"
         )
     projection = projection_factory()
+    from providers.doubao_loader import doubao_web_search_enabled
+
+    from .live_research_doubao_search import (
+        build_live_research_doubao_search_executor_v1,
+    )
     from .live_research_official_search import (
         build_live_research_official_search_executor_v1,
     )
 
     official_search_executor = build_live_research_official_search_executor_v1()
+    doubao_search_executor = (
+        build_live_research_doubao_search_executor_v1() if doubao_web_search_enabled() else None
+    )
     port = live_research_team_production.build_django_live_research_team_port_v2(
         agent_input_projection_service=projection,
         official_search_executor=official_search_executor,
+        doubao_search_executor=doubao_search_executor,
     )
     required_methods = (
         "admit_run",
