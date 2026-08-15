@@ -819,3 +819,16 @@ def test_catalog_page_provider_registry_mode_and_shadow_conformance() -> None:
         with pytest.raises(ProviderRegistryError) as shadow:
             shadow_registry.register_page(live_provider)
         assert shadow.value.code == "LIVE_SHADOW_NON_SEARCH_PROVIDER_FORBIDDEN"
+
+
+def test_catalog_base_url_allows_explicit_plain_http_host() -> None:
+    provider = CatalogShowraPageProvider(
+        execution_mode=ExecutionMode.LIVE,
+        catalog_organization_id=CATALOG_ORGANIZATION_ID,
+        base_url="http://catalog-api:8000/api/v1",
+        token_provider=_TokenProvider(),
+        plain_http_allowed_hosts=frozenset(("catalog-api",)),
+        transport=httpx.MockTransport(lambda _request: _json_response(201, _create_result())),
+    )
+    assert provider._base_url == "http://catalog-api:8000/api/v1"
+    provider.close()

@@ -136,13 +136,18 @@ class CatalogShowraPageProvider:
         timeout_seconds: float = 10.0,
         tls_required: bool = False,
         max_response_bytes: int = MAX_RESPONSE_BYTES,
+        plain_http_allowed_hosts: frozenset[str] = frozenset(),
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         if execution_mode not in {ExecutionMode.SANDBOX, ExecutionMode.LIVE}:
             raise ValueError("Catalog Showra pages support only SANDBOX or LIVE")
         self._execution_mode = execution_mode
         self._catalog_organization_id = str(uuid.UUID(catalog_organization_id))
-        self._base_url = _validate_base_url(base_url, tls_required=tls_required)
+        self._base_url = _validate_base_url(
+            base_url,
+            tls_required=tls_required,
+            plain_http_allowed_hosts=plain_http_allowed_hosts,
+        )
         if (
             not math.isfinite(timeout_seconds)
             or timeout_seconds <= 0
@@ -510,6 +515,11 @@ def catalog_showra_page_provider_from_settings(
         signing_key=settings.GROWTH_CATALOG_SERVICE_SIGNING_KEY,
         ttl_seconds=settings.GROWTH_CATALOG_SERVICE_TOKEN_TTL_SECONDS,
     )
+    allowed_plain_http_hosts = frozenset(
+        host.strip().casefold()
+        for host in settings.GROWTH_CATALOG_ALLOWED_PLAIN_HTTP_HOSTS
+        if host and host.strip()
+    )
     return CatalogShowraPageProvider(
         execution_mode=execution_mode,
         catalog_organization_id=catalog_organization_id,
@@ -518,6 +528,7 @@ def catalog_showra_page_provider_from_settings(
         timeout_seconds=settings.GROWTH_CATALOG_HTTP_TIMEOUT_SECONDS,
         tls_required=settings.GROWTH_CATALOG_TLS_REQUIRED,
         max_response_bytes=settings.GROWTH_CATALOG_HTTP_MAX_RESPONSE_BYTES,
+        plain_http_allowed_hosts=allowed_plain_http_hosts,
     )
 
 
@@ -542,7 +553,12 @@ def _validate_service_token(token: object) -> str:
     return token
 
 
-def _validate_base_url(base_url: str, *, tls_required: bool) -> str:
+def _validate_base_url(
+    base_url: str,
+    *,
+    tls_required: bool,
+    plain_http_allowed_hosts: frozenset[str] = frozenset(),
+) -> str:
     normalized = base_url.rstrip("/")
     parsed = urlparse(normalized)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -565,8 +581,9 @@ def _validate_base_url(base_url: str, *, tls_required: bool) -> str:
         raise ValueError("Catalog API base URL must include a hostname")
     if tls_required and parsed.scheme != "https":
         raise ValueError("Catalog API requires HTTPS")
-    if parsed.scheme == "http" and not _loopback(hostname):
-        raise ValueError("Plain HTTP Catalog API is allowed only on loopback")
+    allowed_plain_http = _loopback(hostname) or hostname.casefold() in plain_http_allowed_hosts
+    if parsed.scheme == "http" and not allowed_plain_http:
+        raise ValueError("Plain HTTP Catalog API is allowed only on an explicit loopback host")
     return normalized
 
 
