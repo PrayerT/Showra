@@ -180,6 +180,45 @@ def test_legal_name_lookup_returns_exact_full_reports_with_signed_lineage(
     assert result.receipt.customer_side_effect_count == 0
 
 
+def test_lookup_accepts_company_prefixed_title_and_rejects_summary() -> None:
+    # Real CNInfo `shortTitle` values carry a company-name prefix (for example
+    # "贵州茅台2025年半年度报告"), so the lookup lane must accept the canonical
+    # kind title as a substring rather than an exact whole-string match, while
+    # still excluding summary titles that end in "摘要".
+    request = OfficialDisclosureLookupRequestV1(
+        legal_name="贵州茅台酒股份有限公司",
+        reporting_year=2025,
+        document_kinds=(OfficialDisclosureDocumentKind.HALF_YEAR_REPORT,),
+    )
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return _json_response(
+            [
+                _announcement(
+                    announcement_id="1224602866",
+                    title="<em>贵州茅台</em><em>2025年</em><em>半年度报告</em>摘要",
+                    published_ms=1756396800000,
+                    path_date="2025-08-29",
+                ),
+                _announcement(
+                    announcement_id="1224602867",
+                    title="<em>贵州茅台</em><em>2025年</em><em>半年度报告</em>",
+                    published_ms=1756396800000,
+                    path_date="2025-08-29",
+                ),
+            ],
+        )
+
+    with _provider(handler) as provider:
+        result = provider.lookup(request)
+
+    assert result.receipt.target_count == 1
+    assert [target.title for target in result.targets] == ["贵州茅台2025年半年度报告"]
+    assert [target.document_kind for target in result.targets] == [
+        OfficialDisclosureDocumentKind.HALF_YEAR_REPORT,
+    ]
+
+
 @pytest.mark.parametrize(
     "legal_name",
     (

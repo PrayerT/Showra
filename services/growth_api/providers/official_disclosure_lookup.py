@@ -1669,11 +1669,11 @@ class OfficialDisclosureLookup:
     ) -> _TargetCore | None:
         title = self._clean_title(announcement.short_title)
         exact_title = document_kind.exact_title(reporting_year)
-        if title not in {
-            exact_title,
-            f"{exact_title}（修订版）",
-            f"{exact_title}（更正版）",
-        }:
+        # CNInfo `shortTitle` carries a company-name prefix (for example
+        # "贵州茅台2025年半年度报告"), so require the canonical kind title as a
+        # substring rather than an exact whole-string match, while still
+        # rejecting summary titles ("...摘要") explicitly.
+        if self._is_summary_title(title) or exact_title not in title:
             return None
         path_match = _OFFICIAL_PDF_PATH.fullmatch(announcement.adjunct_url)
         if (
