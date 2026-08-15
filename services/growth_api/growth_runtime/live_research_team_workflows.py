@@ -370,7 +370,16 @@ class _LiveResearchTeamRunWorkflowBase:
                     and self.typed_proposal_agents_enabled
                 ):
                     assert search_stage_receipt is not None
-                    if run_input.official_research_cycle_authority is not None:
+                    # A whole-web Doubao Search produces UNVERIFIED candidates but no
+                    # CNInfo evidence index; it must take the bridge path, which
+                    # defers until the CNInfo refetch materializes that index.  Only
+                    # a genuine CNInfo official Search (which already carries the
+                    # evidence index and an official execution admission) uses the
+                    # closed initial-round batch path.
+                    if (
+                        run_input.official_research_cycle_authority is not None
+                        and search_stage_receipt.official_execution_admission_ref is not None
+                    ):
                         entry = await self._run_initial_round_source_verifiers(
                             run_input=run_input,
                             directive=effective_directive,
