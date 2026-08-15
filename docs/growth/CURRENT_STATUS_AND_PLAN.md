@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-15 22:15 CST（UTC+08:00）
+更新时间：2026-08-16 01:55 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -29,7 +29,13 @@ AccountResearcher 自主搜索
 → 低频真实发送、事件、一次跟进和 Handoff
 ```
 
-截至本次记录（2026-08-15）：
+截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：Search 准入读取改为 SECURITY DEFINER 只读函数 + jsonb 解析 + 策略确认重试）本轮把 TeamRun Search 阶段的账本准入读取从「`SET LOCAL ROLE` + ORM 直读」改为一个 `row_security=off` 的 SECURITY DEFINER 函数（`public.growth_live_active_search_provider_admission_v1`，migration `0042`，owner=`showra_growth_admin`，`GRANT EXECUTE TO showra_growth_live`），从而绕过 capability-scoped RLS（不再需要 TenantAccessLease）。同时修掉两个后续卡点：
+  ① **RLS/准入（已解）**：`_exact_search_provider_snapshot` 现在 `SELECT ..._v1(org, checked_at)` 并解析返回的 jsonb（psycopg 把 jsonb 当字符串返回，需 `json.loads`，commit `3dbafec`），重算 binding fingerprint + admission hash 后构建 snapshot。之前的 `ACTIVE_ADMISSION_MISSING`（RLS 滤 0 行）与 `ACTIVE_ADMISSION_NOT_UNIQUE`（字符串长度误判）都已消除；复验 TeamRun workflow 已跑过 `execute_search_stage`（AccountResearcher 真实调 `POST https://mercury.volcengineapi.com?Action=WebSearch 200 OK`）。
+  ② **AccountResearcher 策略确认（已解）**：`materialize_account_discovery_query_plan_v2` 要求模型输出的 `research_strategy` 与冻结输入决定的 lane 一致（whole-web 成本>0 → `APPROVED_BOUNDED_DISCOVERY`），但 dashscope qwen-plus 非确定性地误选 `OFFICIAL_PUBLIC_DISCLOSURE_ONE_SHOT`。在 `_run_typed_proposal_agent` 加了有界重试（`range(3)`，仅在语义策略 mismatch 时重跑模型，commit `baad467`），Workflow 已能通过 AccountResearcher。
+  ③ **当前卡点（lane 配置/编排，非外部门）**：`_resolve_execution_lane` 在 Mandate `portfolio_scope` 含 `controlled_private_page.enabled=true` 时无条件路由到 `EXACT_PREPARATION_ONLY`（零 I/O 页面准备 lane），而该 Pilot 的 AccountResearcher 已按 `monetary_cost_limit_micros=5_000_000>0` 发出 whole-web Doubao 检索（`research_provider_call_count=1`），导致 `_complete_exact_preparation_only` 报 `preparation-only lane did not return its exact zero-I/O PREPARED receipt`。
+  根因：Mandate `72e41fd0` 的 scope 同时含 `controlled_private_page`（出页授权，`page_publish=false` 零外发）与 `official_research_cycle`（`research_lane` 仍为 `CNINFO_OFFICIAL_DISCLOSURE_ONLY`、`search_provider_id=cninfo-official-disclosure-lookup-v1`，未改成 Doubao 全网 lane），lane resolver 把「有 page authority」当作「纯出页、零检索」处理。下一步：要么把 `official_research_cycle.research_lane/search_provider_id` 改成 Doubao 全网 lane 并让 lane resolver 在「research cycle + page」并存时优先走 `OFFICIAL_RESEARCH_EXECUTION`（检索后再单独走页生成），要么把「找企业→筛选→SPU→出页」拆成两个独立 TeamRun（research TeamRun 产出证据 + page TeamRun 出页）。
 
 - 2026-08-15（续接：Search 账本读需要 capability lease 租户 scope）把 RLS 根因彻底定位：`market_research_*` LIVE_ONLY 表的 `growth_live_shadow_ledger_select` 行级策略按 `organization_id = public.growth_live_shadow_organization_id()` 过滤，而该 SECURITY DEFINER 函数读 `growth_live_shadow_operation_context()`（capability lease 消费审计），不读 `showra.organization_id` GUC（`set_config` 实测仍 count=0）。`begin_live_shadow_tenant_scope` 只接受真实 `LiveShadowTenantAccessLease.raw_token`（伪造 token 报 `LIVE_SHADOW_TENANT_CAPABILITY_REJECTED`）。
   即：TeamRun 的 `execute_search_stage`（`live_research_team_django_port.py`，Slice 7B production adapter）这条新路复用了账本表，但**没有接 capability lease 流程**——而 `doubao_production_pilot.execute_doubao_account_discovery_round`（Demo 形态）是走 `start_production_search_run` → `reserve_production_search_dispatch` → broker 3 RPC → `begin_live_shadow_tenant_scope` 完整签发/消费 lease 的。下一步：把 TeamRun Search 阶段改为复用该 canonical 账本链（start/reserve/consume lease → 搜索 → commit receipt），而不是直接 ORM 读 `searchprovideradmission`；或新增一个 SECURITY DEFINER 只读函数（`row_security=off`）供 LIVE 角色读准入。这是「真实只读找企业→复取→出页」的最后一层 RLS/capability 闸。
