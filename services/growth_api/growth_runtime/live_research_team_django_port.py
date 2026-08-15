@@ -626,6 +626,13 @@ def _refetch_doubao_cninfo_evidence_best_effort(
     return bundles
 
 
+def _read_team_run_input_read_only(team_run_id: uuid.UUID) -> LiveResearchTeamRunInputV1:
+    """Read a TeamRun's immutable input without taking any row lock."""
+
+    team_run = TeamRun.objects.get(pk=team_run_id)
+    return LiveResearchTeamRunInputV1.model_validate(team_run.usage["run_input"])
+
+
 def _exact_preparation_provider_rows_absent(
     *,
     organization_id: uuid.UUID,
@@ -2889,13 +2896,18 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             # Search receipt key the candidates simply stay UNVERIFIED.
             return []
         try:
-            graph = await sync_to_async(self._load_graph_for_request, thread_sensitive=True)(
-                prepared.request.organization_id,
+            run_id = _uuid_ref(
                 prepared.request.team_run_id,
+                prefix="team-run",
+                field="team_run_id",
             )
-            document_authority, document_hash, _, _ = await sync_to_async(
-                self._official_authorities, thread_sensitive=True
-            )(graph)
+            run_input = await sync_to_async(_read_team_run_input_read_only, thread_sensitive=True)(
+                run_id
+            )
+            document_authority = run_input.official_public_document_fetch_authority
+            document_hash = run_input.official_public_document_fetch_authority_hash
+            if document_authority is None or document_hash is None:
+                return []
             variant = _selected_whole_web_variant(prepared.execution_request.query_plan)
             assert variant is not None
             # Pure network I/O: run outside the Django ORM thread and transaction.
