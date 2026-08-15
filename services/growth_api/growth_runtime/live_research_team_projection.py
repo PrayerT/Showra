@@ -78,6 +78,7 @@ from .live_research_team_django_port import (
     _deterministic_query_plan_gate,
     _pending_source_summary_ref,
 )
+from .pilot_official_evidence import PilotOfficialEvidenceBundleV1
 from .source_verifier_contracts import SourceVerifierRunInputV3
 
 _HASH_PATTERN = re.compile(r"^(?:sha256:)?([a-f0-9]{64})$")
@@ -872,6 +873,67 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
                     "SourceVerifier bridge requires the Search-stage receipt",
                 )
             receipt = _search_receipt(team_run, request.search_stage_receipt_ref)
+            if receipt.official_execution_admission_ref is None:
+                # Doubao whole-web lane: consume the CNInfo-refetch evidence bundles
+                # directly (no CNInfo official Search result exists for this lane).
+                evidence_rows = team_run.usage.get(
+                    LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1, []
+                )
+                if isinstance(evidence_rows, list) and evidence_rows:
+                    bundle = PilotOfficialEvidenceBundleV1.model_validate(evidence_rows[0])
+                    evidence_index = bundle.evidence_index
+                    child_input = SourceVerifierRunInputV3(
+                        organization_id=request.organization_id,
+                        team_id=request.team_id,
+                        runtime_binding_id=request.runtime_binding_id,
+                        team_run_id=request.team_run_id,
+                        activation_epoch=request.activation_epoch,
+                        binding_generation=request.binding_generation,
+                        mandate_ref=request.mandate_ref,
+                        mandate_version=request.mandate_version,
+                        mandate_content_hash=request.mandate_content_hash,
+                        study_ref=(
+                            receipt.exact_search_preparation_ref
+                            or f"doubao-whole-web:{bundle.provider_receipt_payload_hash[:32]}"
+                        ),
+                        candidate_observation_ref=evidence_index.candidate_observation_ref,
+                        search_run_ref=evidence_index.search_run_ref,
+                        account_researcher_work_item_ref=(request.account_researcher_work_item_ref),
+                        source_verifier_work_item_ref=request.work_item_ref,
+                        evidence_index_ref=evidence_index.evidence_index_ref,
+                        evidence_index_hash=evidence_index.evidence_index_hash,
+                        source_policy_set_ref=evidence_index.source_policy_set_ref,
+                        source_policy_set_hash=evidence_index.source_policy_set_hash,
+                        prompt_bundle_version=work_item.prompt_version,
+                        model_bundle_version=work_item.model_snapshot,
+                    )
+                    return LiveResearchAgentExecutionInputV2(
+                        role=request.role,
+                        source_verifier_bridge=LiveSourceVerifierChildBridgeV2(
+                            lineage=lineage,
+                            decision="READY",
+                            search_stage_receipt_ref=request.search_stage_receipt_ref,
+                            selected_search_run_ref=evidence_index.search_run_ref,
+                            selected_candidate_observation_ref=(
+                                evidence_index.candidate_observation_ref
+                            ),
+                            selected_evidence_index_preparation_ref=(
+                                evidence_index.evidence_index_ref
+                            ),
+                            source_verifier_run_input=child_input,
+                            reason_codes=("WHOLE_WEB_CNINFO_REFETCH_BRIDGE_READY",),
+                        ),
+                    )
+                return LiveResearchAgentExecutionInputV2(
+                    role=request.role,
+                    source_verifier_bridge=LiveSourceVerifierChildBridgeV2(
+                        lineage=lineage,
+                        decision="DEFER",
+                        search_stage_receipt_ref=request.search_stage_receipt_ref,
+                        reason_codes=("SOURCE_VERIFIER_WAITING_FOR_EVIDENCE_INDEX",),
+                        wake_event_type="SOURCE_EVIDENCE_INDEX_READY",
+                    ),
+                )
             single_candidate_ready = (
                 receipt.admitted
                 and len(request.search_run_refs) == 1
