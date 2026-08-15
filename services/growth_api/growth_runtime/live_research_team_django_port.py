@@ -1489,6 +1489,9 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             private_page_authority = resolve_controlled_private_page_authority_v1(
                 graph.mandate.portfolio_scope
             )
+            _, cycle_authority = resolve_live_research_official_authorities_v1(
+                graph.mandate.portfolio_scope
+            )
         except ValueError as exc:
             raise LiveResearchTeamPersistenceConflict(
                 "LIVE_RESEARCH_EXECUTION_LANE_AUTHORITY_INVALID",
@@ -1496,7 +1499,14 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             ) from exc
         authority_ref = None
         authority_hash = None
-        if private_page_authority is None:
+        # A positive research-cycle budget means the AccountResearcher is allowed
+        # to perform a real read-only search.  That must take the research lane
+        # even when the same Mandate also carries a zero-send private-page grant;
+        # the page materialization runs as a separate, later step.
+        research_cycle_enabled = (
+            cycle_authority is not None and cycle_authority.monetary_cost_limit_micros > 0
+        )
+        if research_cycle_enabled or private_page_authority is None:
             execution_lane = LiveResearchExecutionLaneV3.OFFICIAL_RESEARCH_EXECUTION
             reason_codes = ("OFFICIAL_RESEARCH_EXECUTION_LANE",)
         else:
