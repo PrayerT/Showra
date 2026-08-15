@@ -116,6 +116,7 @@ from .live_research_doubao_source_verifier import (
     LiveResearchDoubaoSourceVerifierConfigurationError,
     build_doubao_cninfo_refetch_providers_v1,
     fetch_cninfo_evidence_for_doubao_candidate,
+    refetch_cninfo_discovery_evidence,
 )
 from .live_research_exact_search_contracts import (
     ExactSearchPreparationStatusV1,
@@ -623,6 +624,19 @@ def _refetch_doubao_cninfo_evidence_best_effort(
                 PilotOfficialEvidenceError,
             ):
                 continue
+        # Deterministic fallback: when Doubao candidates carry noisy/former names
+        # that CNInfo legal-name lookup cannot resolve, run CNInfo keyword
+        # discovery with the frozen Agent terms to surface listed companies
+        # (美湖股份/海昌新材 ...) and refetch their official PDFs into evidence.
+        bundles.extend(
+            refetch_cninfo_discovery_evidence(
+                lookup_provider=lookup,
+                fetch_provider=fetch,
+                product_terms=product_terms,
+                application_terms=application_terms,
+                organization_id=organization_id,
+            )
+        )
     return bundles
 
 

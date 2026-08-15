@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import date
 from typing import Literal, Protocol
 
 from pydantic import Field, model_validator
@@ -25,8 +26,11 @@ from market_research.doubao_source_verifier_bridge import (
 )
 from providers.contracts import DataAuthorizationBasis, canonical_sha256
 from providers.doubao_web_search import DOUBAO_WEB_SEARCH_PROVIDER_ID
+from providers.errors import LiveProviderError
 from providers.live_source_fetch_contracts import LiveSourceFetchProviderV2, SourcePolicyState
 from providers.official_disclosure_lookup import (
+    OfficialDisclosureDiscoveryRequestV1,
+    OfficialDisclosureDiscoveryTargetV1,
     OfficialDisclosureLookup,
     OfficialDisclosureTargetV1,
 )
@@ -48,6 +52,7 @@ from .pilot_doubao_account_discovery import (
 )
 from .pilot_official_evidence import (
     PilotOfficialEvidenceBundleV1,
+    PilotOfficialEvidenceError,
     build_real_buyer_evidence_queries_v1,
     fetch_pilot_official_evidence_v1,
 )
@@ -329,6 +334,130 @@ def fetch_cninfo_evidence_for_doubao_candidate(
         queries=queries,
         organization_id=organization_id,
     )
+
+
+def build_pilot_official_evidence_target_from_discovery(
+    *,
+    target: OfficialDisclosureDiscoveryTargetV1,
+) -> PilotOfficialEvidenceTarget:
+    """把 CNInfo 官方 discovery target 桥成 ④ fetch 需要的 PilotOfficialEvidenceTarget。
+
+    discovery lane 命中「上市企业 + 官方披露」，issuer_name_hint 是披露主体短名
+    （如 美湖股份），保持 UNVERIFIED；official_pdf_url 是 static.cninfo.com.cn
+    官方 PDF，供 canonical SourceFetch 复取。discovery 溯源用 CNInfo discovery
+    receipt（lookup_receipt_ref/hash、lookup_query/prompt hash）冻结，不伪造
+    AI_WEB_SEARCH 来源。
+    """
+
+    source_uri = target.official_pdf_url
+    fingerprint = target.lookup_query_hash.removeprefix("sha256:")
+    locator_hash = canonical_sha256(
+        {
+            "schema_version": "showra.growth.pilot-source-locator.v1",
+            "source_uri": source_uri,
+        }
+    )
+    document_hash = canonical_sha256(
+        {
+            "schema_version": "showra.growth.pilot-source-document.v1",
+            "source_uri": source_uri,
+            "source_locator_hash": locator_hash,
+            "discovery_receipt_hash": target.lookup_receipt_payload_hash,
+        }
+    )
+    result_set_hash = canonical_sha256(
+        {
+            "schema_version": "showra.growth.cninfo-discovery-result.v1",
+            "query_hash": target.lookup_query_hash,
+            "source_locator_hash": locator_hash,
+        }
+    )
+    return PilotOfficialEvidenceTarget(
+        candidate_ref=f"cninfo-discovery-candidate:{fingerprint}",
+        legal_name_hint=None,
+        issuer_name_hint=target.issuer_name_hint,
+        identity_status="UNVERIFIED",
+        source_uri=source_uri,
+        source_host="static.cninfo.com.cn",
+        source_document_hash=document_hash,
+        source_locator_hash=locator_hash,
+        discovery_provider_id="cninfo-official-disclosure-lookup",
+        discovery_provider_kind="OFFICIAL_DISCLOSURE_SEARCH",
+        discovery_provider_version="cninfo-public-title-search-v1",
+        discovery_query_hash=target.lookup_query_hash,
+        discovery_receipt_ref=target.lookup_receipt_ref,
+        discovery_receipt_hash=target.lookup_receipt_payload_hash,
+        discovery_result_set_hash=result_set_hash,
+        discovery_prompt_hash=target.lookup_prompt_hash,
+        discovery_query_plan_ref=f"cninfo-discovery-query:{fingerprint[:32]}",
+        discovery_query_plan_hash=fingerprint,
+        discovery_query_plan_artifact_ref=f"cninfo-discovery-input:{fingerprint[:32]}",
+        discovery_query_plan_artifact_hash=target.lookup_prompt_hash.removeprefix("sha256:"),
+        discovery_variant_id="cninfo-discovery-variant:whole-web-refetch-v1",
+        discovery_source_ref=f"officialdoc:{document_hash.removeprefix('sha256:')}",
+    )
+
+
+def refetch_cninfo_discovery_evidence(
+    *,
+    lookup_provider: OfficialDisclosureLookup,
+    fetch_provider: LiveSourceFetchProviderV2,
+    product_terms: tuple[str, ...],
+    application_terms: tuple[str, ...],
+    organization_id: str,
+) -> tuple[PilotOfficialEvidenceBundleV1, ...]:
+    """CNInfo 官方 discovery 兜底：关键词找到上市企业并复取出 evidence bundle。
+
+    这是 whole-web lane「筛选(CNInfo 复取)」的确定性兜底——当 Doubao 候选的
+    legal-name 精确 lookup 命中 0 时，用 Agent 冻结的 product/application terms
+    做 CNInfo 关键词全文检索，把命中的上市企业披露（美湖股份/海昌新材 半年度报告）
+    直接复取成 evidence bundle。候选/主体保持 UNVERIFIED，qualification/send=0。
+    """
+
+    terms = tuple(
+        dict.fromkeys(
+            item.strip()
+            for item in (*product_terms, *application_terms)
+            if item.strip()
+        )
+    )
+    if len(terms) < 2:
+        return ()
+    try:
+        today = date.today()
+        request = OfficialDisclosureDiscoveryRequestV1(
+            query_terms=terms[:8],
+            date_from=date(today.year - 1, today.month, today.day),
+            date_to=today,
+            max_results=6,
+        )
+        result = lookup_provider.discover(request)
+    except (LiveProviderError, ValueError):
+        return ()
+    bundles: list[PilotOfficialEvidenceBundleV1] = []
+    for target in result.targets:
+        title = target.title
+        if "摘要" in title or "年度报告" not in title:
+            continue
+        try:
+            evidence_target = build_pilot_official_evidence_target_from_discovery(
+                target=target,
+            )
+            queries = build_real_buyer_evidence_queries_v1(
+                product_terms=product_terms,
+                application_terms=application_terms,
+            )
+            bundles.append(
+                fetch_pilot_official_evidence_v1(
+                    evidence_target,
+                    provider=fetch_provider,
+                    queries=queries,
+                    organization_id=organization_id,
+                )
+            )
+        except (LiveProviderError, PilotOfficialEvidenceError, ValueError):
+            continue
+    return tuple(bundles)
 
 
 def refetch_doubao_candidates_cninfo(

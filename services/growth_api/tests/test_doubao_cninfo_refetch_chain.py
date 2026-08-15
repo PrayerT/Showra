@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import httpx
 
@@ -285,3 +285,37 @@ def test_refetch_doubao_candidates_loops_over_batch() -> None:
     assert bundles[0].qualification_grant_count == 0
     assert bundles[0].external_send_count == 0
     assert len(bundles[0].evidence_index.predicate_evidence) > 0
+
+
+def test_discovery_refetch_produces_unverified_evidence_bundle(monkeypatch) -> None:
+    """CNInfo discovery 兜底：关键词找到上市企业并复取成 evidence bundle。"""
+
+    import growth_runtime.live_research_doubao_source_verifier as sv
+
+    class _FrozenDate(date):
+        @classmethod
+        def today(cls) -> date:
+            return NOW.date()
+
+    monkeypatch.setattr(sv, "date", _FrozenDate)
+
+    raw_pdf = _pdf("主要原材料包括粉末冶金内外转子")
+    with (
+        _cninfo_provider(lambda _req: _cninfo_half_year()) as cninfo,
+        _pdf_provider(raw_pdf) as pdf_provider,
+    ):
+        bundles = sv.refetch_cninfo_discovery_evidence(
+            lookup_provider=cninfo,
+            fetch_provider=pdf_provider,
+            product_terms=("粉末冶金内外转子",),
+            application_terms=("变速箱油泵",),
+            organization_id="organization:whole-web",
+        )
+
+    assert len(bundles) >= 1
+    bundle = bundles[0]
+    assert bundle.candidate_identity_status == "UNVERIFIED"
+    assert bundle.candidate_name_hint_kind == "ISSUER_NAME_HINT"
+    assert bundle.qualification_grant_count == 0
+    assert bundle.external_send_count == 0
+    assert len(bundle.evidence_index.predicate_evidence) > 0
