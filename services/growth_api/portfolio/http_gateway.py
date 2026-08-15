@@ -178,6 +178,11 @@ class HttpCatalogPortfolioGateway:
                 headers={
                     "Accept": "application/json",
                     "Authorization": f"Bearer {token}",
+                    # The internal Catalog API forces HTTPS via SECURE_SSL_REDIRECT and
+                    # trusts SECURE_PROXY_SSL_HEADER.  Service-to-service reads over the
+                    # private podman network mark the trusted hop as secure so the
+                    # redirect does not break the no-follow- redirect gateway.
+                    "X-Forwarded-Proto": "https",
                 },
             ) as response:
                 status_code = response.status_code
