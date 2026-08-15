@@ -105,12 +105,25 @@ class PinnedNetworkBackend:
 
 
 def build_pinned_httpx_transport(*, verify: object = True):
-    """构建一个在 TCP connect 前固定 DNS 的 httpcore 连接池（供 httpx.Client 用）。"""
+    """构建一个在 TCP connect 前固定 DNS 的 httpx 传输（供 httpx.Client 用）。
+
+    httpx 0.28 的 ``HTTPTransport`` 不再接收 ``network_backend``，也不能直接把
+    ``httpcore.ConnectionPool`` 当作 httpx transport；否则 httpcore 会收到
+    str scheme 的 httpx Request 并报 ``'str' object has no attribute 'decode'``。
+    因此这里子类化 ``httpx.HTTPTransport``，只替换其内部连接池为带固定 DNS
+    backend 的池，复用 httpx 自带的 Request/Response 转换。
+    """
 
     import httpcore
+    import httpx
 
-    backend = PinnedNetworkBackend(httpcore.SyncBackend())
-    return httpcore.ConnectionPool(network_backend=backend)
+    class _PinnedHttpxTransport(httpx.HTTPTransport):
+        def __init__(self, **_kwargs: object) -> None:
+            super().__init__(**_kwargs)
+            backend = PinnedNetworkBackend(httpcore.SyncBackend())
+            self._pool = httpcore.ConnectionPool(network_backend=backend)
+
+    return _PinnedHttpxTransport(verify=verify)
 
 
 __all__ = [

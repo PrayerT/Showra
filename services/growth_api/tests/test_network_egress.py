@@ -93,7 +93,10 @@ def test_pinned_backend_connects_to_pinned_ip(monkeypatch) -> None:
     assert stream == "stream"
 
 
-def test_build_pinned_httpx_transport_returns_httpcore_pool() -> None:
+def test_build_pinned_httpx_transport_returns_httpx_transport() -> None:
+    import httpx
+
     transport = network_egress.build_pinned_httpx_transport()
-    # httpcore.ConnectionPool is an httpcore.Transport; httpx.Client(transport=...) 直接可用
-    assert type(transport).__name__ == "ConnectionPool"
+    # httpx 0.28 只接受 httpx.BaseTransport；内部仍用固定 DNS 的 httpcore 连接池
+    assert isinstance(transport, httpx.BaseTransport)
+    assert type(transport._pool).__name__ == "ConnectionPool"
