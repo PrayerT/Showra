@@ -993,6 +993,26 @@ def _append_v2_ledger_record(
     team_run.save(update_fields=["usage", "updated_at"])
 
 
+def _doubao_whole_web_search_recorded(team_run: TeamRun) -> bool:
+    """Return True when this TeamRun's Search stage ran the Doubao whole-web lane.
+
+    The whole-web lane never carries an official (CNInfo) execution admission,
+    so ``official_execution_admission_ref is None`` on an admitted Search-stage
+    receipt is the unambiguous signal.  The CNInfo official lane always sets it.
+    """
+
+    records = team_run.usage.get(LIVE_RESEARCH_SEARCH_STAGES_USAGE_KEY_V2, [])
+    if not isinstance(records, list):
+        return False
+    for record in records:
+        if not isinstance(record, dict) or not isinstance(record.get("receipt"), dict):
+            continue
+        receipt = record["receipt"]
+        if receipt.get("admitted") and receipt.get("official_execution_admission_ref") is None:
+            return True
+    return False
+
+
 def _canonical_buyer_evidence_refs(team_run: TeamRun) -> tuple[str, ...]:
     """Read fetched buyer evidence scoped to this TeamRun's Search receipts.
 
@@ -5591,7 +5611,10 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             existing = LiveResearchTeamRunResultV1.model_validate(persisted_result)
             if existing != result:
                 _fail("LIVE_RESEARCH_RESULT_IDEMPOTENCY_CONFLICT", "final result drifted")
-            if graph.run_input.official_research_cycle_authority is not None:
+            if (
+                graph.run_input.official_research_cycle_authority is not None
+                and not _doubao_whole_web_search_recorded(graph.team_run)
+            ):
                 if existing.outcome != LiveResearchTeamOutcomeV1.NOOP:
                     _fail(
                         "LIVE_RESEARCH_INITIAL_CYCLE_OUTCOME_INVALID",
@@ -5627,6 +5650,7 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             _fail("LIVE_RESEARCH_RESULT_SCOPE_MISMATCH", "final result crossed its ledger")
         if (
             graph.run_input.official_research_cycle_authority is not None
+            and not _doubao_whole_web_search_recorded(graph.team_run)
             and result.outcome != LiveResearchTeamOutcomeV1.NOOP
         ):
             _fail(
@@ -5648,7 +5672,10 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         ):
             _fail("LIVE_RESEARCH_WORK_ITEMS_NOT_TERMINAL", "all nine WorkItems must be terminal")
         closure = None
-        if graph.run_input.official_research_cycle_authority is not None:
+        if (
+            graph.run_input.official_research_cycle_authority is not None
+            and not _doubao_whole_web_search_recorded(graph.team_run)
+        ):
             closure = self._initial_cycle_finalization_closure(graph, result=result)
             all_items = tuple(
                 TeamWorkItem.objects.select_for_update(of=("self",))
