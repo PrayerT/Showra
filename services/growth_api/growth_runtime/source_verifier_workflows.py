@@ -9,7 +9,7 @@ from datetime import timedelta
 from pydantic_ai import UsageLimits
 from pydantic_ai.durable_exec.temporal import PydanticAIWorkflow
 from temporalio import workflow
-from temporalio.common import RetryPolicy, VersioningBehavior
+from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
 
 from .journey_contracts import canonical_payload_hash
@@ -57,7 +57,6 @@ SOURCE_VERIFIER_ALLOWED_REASON_CODES_V3 = (
 
 @workflow.defn(
     name=SOURCE_VERIFIER_WORKFLOW_V3,
-    versioning_behavior=VersioningBehavior.PINNED,
 )
 class SourceVerifierLiveTeamRunWorkflowV3(PydanticAIWorkflow):
     """Admit, load verified refs, propose, persist and apply one candidate."""

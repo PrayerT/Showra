@@ -6,7 +6,7 @@ import asyncio
 from datetime import timedelta
 
 from temporalio import workflow
-from temporalio.common import RetryPolicy, VersioningBehavior, WorkflowIDReusePolicy
+from temporalio.common import RetryPolicy, WorkflowIDReusePolicy
 from temporalio.exceptions import ApplicationError
 from temporalio.workflow import ChildWorkflowCancellationType, ParentClosePolicy
 
@@ -48,7 +48,6 @@ _NETWORK_RETRY_V2 = RetryPolicy(
 
 @workflow.defn(
     name=LIVE_RESEARCH_DISCOVERY_ROUND_WORKFLOW_V2,
-    versioning_behavior=VersioningBehavior.PINNED,
 )
 class LiveResearchDiscoveryRoundWorkflowV2:
     """Run one claimed batch, then one independent verifier per eligible issuer."""

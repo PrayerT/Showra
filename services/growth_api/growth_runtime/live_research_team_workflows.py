@@ -1567,7 +1567,6 @@ class LiveResearchTeamRunWorkflowV1(_LiveResearchTeamRunWorkflowBase):
 
 @workflow.defn(
     name=LIVE_RESEARCH_TEAM_WORKFLOW_V2,
-    versioning_behavior=VersioningBehavior.PINNED,
 )
 class LiveResearchTeamRunWorkflowV2(PydanticAIWorkflow, _LiveResearchTeamRunWorkflowBase):
     """Typed Agent proposal lane with Search held behind the Risk stage."""

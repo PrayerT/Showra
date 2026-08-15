@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 from temporalio import workflow
-from temporalio.common import RetryPolicy, VersioningBehavior, WorkflowIDReusePolicy
+from temporalio.common import RetryPolicy, WorkflowIDReusePolicy
 from temporalio.exceptions import ApplicationError, ChildWorkflowError
 from temporalio.workflow import ChildWorkflowCancellationType, ParentClosePolicy
 
@@ -74,7 +74,6 @@ from .live_research_team_workflows import LiveResearchTeamRunWorkflowV2
 
 @workflow.defn(
     name=LIVE_RESEARCH_SUPERVISOR_WORKFLOW_V1,
-    versioning_behavior=VersioningBehavior.PINNED,
 )
 class LiveResearchSupervisorWorkflowV1:
     """Run at most one nine-role child and wait for explicit control Signals."""
