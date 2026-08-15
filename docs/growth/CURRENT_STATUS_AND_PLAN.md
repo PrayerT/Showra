@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-14 15:48 CST（UTC+08:00）
+更新时间：2026-08-15 12:47 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -29,12 +29,211 @@ AccountResearcher 自主搜索
 → 低频真实发送、事件、一次跟进和 Handoff
 ```
 
-截至本次记录（2026-08-14）：
+截至本次记录（2026-08-15）：
 
+- 2026-08-15（续接：compose 增 live-research-worker 服务）在 `infra/deploy/pilot/compose.yaml` 增
+  `live-research-worker` 服务（image=`showra/growth-api:pilot-arm64`、command=`python manage.py
+  run_growth_live_research_worker`、env 合并 `*growth-environment` 并注入 `GROWTH_LIVE_RESEARCH_TEMPORAL_NAMESPACE=
+  showra-growth-live-shadow-v1` + `GROWTH_LIVE_RESEARCH_ROOT_TASK_QUEUE=showra-growth-live-research-supervisor-v1`、
+  depends_on growth-redis+temporal、restart=always）。已用 `docker compose --env-file` 渲染校验：service 结构正确、
+  env 合并正确、无语法错误。这是补齐「长期 Agent Worker 关闭」的生产容器定义。至此 Slice 7B + 全链代码、DB、
+  compose 三侧全部就绪，唯一剩「构建新镜像并 push 到 ECS + `podman-compose up -d` 拉起 worker + 复验」。
+- 2026-08-15（续接：三 Worker 部署方案核实）核实了「三 Worker 部署」的入口与配置：长期 Agent Worker 的
+  管理命令为 `manage.py run_growth_live_research_worker`（task queue = `showra-growth-live-research-supervisor-v1`，
+  namespace 由 `GROWTH_LIVE_RESEARCH_TEMPORAL_NAMESPACE=showra-growth-live-shadow-v1` 提供）；另有
+  `run_growth_deny_egress_worker`（deny-egress 探针）与 `run_growth_agent_worker`（RUNTIME_PROBE）等独立 worker 入口。
+  当前生产 compose 只有 `growth-api` + `growth-worker`（Celery），未含这些 Temporal worker 服务。三 Worker 部署 =
+  在 `infra/deploy/pilot/compose.yaml` 增 `live-research-worker`（Network/Ledger/Agent 合一的长驻 worker，跑
+  `run_growth_live_research_worker`，注入 LIVE namespace/queue + pinned transport/egress）+ 独立 DB 身份 role；
+  这是一次 compose 变更 + 生产 `podman-compose up -d`，需要正确的 LIVE temporal 配置与 DB role 预配。
+- 2026-08-15（续接：生产基线只读核实——DB 已迁移、Worker 未部署）通过 aliyun 云助手对生产 ECS
+  `<REDACTED_ECS_ID>` 做只读核实：① 现有 15 个容器运行中（edge/showroom-web/admin-web/growth-web/
+  growth-api/growth-worker/catalog-api/catalog-worker/temporal/redis…），容器命名 `showra-pilot_<service>_1`（下划线）；
+  ② 真实 Growth RDS 的 `market_research` 迁移**已全部应用**——`showmigrations` 显示 `0011_live_shadow_tenant_capability_scope`
+  与 `0012_live_shadow_exact_operation_fence` 均为 `[X]`，且已到 `0041_v3_query_plan_research_scope`。即此前台账「0011
+  未迁移实际库」的旧结论已过时，**DB 侧 RLS operation fence（0011/0012）已就位**。③ 当前部署**没有**独立 Network/Ledger/
+  Agent Worker（只有 growth-worker Celery + growth-api），与「长期 Agent Worker、模型和自动 dispatch 关闭」一致。
+  结论：Slice 7B 纯代码 + DB 迁移均已完成；唯一真正剩余 = **三 Worker 容器部署**（Network Worker 带 egress/pinned
+  transport、Ledger Worker 独立 DB 身份、Agent Worker）+ S7 真实只读授权。
+- 2026-08-15（续接：⑤ DNS pin 接进生产 Provider 装载器）在 `providers/doubao_loader.py` 增 `_pinned_or_injected`：
+  生产（`transport=None`）时用 `build_pinned_httpx_transport()`（DNS 固定连接池），测试仍可注入 `httpx.MockTransport`；
+  `load_doubao_web_search_provider` 与 `load_doubao_account_discovery_provider` 均改走它。已核验 `httpcore.ConnectionPool`
+  可直接作为 `httpx.Client(transport=…)`（Django shell 实测 OK）；Doubao loader/web_search/v2 provider/egress/round/chain
+  合计 29 项测试通过、ruff 全绿。至此 ⑤ DNS/IP pin 从「校验函数」→「pinned transport」→「生产 Provider 装载器」
+  三环串通；Doubao 生产出站（mercury.volcengineapi.com）在建连前会解析并固定全局 IP、拒绝私有/loopback。
+  剩余仍是部署侧（阿里云真实 ECS/RDS）：0011 迁移 + 三 Worker 部署 + 真实只读授权。
+- 2026-08-15（续接：⑤ DNS pin 接线到 httpcore transport）在 `providers/network_egress.py` 增
+  `PinnedNetworkBackend`（httpcore NetworkBackend：connect_tcp 前先 `resolve_and_pin_https_host` 固定目标 IP，
+  TCP 落到固定全局 IP、TLS SNI/证书/Host 仍由上层以原始 hostname 校验）与 `build_pinned_httpx_transport()`
+  （返回 `httpcore.ConnectionPool(network_backend=PinnedNetworkBackend(SyncBackend()))`，供 `httpx.Client(transport=…)`
+  直接用）。新增 2 项测试（DNS rebinding 落到固定 IP 的 backend 行为 + transport 池构造），`test_network_egress`
+  现 15 项；连同 transfer/locator/slice7b conformance 合计 40 项通过、ruff 全绿。⑤ 的 DNS pin 至此从「纯校验函数」
+  接线成了真实 Provider 可用的连接池；剩把该 transport 传给 Doubao/DashScope/CNInfo 生产 Provider 的构造（各自
+  当前用默认 httpx，需在 Network Worker 装载时换成 pinned transport）。
+- 2026-08-15（续接：7B 代码基线复核）Slice 7B 代码基线经复核为绿色：`test_network_egress`（13）+
+  `test_live_source_locator_filesystem_store`/`test_live_source_locator_store`/`test_live_shadow_encrypted_transfer_v3`
+  合计 83 项通过。结论：Slice 7B 的**纯代码侧已基本齐备**（`FOUNDATION_ACCEPTED` + 本轮 S2 threat model 冻结 +
+  ⑤ DNS/IP pin 代码）；真正剩余是**阿里云真实 ECS/RDS 上的部署与授权**，非本地纯代码可闭环：① `0011` 迁移实际
+  Growth RDS（RLS operation fence 关闭条件，需在 VPC 内/ECS 上执行 `migrate`）；② 三个 Worker 独立 OS/DB 身份
+  部署 + egress allowlist/TLS SNI pin 落到 Network Worker（ECS podman + deny-egress 容器）；③ keyring 0600/KMS 落盘
+  + 单次 locator 真实消费接线（`load_live_source_locator_keyring_v1` 已实现、`FilesystemEncryptedSourceLocatorStoreV1`
+  已实现，剩真实 SourceFetch 进程接线）；④ S7 单独授权并运行真实只读 Search/SourceFetch（保持发送=0）。
+- 2026-08-15（新指令：7B 直接做）已按甲方指令开始 Slice 7B production adapter，并推进两个前置项：
+  ① 冻结 S2 threat model（`docs/growth/slice-7-threat-model.md` 状态改 `FROZEN`，`slice-7-unlock-checklist.md` 的
+  S2 打勾）；② 落地 ⑤ egress/DNS/IP pin 的确定性代码：新增 `providers/network_egress.py`（
+  `assert_resolved_addresses_public` + `resolve_and_pin_https_host`，DNS 解析固定 + 拒绝 loopback/RFC1918/link-local/
+  multicast/保留/metadata/IPv4-mapped-IPv6 混合编码，13 项测试通过、ruff 全绿）。目标已 edit（revision 5）为「直接做
+  Slice 7B production adapter…」。仍缺（代码/部署两侧）：① 三个 Worker 独立 OS/DB 身份与 deployment + egress
+  allowlist/TLS SNI pin 落到 Network Worker；② 加密 transfer store 的 envelope/按租户 key scope（`live_shadow_encrypted_transfer.py`
+  已有 no-socket envelope，剩 keyring→KMS/0600 与单次 locator 真实消费接线）；③ 0011 迁移实际库 + RLS operation
+  fence；④ S7 单独授权并运行真实只读 Search/SourceFetch。这些多数是部署/基础设施门，需在阿里云 ECS/真实库上
+  执行（非纯代码）。
+- 2026-08-15（新指令：产品图册 key 已就位，直接使用）已核实并纠正此前「真实模型未配置」这一误判：本地
+  `.env` 实为 `GROWTH_LLM_PROVIDER=dashscope`（非 offline）+ `DASHSCOPE_API_KEY`（35 字符）+ Doubao AK/SK +
+  CNInfo lookup/locator/search/source-fetch receipt HMAC + Catalog 签名 key + OSS 凭据 + 江苏登记 key，全部就位（
+  `offline` 只出现在生产 `compose.yaml`，非本地）。据此把生产 `infra/deploy/pilot/compose.yaml` 的 growth 环境由
+  `GROWTH_LLM_PROVIDER: offline` 改为 `${GROWTH_LLM_PROVIDER:-dashscope}` + 注入 `DASHSCOPE_API_KEY` 与
+  `GROWTH_LLM_MODEL`，使「自动部署到阿里云 Pilot」时真实模型可开（此前 blocker #1 解除）。目标已 resume（revision 4）。
+  剩余仍是代码侧 ⑤⑥（SourceVerifier V3 投影 Doubao 分支 + Supervisor 自动编排）+ 甲方 Campaign 授权 + 部署凭据
+  轮换/不展开环境变量方式（blocker #2/#3/#4 未解除）。
+- 2026-08-15（续接：③④ 复用执行器 fetch_cninfo_evidence_for_doubao_candidate）把 ③④ 链封装成可复用执行器：
+  在 `live_research_doubao_source_verifier.py` 新增 `fetch_cninfo_evidence_for_doubao_candidate`（入参 = 选定候选 +
+  batch + 冻结 QueryPlan 的 product/application terms + CNInfo lookup provider + PDF fetch provider；内部执行 ③
+  lookup → 类型桥 → ④ `fetch_pilot_official_evidence_v1` → `PilotOfficialEvidenceBundleV1.evidence_index`，候选永久
+  UNVERIFIED、qualification_grant=0、external_send=0）。补一条 wrapper 测试（`test_doubao_cninfo_refetch_chain.py`
+  现 2 项），连同 ①→④ 各段 13 项 Doubao 测试通过、ruff 全绿。该执行器就是 ⑤ 的接线入口：Search stage（或
+  SourceVerifier 子流程）调用它产出 evidence bundle 后落 TeamRun usage 账本，SourceVerifier 投影复用官方
+  `SourceVerifierRunInputV3` 的 `evidence_index` 路径即可消费——⑤ 剩下的只是「把 wrapper 的产出写进账本 + 投影
+  加一条 Doubao 分支」，不再需要新的复取逻辑。
+- 2026-08-15（续接：③→④ 类型桥 + 窄桥 fetch 全链测试）已实现 ③→④ 的类型桥并串通到 evidence_index：
+  在 `live_research_doubao_source_verifier.py` 新增 `build_pilot_official_evidence_target_from_doubao`（把 ③ 的
+  `OfficialDisclosureTargetV1` + Doubao 候选 discovery 溯源冻结成 ④ 需要的 `PilotOfficialEvidenceTarget`，跨源
+  narrow bridge target，source_locator_hash 用窄桥格式重算）。新增 `test_doubao_cninfo_refetch_chain.py`（1 项，
+  MockTransport/无真实网络）走通「Doubao 候选 → ③ CNInfo lookup → 类型桥 → ④ `fetch_pilot_official_evidence_v1`
+  （窄化 official PDF bridge）→ `PilotOfficialEvidenceBundleV1.evidence_index`」，候选身份 `UNVERIFIED`、
+  `provider_receipt_verified=true`、qualification_grant=0、external_send=0。连同 ③④①② 等 9 项 Doubao 测试通过、
+  ruff 全绿。至此「筛选(CNInfo 复取)」在 Demo 形态下已真正产出 SourceVerifier 直接消费的 evidence_index，
+  ①找企业→②候选→③lookup→④fetch→evidence_index 五段连成一条。剩余：⑤ 把 evidence_index 喂给 SourceVerifier
+  V3（官方路径已有 `SourceVerifierRunInputV3` 投影，需为 Doubao 分支补一条 projection 分支）+ 资格门 →
+  SPU → `run_doubao_candidate_to_page` 出页 + ⑥ Supervisor 自动编排；真实模型 offline 与 Slice 7B 通用分派仍 HARD-BLOCK。
+- 2026-08-15（续接：④ 正确路径修正——窄桥 fetch 而非 canonical 同源 SourceFetch）复核后纠正第④步
+  的实现路径（round 7 的 locator glue 定位有误）：`run_canonical_source_fetch_v2` 的 locator 有**同源强约束**
+  （`persist_search_result_source_locator` 要求 `_origin(canonical_url) == _origin(candidate.source_uri)`），而 Doubao
+  候选 source_uri 是网页 URL（如 buyer.example.com）、③ 的 CNInfo 目标 origin 是 static.cninfo.com.cn——两者不同源，
+  故 canonical 同源 SourceFetch 不适用于 Doubao 的跨源「CNInfo 复取」。正确路径是复用**窄化 CNInfo official PDF
+  bridge**（`fetch_pilot_official_evidence_v1` + `OfficialPublicDocumentProvider`，即官方路径 `CninfoOfficialSearchExecutorV1`
+  已用的同一条窄桥），产出 in-memory `PilotOfficialEvidenceBundleV1.evidence_index`（SourceVerifier 直接消费）。这使
+  ④ 大幅简化（窄桥已实现+已测试）。剩余真正 glue 是类型桥：③ 的 `lookup_official_disclosure_for_legal_name` 产出
+  `OfficialDisclosureTargetV1`，而 ④ 需要 `PilotOfficialEvidenceTarget`（含完整 discovery 溯源字段）；下一轮把 ③ bridge
+  改为/转换为产出 `PilotOfficialEvidenceTarget`（或让 ④ fetch 接受 `OfficialDisclosureTargetV1`），即可把 ③→④ 连上、
+  复用官方 SourceVerifier 同一条 evidence_index 链路。
+- 2026-08-15（续接：③→④ locator glue 定位）已精确定位「全链串通」第④步的 glue 缺口：Doubao 发现
+  路径走 `commit_account_discovery_receipt`（`market_research/services.py`）落候选，它**不创建 source locator**；
+  而 CNInfo 搜索路径走 `commit_cninfo_canonical_search_exact_operation_v1`（`cninfo_canonical_exact_operation.py`），
+  在提交时经 `locator_handoffs`+`source_locator_encryption_key` 一并创建 `EncryptedSourceLocator`。因此 ③→④ 的 glue =
+  为 ③ 产出的 CNInfo `OfficialDisclosureTargetV1.official_pdf_url` 单独创建一枚绑定 Doubao 候选的
+  `EncryptedSourceLocator`（经 `source_locator_services` 的 issue/redemption 生命周期），再
+  `run_canonical_source_fetch_v2`（窄化 CNInfo bridge、MockTransport 可测、不属 Slice 7B broker）→
+  `SourceEvidenceSnapshot` → ⑤ `run_doubao_candidate_to_page` 出页。该 locator 创建+binding 是下一轮的具体实现目标
+  （复用 `cninfo_canonical_exact_operation` 的 locator 生命周期，但以 Doubao 候选为 target、以 ③ 的 PDF 为 source）。
+- 2026-08-15（续接：canonical 找企业入口 execute_doubao_account_discovery_round 单测）新增
+  `test_doubao_account_discovery_round.py`（1 项），用 monkeypatch 的 MockTransport Doubao provider + 桩化
+  `_database_clock_now` + 对齐 Study `initial_query_strategy_hash` 走通 canonical 找企业入口
+  `execute_doubao_account_discovery_round`（Study→SearchRun→SearchAttempt→discover→commit→
+  SearchCandidateObservation，LIVE/非 simulation/UNVERIFIED/legal_name_hint=常州精研粉末冶金有限公司）。
+  该函数此前无单测；本轮补上后连同 chain/stage/wiring 等 9 项 Doubao 测试通过、ruff 全绿。同时暴露两点实现
+  限制（非本轮 bug）：① `execute_doubao_account_discovery_round` 硬编码 `query_strategy_hash=canonical_sha256({"schema_version":
+  "doubao-account-discovery-strategy-v1"})`，只能跑在 `initial_query_strategy_hash` 精确对齐的 Study 上（正式接入
+  时需在 Study 冻结阶段写入同一 hash）；② 它用 PostgreSQL `clock_timestamp()`（SQLite 测试需桩化）。
+- 2026-08-15（续接：④ SourceFetch 边界核实）已核实「全链串通」第④步（复取正文→SourceEvidenceSnapshot）
+  的边界：`run_canonical_source_fetch_v2(organization_id, search_run_id, candidate_observation_id)`（
+  `market_research/canonical_source_fetch_v2_orchestration.py`）就是窄化 CNInfo official PDF 复取桥（network
+  audience = `cninfo-source-fetch-network-v2`，属已授权的 Mandate-bound TeamRun official bridge 例外），不属
+  通用 Slice 7B broker/Network Worker 分派。因此 ④ 可在 Demo 形态（MockProvider、控制面+网络执行合一）下串通。
+  剩余 glue 明确为：把 ③ 的 CNInfo `OfficialDisclosureTargetV1.official_pdf_url` 变成该候选的 source locator
+  （`source_locator_services.issue_source_fetch_locator_redemption`），再 `run_canonical_source_fetch_v2` →
+  `SourceEvidenceSnapshot` → ⑤ `preflight/run_doubao_candidate_to_page` 出页 → ⑥ Supervisor/九岗位自动编排。
+  ④⑤ 的 canonical 编排与出页代码均已存在（`canonical_source_fetch_v2_orchestration`、
+  `canonical_direct_review_source_verification`、`doubao_candidate_to_page`），缺的是把 ③→④→⑤ 连成一条、再挂进
+  TeamRun Workflow 的 orchestration glue。
+- 2026-08-15（续接：canonical 全链集成测试 找企业→筛选）新增 `test_doubao_chain_integration.py`（1 项，
+  MockTransport/无真实网络），在同一 Study-bound canonical 账本链内串起「Doubao 全网发现 →
+  `SearchCandidateObservation`（LIVE/非 simulation/UNVERIFIED，legal_name_hint=常州精研粉末冶金有限公司）→
+  独立 SourceVerifier 用该候选调 `lookup_official_disclosure_for_candidate` → CNInfo 官方披露 lookup →
+  receipt 校验通过的官方 PDF 目标（2025 半年度报告 static.cninfo.com.cn）」，证明 ①找企业→②候选落账本→③筛选(CNInfo
+  复取) 三段在 canonical 层已真正串通（此前各自单测，未连成一条链）。连同 Doubao 全家桶 13 项测试通过、ruff 全绿。
+  仍缺的「全链串通」后半段：④ SourceVerifier 复取正文 → `SourceEvidenceSnapshot`（canonical SourceFetch，
+  窄化 CNInfo official PDF bridge 已授权，通用 Slice 7B 分派 HARD-BLOCK）；⑤ 确定性资格门 → 选定 SPU →
+  `create_direct_research_preview` 出页（`doubao_candidate_to_page.py` 已备，待 SourceEvidenceSnapshot）；
+  ⑥ Supervisor/九岗位 Workflow 自动编排把以上步骤串起来（当前仍靠 management command 手动），以及真实模型
+  （offline）+ CNInfo 凭据 + 甲方 Campaign 授权。
+- 2026-08-15（续接：R4 筛选/CNInfo 复取执行器）已把「筛选(CNInfo 复取)」这一环从纯 bridge
+  原语提升为可测执行器：新增 `growth_runtime/live_research_doubao_source_verifier.py`（
+  `LiveResearchDoubaoSourceVerifierRequestV1`/`ResultV1` 冻结契约 + `DoubaoWholeWebSourceVerifierExecutorV1`），
+  输入是 Search stage 已产出的 `DoubaoAccountDiscoveryBatch` + 选定候选 ref，执行器对选定候选的
+  `legal_name_hint` 调 `lookup_official_disclosure_for_legal_name`（CNInfo 官方披露 lookup，只读），产出
+  receipt 校验通过的官方 PDF 目标（annual/half-year report）；候选身份仍永久 `UNVERIFIED`、地域 `UNKNOWN`、
+  `source_fetch_attempt_count=0`、qualification/journey/send 计数为 0。新增
+  `test_doubao_whole_web_source_verifier.py`（2 项：MockTransport 走通「Doubao 候选→CNInfo 半年度报告 PDF
+  目标」+ 候选越界拒绝）；连同既有 bridge/stage/wiring 测试合计 11 项通过，`ruff` 全绿。这是 R4 的「筛选
+  复取」building block，尚未接进九岗位 SourceVerifier stage 的 Workflow 分派。剩余「全链串通」仍缺：
+  ① 把 Search stage 的内存候选 batch 物化进 canonical Study-bound 账本（`SearchCandidateObservation`，需
+  `LiveShadowStudy`+`SearchRun`，且要与 TeamRun usage 账本的 query hash/receipt key 对齐）；② SourceVerifier
+  stage 消费物化候选 + CNInfo 复取 → `SourceEvidenceSnapshot` → 确定性资格门；③ 资格通过后触发 SPU→
+  `create_direct_research_preview` 出页（`doubao_candidate_to_page.py` 已备）；④ 真实模型（offline）与
+  canonical SourceFetch 的 Slice 7B 生产分派仍 HARD-BLOCK。
+- 2026-08-15（新指令：完成后自动部署到阿里云）已响应甲方“完成后自动部署到阿里云上”的部署要求，
+  新建 `infra/deploy/pilot/deploy.sh`（安全自动部署：本地构建 ARM64 镜像（`infra/images/*.Dockerfile`）→
+  `podman save` → 上传私有 Release OSS Bucket → 云助手在 ECS 上 `podman load` + `podman-compose up -d` +
+  `migrate` + 健康探针；命令体不内插任何 secret，凭据仍只在 ECS `/opt/showra/runtime/.env` 0600），
+  默认 `--check-only` 零云副作用、`--deploy` 才触碰阿里云资源，并在 `infra/deploy/pilot/README.md` 记录用法。
+  该脚本是“自动部署”的机制骨架；真实 `--deploy` 到甲方生产 Pilot 仍被硬门挡住：① R4（SourceVerifier→
+  CNInfo 复取→资格门→SPU→出页）尚未完成，代码未提交；② 通用 Network/canonical SourceFetch 的 Slice 7B
+  production adapter（broker/Network Worker 3-RPC 加密分派）继续 HARD-BLOCK，当前 Doubao 是控制面+网络
+  执行合一的 Demo 形态；③ 生产 runtime 仍 fail-closed（`GROWTH_LLM_PROVIDER=offline`、autodispatch=false、
+  LIVE page/send/canonical Journey 全 false）；④ 部署台账明确要求：正式生产前必须轮换 Catalog secret/Redis
+  密码/跨域签名密钥，改用不展开环境变量的部署方式（KMS+实例角色），且真实外发必须等甲方活动级 Campaign
+  授权。因此本轮只交付“自动部署机制”，不在代码未完成、门禁未解、凭据未轮换前把 Demo 形态代码推上甲方
+  真实 Pilot（那会违反 AGENTS.md 的 HARD-BLOCK 与安全边界）。
+- 2026-08-15（续接：port 级集成测试 + 两处 fail-closed 修正）已用 port 级集成测试
+  `test_live_research_doubao_team_wiring.py`（MockTransport、无真实网络）走通整条链：AccountResearcher
+  投影（Doubao AK/SK 就位时发出 `WHOLE_WEB_BUYER_DISCOVERY` variant）→ exact-search preparation（正成本
+  Doubao `SearchProviderBinding`+`SearchProviderAdmission`）→ `DoubaoWholeWebSearchExecutorV1` 检索 →
+  receipt 校验 → `_commit_doubao_search_stage` → `LiveResearchSearchStageReceiptV2`（`admitted=true`、
+  `candidate_observation_refs=doubaoaccount:<hash>`、`source_fetch_attempt_count=0`、qualification/journey/send
+  计数为 0、不写 canonical `SearchRun`/`SearchCandidateObservation` 表），且 post-commit 重放返回同一
+  immutable receipt、不发起第二次 Provider 调用。测试过程暴露并修正两处 fail-closed 细节：① 负向排除词
+  （如 `贸易公司`/`零部件供应商`）在 `LiveAccountDiscoveryQueryV2`（strict）下被误判为 corporate account
+  seed——在 `run_doubao_account_discovery_batch` 边界确定性丢弃带企业法人 designator 的负向词（负向词是
+  排除意图，丢弃只弱化排除、绝不引入 seed，候选仍永久 UNVERIFIED）；② Doubao batch 内嵌
+  `StrictProviderDTO`（strict=True）嵌套，`_commit_doubao_search_stage` 原先用 `model_dump(mode="json")`
+  往返会把 datetime/tuple 降级为 str/list 而无法再 strict 校验——改为 `mode="python"` 往返保留原始类型。
+  当前 Doubao+whole-web+wiring 相关测试合计 31 项通过，port/persistence/agent/DashScope V2 回归通过。
+- 2026-08-15（续接：R3 whole-web 分支接线）已把火山引擎联网搜索作为 Agent-led LIVE 研究
+  Search stage 的 `WHOLE_WEB_BUYER_DISCOVERY` 分支接进九岗位 TeamRun 的 Search 分派
+  （补齐此前“Doubao 发现层/落账本/复取/出页都已具备，但 Supervisor Search stage 仍未把 Doubao 串进去”
+  的缺口）。新增 `growth_runtime/live_research_doubao_search.py`：冻结 `LiveResearchDoubaoSearchExecutionRequestV1`
+  / `ResultV1` / `LiveResearchDoubaoExecutionAdmissionV1` 三个契约（单 variant、单调用、有界正成本、
+  `mercury.volcengineapi.com` egress 冻结于 `DOUBAO_NETWORK_POLICY_HASH`、候选永久 `UNVERIFIED`、零外发），
+  `DoubaoWholeWebSearchExecutorV1`（包 `run_doubao_account_discovery_batch`，receipt 校验通过的 UNVERIFIED
+  候选）与 `build_live_research_doubao_execution_admission_v1`。在 `live_research_team_django_port.py` 增
+  `_PreparedDoubaoSearchV1` / `_LiveResearchDoubaoExecutionAttemptV1`、`_claim_doubao_execution_attempt`、
+  `_prepare_search_stage` 的 Doubao 分支、`execute_search_stage` 分派与 `_commit_doubao_search_stage`（事前
+  admission + 不可逆 BEGUN claim → 网络 I/O 后重验 fence → 结果/attempt/admission 三重 scope 校验 → 落
+  `live_research_doubao_search_results_v1` 账本 → 返回 `LiveResearchSearchStageReceiptV2`，`candidate_observation_refs`
+  = Doubao 候选 `doubaoaccount:<hash>` ref，`search_run_refs` 用确定性 UUID5 合成）；`build_django_live_research_team_port_v2`
+  增 `doubao_search_executor` 参数。确定性门已闭环：whole-web variant（正成本 + 非 REGULATORY_DISCLOSURE
+  source type）要求 Mandate `total_budget > 0`，零预算 Mandate 仍走 zero-cost CNInfo official 分支。新增
+  `test_doubao_whole_web_search_stage.py`（3 项：variant 选择 / 网络策略哈希拒绝 / MockTransport 执行器返回
+  UNVERIFIED 候选）。本分支仍是控制面+网络执行合一的 Demo 形态（与 `CninfoOfficialSearchExecutorV1` 同构）；
+  Slice 7B broker/Network Worker 3-RPC 加密分派继续 HARD-BLOCK，未被绕过。客户侧副作用为 0。
+- 2026-08-15 已把火山引擎联网搜索接成 canonical 的 LiveAccountDiscoveryProviderV2（与 DashScope 同协议、可 drop-in）：新增 providers/doubao_account_discovery.py（DoubaoAccountDiscoveryProvider，V1 注册面 capabilities/search/verify_search_receipt/fetch + V2 发现面 account_discovery_capabilities_v2/discover_accounts_v2/verify_account_discovery_receipt_v2/account_discovery_execution_prompt_hash_v2），把真实 WebSearch 的 Title/Url/Summary/SiteName 确定性归一化为 LiveAccountDiscoveryCandidateObservationV1（legal_name_hint 只取完整企业法人名，corporate-designator + PII 门由协议契约确定性校验，不是模型幻觉），receipt 用独立 HMAC 域签名（showra-live-doubao-account-discovery-result-v2）。扩展 providers/doubao_loader.py 增 load_doubao_account_discovery_provider（复用内部 source/receipt HMAC key 与 terms hash，缺凭据 fail-closed）。新增 Demo 形态②入口 growth_runtime/management/commands/run_doubao_account_discovery.py（--product-terms/--application-terms/--role-terms/--region → 冻结 LiveAccountDiscoveryQueryV2 → 全网搜 → receipt 校验 → UNVERIFIED 候选）。新增 7 项单测（MockTransport、无真实网络），连同既有 6 项共 13 项 Doubao 测试通过。实测 --product-terms '粉末冶金,内外转子' --role-terms '电机OEM' 返回 10 raw / 6 accepted UNVERIFIED 候选（江门市粉末冶金厂有限公司、合肥波林新材料股份有限公司、深圳市艾普计测有限公司等），receipt_verified=true、qualification_grant=0、journey_write=0、customer_side_effect=0。本日续接：新增 market_research/doubao_production_pilot.py（build_doubao_binding_from_provider / build_doubao_provider_binding / execute_doubao_account_discovery_round，V2 canonical 落账本：start_account_discovery_search_run_v2 → reserve_account_discovery_attempt_v2 → begin → discover_accounts_v2 → commit_account_discovery_receipt → SearchCandidateObservation），并用真实 DoubaoAccountDiscoveryProvider（MockTransport）走通集成测试 test_doubao_account_discovery_canonical_ledger.py，证明 Doubao 全网候选能落 canonical 账本（SearchCandidateObservation，legal_name_hint=常州精研粉末冶金有限公司，LIVE/非 simulation/UNVERIFIED）。关键边界（正确架构，经甲方纠正）：出页不是 Doubao 直接出，也不是把搜索摘要当页面事实，而是『agent 对筛选通过的企业挑选 SPU → 传入流水线(create_direct_research_preview / 受控私有页)自动出页』——页面正文来自 SPU(ProductSnapshot)的批准 Claim 与产品事实，企业只是页面的目标对象；SourceVerifier 的 CNInfo 复取是『筛选通过』这一资格环节，不是页面正文来源。因此剩余工作是把 Doubao 候选经 SourceVerifier 筛选(CNInfo 复取+资格门) → 挑 SPU → 出页这条编排接起来（R3/R4 集成）。本日续：新增编排层 market_research/doubao_candidate_to_page.py（preflight_doubao_candidate_to_page 确定性校验 LIVE/UNVERIFIED/Doubao 来源/企业名/已复取 SourceEvidenceSnapshot/study 冻结 SPU/lineage，run_doubao_candidate_to_page 选定 study 冻结 SPU 并复用 create_direct_research_preview 出页，fail-closed）+ 命令 run_doubao_candidate_to_page（--check-only / --execute）+ 3 项单测通过；SourceVerifier 的 CNInfo 复取+资格门仍为前置（本编排只消费其产出的 SourceEvidenceSnapshot，不把 Doubao 摘要当页面事实）。架构结论（精确）：Doubao 候选是发现提示，其源 URL 属通用 Network 复取 HARD-BLOCK；CNInfo 验证链（复取→observation→target discovery→资格门）要求企业名先落在从复取正文提取的 RelatedEntityObservation（不能把搜索摘要升级为事实），故 Doubao 候选不能直接『按名查 CNInfo』。正确接线是 agent 用 Doubao 全网发现反哺 CNInfo 查询生成并交叉核对——即 AccountResearcher/SourceVerifier 集成（R3/R4），非简单胶水。本日再续：新增 growth_runtime/pilot_doubao_account_discovery.py 的 run_doubao_account_discovery_batch——把 AccountResearcher 冻结的 AccountDiscoveryQueryPlanV2 每个 variant 逐个执行 DoubaoAccountDiscoveryProvider.discover_accounts_v2，产出 receipt 校验通过、永久 UNVERIFIED 的企业候选 batch（无官方 PDF 目标、不接 SourceFetch），即『Agent QueryPlan → 火山引擎全网搜索』这一环已接通；并在 providers/pii_safety.py 的 _SAFE_OPAQUE_IDENTIFIER 白名单补上 Doubao 的 dbso1:/doubaoaccount*/doubaoaccountdoc:/doubaoaccountnotice: 服务端不透明 token 前缀（否则 base64 tag 偶发被误判为 PII）。新增 2 项单测，Doubao 相关测试共 19 项通过。另增命令 run_doubao_batch_discovery（操作者给词构造 AccountDiscoveryQueryPlanV2 → run_doubao_account_discovery_batch），活体实测 '粉末冶金,内外转子 采购 电机OEM' 返回 20 raw / 9 accepted UNVERIFIED 候选（江门市粉末冶金厂有限公司、合肥波林新材料股份有限公司、中山市大洋电机股份有限公司等），receipt 校验通过、零外发。本日再接：新增 market_research/doubao_source_verifier_bridge.py 的 lookup_official_disclosure_for_candidate/for_legal_name——把 Doubao 候选的 legal_name_hint 作为唯一业务输入，调用已获准的 CNInfo 官方披露只读 lookup（OfficialDisclosureLookup.lookup，cninfo-exact-report-title-query-v1）得到该企业的官方 PDF 目标（annual/half-year report），receipt 校验通过后返回。这解开了此前『Doubao 企业名无法进 CNInfo 验证链』的卡点：CNInfo 有按 legal_name 精确检索官方披露的只读接口，Doubao 名可直接喂入。新增 3 项 Mock 单测，Doubao 相关测试共 22 项通过。剩余：lookup 产出的 official_pdf_url 接 canonical SourceFetch 复取正文 → SourceEvidenceSnapshot → 资格门 → 出页（复取需真实 CNInfo 只读 GET，本地无法闭环验收）。本日再修（方向纠正）：成串本来就该是 Agent 团队（Temporal Supervisor + TeamRun workflow）做的，不是手工 run_* 命令。已把 live_research_team_projection.py 的 whole_web_enabled 判据从「GROWTH_LIVE_SEARCH_PROVIDER=dashscope」改为「火山引擎 Doubao AK/SK 已配置」（providers/doubao_loader.py 新增 doubao_web_search_enabled），这决定 AccountResearcher 该发 WHOLE_WEB_BUYER_DISCOVERY（全网）还是 OFFICIAL_BUYER_EVIDENCE_DISCOVERY（官方披露）意图；team agent/projection 测试全绿。剩余唯一接线：把 Doubao 全网发现（run_doubao_account_discovery_batch）接进 team workflow 的 Search 阶段（live_research_team_workflows._run_search_stage），与 CNInfo 官方披露执行器（CninfoOfficialSearchExecutorV1）并列。本轮新增 test_doubao_loader.py（doubao_web_search_enabled 判据单测），Doubao 相关测试共 23 项通过，team agent/projection 测试全绿（73 passed/1 skipped）。本日再改（方向纠正）：Doubao 全网搜索应作为 Agent 工具，不是手工命令/独立执行器。新增 growth_runtime/doubao_search_tool.py 的 doubao_whole_web_search（async 工具函数 + DoubaoWebSearchToolResultV1），AccountResearcher 可自主调用做有界全网检索，返回 receipt 校验、永久 UNVERIFIED 候选。新增 2 项 Mock 单测，Doubao 相关测试共 25 项通过。剩余：把该工具经 @agent.tool_plain 挂到 AccountResearcher agent 并在 TemporalDurability 配 toolset_activity_config（工具 I/O 转 Activity）。本日再续：已把 doubao_whole_web_search 挂到 live_account_researcher_agent_v2（tools=(doubao_whole_web_search,)）并改 instructions 允许该只读检索工具；工具参数/返回 schema 校验通过，Doubao+agent 相关测试 62 项全绿。剩余：该工具作为 Temporal call-tool Activity 的网络 I/O 需经 broker/Network port 分派（Slice 7B），当前为 demo 形态直连 provider。
+- 2026-08-14 已接入火山引擎联网搜索作为「通用网页索引」（国内、正式接口、AK/SK HMAC-SHA256 签名、免费约 500 次/月），并纠正此前把 DashScope 当「全网」的误解：正确三层组合是 `CNInfo 官方披露优先 → 火山引擎联网搜索补充 → DashScope fallback`（依据 `docs/growth/real-buyer-evidence-test-2026-08-10.md` §5.2）。新增 `providers/doubao_web_search.py`（`DoubaoWebSearchProvider` + SigV4 签名 + 稳定错误码）、`providers/doubao_loader.py` 与 Demo 只读入口 `run_doubao_discovery`（`--query` 全网搜 → 候选，全部 `UNVERIFIED`、零写入），共 6 项测试通过；凭据已落 `.env`（gitignore/600）。实测 `粉末冶金 内外转子 采购` 返回真实招标/供应商候选（山西招标网、1688、今日头条）。完整 `LiveAccountDiscoveryProviderV2` 协议接线（把 Doubao 挂进 `run_pilot_account_discovery` 三层组合）尚未做。
+- 2026-08-14 18:16 已清理 Growth 两个技术探针组织（`Growth Runtime Smoke` 与 `page-only-manual-port-probe`）：删除前创建并核验 Growth RDS 手工全量快照 `3119037442`，确认云上 Temporal 无对应命名空间（`RUNNING` 为迁移陈旧状态、无运行中工作流），单事务按 `organization_id` 删除 97 张表行并删 smoke 用户，复验遗留行 `0`、触发器全恢复；Growth 现为 `1` 个组织，SINTERA 55 读模型/48 TeamRun/7 Mandate 与基线一致。
 - 2026-08-14 已在当前阿里云账号的 `cn-beijing` 完成 Showra 专用有限 Pilot 上线：Catalog、Growth、
   InvenTree 三套物理独立 PostgreSQL RDS，专用 ARM64 ECS/EIP、私有 Release/Media OSS、6 个独立
   HTTPS Host 和 15 个容器均已运行。第二套重复验收租户清理后，Catalog 为 `1` 个主演示组织、`55`
-  个产品/`163` 个媒体文件，Growth 为 `3` 个组织（主演示组织加 2 个技术探针组织），
+  个产品/`163` 个媒体文件，Growth 为 `1` 个组织（主演示组织，2 个技术探针组织已清理），
   InvenTree `2` 个 Part/`1` 个 StockItem 已迁移；真实 ECS 重启后 6 个公网探针约 15 秒内全部恢复
   `200`，关键容器健康检查全绿。Foundation/Data/Runtime 三个 OpenTofu plan 均无漂移，既有其他项目
   资源未被引用或修改。Growth 的模型、长期 Agent Worker、自动 dispatch、LIVE page、canonical
@@ -1184,7 +1383,7 @@ Provider 数据许可和甲方 Campaign 授权阻断，不能因为下游组件�
 
 ### P2：Agent 自主企业发现与独立验证
 
-状态：`自动三轮官方资料发现已验收 / QUALIFICATION_NOT_READY`。
+状态：`自动三轮官方资料发现已验收 / Doubao whole-web 分支已接线 / QUALIFICATION_NOT_READY`。
 
 - 已完成 ProductTruth、六个研究 proposal Agent、Risk-gated official 有界检索、签名 CNInfo receipt、
   有界官方 PDF 复取、receipt-bound EvidenceIndex、独立 SourceVerifier V3 child、Experiment proposal 与
@@ -1197,6 +1396,13 @@ Provider 数据许可和甲方 Campaign 授权阻断，不能因为下游组件�
 - 未完成通用 QueryPlan→Study/SearchRun/Provider exact-operation Network Worker、canonical 通用
   SourceFetch/evidence sink、官方主体/地域登记、ACTIVE buyer signal、确定性 qualification 和多 Provider
   fallback。当前 official bridge 的三轮时间窗扩展不能替代这些通用能力，也不能创建 Journey。
+- 2026-08-15 已把火山引擎联网搜索接成 Search stage 的 `WHOLE_WEB_BUYER_DISCOVERY` 分支（见 §0 顶部
+  R3 whole-web 分支接线条目）：新增 `live_research_doubao_search.py`（契约 + `DoubaoWholeWebSearchExecutorV1`
+  + admission builder），并把 `_prepare_search_stage`/`execute_search_stage`/`_commit_doubao_search_stage`
+  与 `doubao_search_executor` 参数接进 `DjangoPostgresLiveResearchTeamRuntimePortV1`。whole-web variant 由
+  确定性门要求 Mandate `total_budget > 0`（有界正成本），零预算 Mandate 仍走 zero-cost CNInfo official 分支；
+  egress 冻结于 `mercury.volcengineapi.com`，候选永久 UNVERIFIED、零外发。这是控制面+网络执行合一的
+  Demo 形态，Slice 7B broker/Network Worker 3-RPC 分派仍 HARD-BLOCK。
 - 完整修复范围、迁移策略、测试矩阵和 DoD 见 `docs/growth/agent-led-live-research-plan.md`。
 
 ### P3：真实页面与企业渠道达到 DELIVERY_READY
@@ -1274,6 +1480,11 @@ evidence、通用多 Provider 研究和下游 Canary 尚未重新估算；在契
 
 1. 为 official candidate 增加独立主体与地域验证，补 ACTIVE buyer signal/新供应商开放性来源；无法验证
    时保持 `UNVERIFIED/UNKNOWN`，不得把当前 evidence proposal 直接升级为 qualification。
+   代码基线复核（2026-08-14）：主体/地域 `apply_jiangsu_registry_identity_from_receipt_v1`、确定性
+   qualification `derive_shadow_qualification`/`evaluate_shadow_qualification` 与买方信号落账
+   `record_buyer_signal` 均已实现并有测试；剩余缺口仅是"供应商开放性来源"的 exact-operation 网络
+   复取（需先确定并授权具体招标/采购公告平台，仍 HARD-BLOCK），以及对已有原语做一次获准窄桥
+   真实运行。
 2. 把 TeamRun official evidence 收敛到 canonical、可跨进程复验的 SourceFetch/evidence persistence；
    同时完成通用 exact-operation Network Worker 与 locator 路径，不能把窄 bridge 冒充通用能力。
 3. 保留已验收的 official max3 Supervisor/Temporal 自动调度，把轮次指标收敛到真实

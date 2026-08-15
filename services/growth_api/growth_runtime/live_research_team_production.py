@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 
+from .live_research_doubao_search import LiveResearchDoubaoSearchExecutorV1
 from .live_research_official_batch_adapter import (
     LiveResearchOfficialBatchSearchExecutorV2,
     build_live_research_official_batch_adapter_from_v1,
@@ -187,6 +188,7 @@ def build_django_live_research_team_port_v2(
     agent_input_projection_service: LiveResearchAgentInputProjectionServiceV2,
     official_search_executor: LiveResearchOfficialSearchExecutorV1 | None = None,
     official_batch_executor: LiveResearchOfficialBatchSearchExecutorV2 | None = None,
+    doubao_search_executor: LiveResearchDoubaoSearchExecutorV1 | None = None,
 ) -> DjangoPostgresLiveResearchTeamRuntimePortV1:
     """Build the real PostgreSQL port; a fixture projection can never be implicit."""
 
@@ -203,6 +205,7 @@ def build_django_live_research_team_port_v2(
         agent_input_projection_service=agent_input_projection_service,
         official_search_executor=official_search_executor,
         official_batch_executor=official_batch_executor,
+        doubao_search_executor=doubao_search_executor,
     )
 
 

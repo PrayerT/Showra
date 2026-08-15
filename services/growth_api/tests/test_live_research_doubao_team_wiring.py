@@ -1,0 +1,131 @@
+"""Doubao whole-web 分支接入 Search stage 的 port 级集成测试（MockTransport）。
+
+证明 Agent QueryPlan（WHOLE_WEB_BUYER_DISCOVERY variant）→ exact-search preparation →
+Doubao 检索 → receipt 校验 → _commit_doubao_search_stage → LiveResearchSearchStageReceiptV2
+（candidate_observation_refs = doubaoaccount:<hash>）整条链在九岗位 TeamRun 端口内闭环。
+候选永久 UNVERIFIED、零外发、不写 canonical market-research 表。
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import httpx
+import pytest
+from asgiref.sync import async_to_sync
+from django.utils import timezone
+
+from growth_runtime.live_research_doubao_search import DoubaoWholeWebSearchExecutorV1
+from market_research.doubao_production_pilot import build_doubao_binding_from_provider
+from market_research.models import SearchCandidateObservation, SearchRun
+from market_research.services import issue_search_provider_admission
+from providers.doubao_account_discovery import DoubaoAccountDiscoveryProvider
+from providers.doubao_web_search import DOUBAO_WEB_SEARCH_SOURCE_ID
+from team_runtime.models import TeamRun
+from tests.test_live_research_exact_search_django_persistence import (
+    _ready_exact_search_graph,
+    _search_request,
+)
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+TERMS_HASH = f"sha256:{'a' * 64}"
+HMAC_KEY = b"separate-doubao-wholeweb-source-32!"
+RECEIPT_HMAC_KEY = b"separate-doubao-wholeweb-receipt-32!"
+
+
+def _provider(handler) -> DoubaoAccountDiscoveryProvider:
+    return DoubaoAccountDiscoveryProvider(
+        access_key_id="AKLTtest",
+        secret_access_key="test-secret",
+        source_ref_hmac_key=HMAC_KEY,
+        response_receipt_hmac_key=RECEIPT_HMAC_KEY,
+        response_receipt_key_id="doubao-response-receipt-key",
+        response_receipt_key_version="v1",
+        terms_content_hash=TERMS_HASH,
+        regions=("CN",),
+        languages=("zh-CN",),
+        transport=httpx.MockTransport(handler),
+        now=lambda: timezone.now(),
+    )
+
+
+def _corporate_web_results() -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "ResponseMetadata": {"RequestId": "req-1"},
+            "Result": {
+                "ResultCount": 1,
+                "TimeCost": 100,
+                "WebResults": [
+                    {
+                        "Title": "常州精研粉末冶金有限公司官方网站",
+                        "Url": "https://buyer.example.com/company/profile",
+                        "SiteName": "企业官网",
+                        "Summary": "常州精研粉末冶金有限公司生产粉末冶金齿轮。",
+                    }
+                ],
+            },
+        },
+    )
+
+
+def test_doubao_whole_web_search_stage_commits_unverified_candidates(monkeypatch) -> None:
+    monkeypatch.setenv("DOUBAO_SEARCH_ACCESS_KEY_ID", "AKLTtest")
+    monkeypatch.setenv("DOUBAO_SEARCH_SECRET_ACCESS_KEY", "test-secret")
+
+    organization, port, run_input, query_plan, risk_review, artifacts = _ready_exact_search_graph(
+        "doubao-whole-web-stage"
+    )
+
+    # AccountResearcher 投影在 Doubao AK/SK 就位时应发出 whole-web variant。
+    assert len(query_plan.variants) == 1
+    variant = query_plan.variants[0]
+    assert variant.intent_code == "WHOLE_WEB_BUYER_DISCOVERY"
+    assert variant.max_cost_micros == 2_000_000
+
+    binding = build_doubao_binding_from_provider(
+        organization,
+        _provider(lambda _req: _corporate_web_results()),
+    )
+    assert binding.source_id == DOUBAO_WEB_SEARCH_SOURCE_ID
+    issue_search_provider_admission(
+        organization_id=organization.id,
+        provider_binding_id=binding.id,
+        admission_key=f"doubao-whole-web:{organization.id}",
+        issuer_id="focused-test-policy",
+        expires_at=timezone.now() + timedelta(days=1),
+        request_limit_per_minute=10,
+        cost_limit_micros_per_minute=2_000_000,
+        max_cost_micros_per_request=2_000_000,
+    )
+
+    port._doubao_search_executor = DoubaoWholeWebSearchExecutorV1(
+        provider_factory=lambda: _provider(lambda _req: _corporate_web_results())
+    )
+
+    request = _search_request(run_input, query_plan, risk_review, artifacts)
+    receipt = async_to_sync(port.execute_search_stage)(request)
+
+    assert receipt.admitted is True
+    assert receipt.research_provider_call_count == 1
+    assert receipt.discovery_provider_call_count == 1
+    assert receipt.source_fetch_attempt_count == 0
+    assert receipt.candidate_identity_status == "UNVERIFIED"
+    assert receipt.candidate_region_scope_status == "UNKNOWN"
+    assert len(receipt.candidate_observation_refs) == 1
+    assert receipt.candidate_observation_refs[0].startswith("doubaoaccount:")
+    assert len(receipt.search_run_refs) == 1
+    assert receipt.official_execution_admission_ref is None
+
+    # 不写 canonical market-research 表：SearchRun / SearchCandidateObservation 均为 0。
+    assert not SearchRun.objects.filter(organization=organization).exists()
+    assert not SearchCandidateObservation.objects.filter(organization=organization).exists()
+
+    # Post-commit 重放返回同一 immutable receipt，不发起第二次 Provider 调用。
+    assert async_to_sync(port.execute_search_stage)(request) == receipt
+
+    run = TeamRun.objects.get(id=run_input.team_run_id.removeprefix("team-run:"))
+    assert len(run.usage["live_research_doubao_search_results_v1"]) == 1
+    assert len(run.usage["live_research_doubao_execution_attempts_v1"]) == 1

@@ -1,7 +1,7 @@
 # Showra 阿里云实际部署台账
 
-更新时间：2026-08-14 13:31 CST（UTC+08:00）
-状态：`PILOT_ONLINE / ACCEPTANCE_PASSED / ZERO_EXTERNAL_SEND`
+更新时间：2026-08-15 01:12 CST（UTC+08:00）
+状态：`PILOT_ONLINE / ACCEPTANCE_PASSED / CATALOG_BATCH_AI_VERIFIED / ZERO_EXTERNAL_SEND`
 地域：华北 2（北京）`cn-beijing`
 
 ## 1. 变更边界
@@ -90,12 +90,26 @@ Temporal、InvenTree Server/Worker/Proxy/Redis。Catalog、Growth、InvenTree、
 均有容器健康检查；所有容器使用 `restart: always`，宿主机已启用 `podman-restart.service`。
 
 重复验收租户清理后的只读计数为：Catalog `1` 个主演示组织、`55` 个产品、`163` 个媒体文件；Growth
-`3` 个组织（主演示组织加 2 个技术探针组织）、`111` 条 migration；InvenTree `777` 条 migration、
+`1` 个组织（主演示组织，2 个技术探针组织已清理）、`111` 条 migration；InvenTree `777` 条 migration、
 `2` 个 Part、`1` 个 StockItem。Catalog 当前公开
 catalog API 数量仍为 `0`，所以这只证明数据与管理服务上线，不表示已有产品目录被公开发布。
 
 ## 5. 当前验证证据
 
+- 2026-08-15 01:11 将 Catalog 模型 Provider 从 `offline` 切换为北京地域 DashScope，并重建
+  Catalog API/Worker。使用仓库内真实转子泵产品照片调用公网
+  `POST /api/v1/capture/batch-localize`，HTTP `200`，任务
+  `41376078-d352-4df6-ab25-cff8395b3104` 为 `SUCCEEDED`，识别出 1 个“齿轮”对象并分入 A 组。
+  PostgreSQL 只读复验该任务对应 1 条 `ModelRun`：Provider `dashscope`、模型
+  `qwen3-vl-flash`、地域 `cn-beijing`、prompt `batch_object_localization/v2`、
+  `schema_valid=true`、1 张图片、延迟 `1123 ms`。这证明实时批量识别已在阿里云真实模型路径运行；
+  不证明所有拍摄角度、产品类型和框选精度均已验收。
+- 同轮复验 Showroom、Catalog Admin、Growth Web、InvenTree、Catalog health 与 Growth readiness
+  六个公网探针均为 `200`；Catalog API/Worker 运行环境均为 `dashscope` 且已注入模型密钥，临时加密
+  传输私钥、密文、明文载荷和 compose 日志均已清除。
+- 本次迁移本地回归：Batch Capture 与 DashScope Provider 定向后端测试 `30 passed`，Flutter
+  `15 passed` 且 `flutter analyze` 无问题，Pilot Compose 展开校验通过，`git diff --check` 通过。
+- 2026-08-14 18:16 清理 Growth 两个技术探针组织（`Growth Runtime Smoke`、`page-only-manual-port-probe`）：删除前创建并核验 Growth RDS 手工全量快照 `3119037442`（Success/FullBackup/Snapshot）；确认云上 Temporal 无对应命名空间（`showra-growth-dry-run-v1`、`showra-growth-live-shadow-test` 均未注册，`RUNNING` 为迁移陈旧状态、无运行中工作流）；单事务禁用 USER 触发器 → 按 `organization_id` 删除 97 张表行 → 删组织与 smoke 用户 → `SET CONSTRAINTS ALL IMMEDIATE` → 恢复触发器 → 提交。复验 97 张表遗留行 `0`、禁用触发器 `0`、Growth 剩 `1` 个组织，SINTERA 55 读模型/48 TeamRun/7 Mandate（1 ACTIVE）与基线一致。
 - Foundation apply 后与 state 迁移后均执行 refresh/no-change plan，结果为无变更。
 - Data apply 后执行 `tofu plan -detailed-exitcode`，退出码为 `0`，结果为无变更。
 - 阿里云 API 反向查询只返回 Resource Group 中的 3 个 RDS，均为 `Running`、`Intranet`、
@@ -133,9 +147,12 @@ Showroom Web `17` 个测试通过，三个 Web 均通过类型检查和 build；
 运行时没有可用浏览器实例，因此没有执行 375/768/1024/1440 的真实浏览器截图与交互验收；HTTP、构建
 和自动测试不能替代这项视觉证据。
 
-部署过程中，`podman-compose` 的异常诊断输出曾两次把当时的运行环境变量写入账号私有的 Cloud
-Assistant 执行结果。发现后立即废止并轮换整套受影响凭据；最终第三套凭据未出现在命令输出、仓库、
-Release Bucket 或本地临时文件中。该事件仍作为安全记录保留，不能把轮换解释成从未发生过暴露。
+初始部署过程中，`podman-compose` 的异常诊断输出曾两次把当时的运行环境变量写入账号私有的 Cloud
+Assistant 执行结果；当时已废止并轮换整套受影响凭据。2026-08-15 模型迁移首次重建时再次出现同类
+输出；按测试期决策不追加整套轮换，已重置并同步本轮必须更新的 DashScope 与 Catalog RDS 凭据，
+其余测试运行凭据继续仅存在于账号私有执行结果和 ECS `0600 root:root` 环境文件中。该状态只接受为
+有限测试风险，扩大访问范围或进入生产前必须再次轮换 Catalog secret、Redis 密码和跨域签名密钥，
+并改用不会展开环境变量的部署方式。
 
 ## 6. 未完成与生产门禁
 

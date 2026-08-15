@@ -10,7 +10,10 @@ x-catalog-environment: &catalog-environment
   SHOWRA_CORS_ALLOWED_ORIGINS: https://showra.yisuitec.com,https://showra-admin.yisuitec.com
   SHOWRA_SECURE_HSTS_SECONDS: "3600"
   SHOWRA_STORAGE_BACKEND: local
-  SHOWRA_MODEL_PROVIDER: offline
+  SHOWRA_MODEL_PROVIDER: dashscope
+  DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:?required}
+  DASHSCOPE_WORKSPACE_ID: ${DASHSCOPE_WORKSPACE_ID:-}
+  DASHSCOPE_REGION: ${DASHSCOPE_REGION:-cn-beijing}
   SHOWRA_EMAIL_BACKEND: django.core.mail.backends.dummy.EmailBackend
   SHOWRA_CATALOG_SERVICE_SIGNING_KEY: ${CATALOG_GROWTH_SIGNING_KEY:?required}
 
@@ -28,7 +31,9 @@ x-growth-environment: &growth-environment
   GROWTH_TEMPORAL_NAMESPACE: showra-growth-dry-run-v1
   GROWTH_TEMPORAL_TASK_QUEUE: showra-growth-agent-dry-run-v1
   GROWTH_RUNTIME_AUTODISPATCH: "false"
-  GROWTH_LLM_PROVIDER: offline
+  GROWTH_LLM_PROVIDER: ${GROWTH_LLM_PROVIDER:-dashscope}
+  DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:?required}
+  GROWTH_LLM_MODEL: ${GROWTH_LLM_MODEL:-}
   GROWTH_CATALOG_API_BASE_URL: http://catalog-api:8000/api/v1
   GROWTH_CATALOG_SERVICE_SIGNING_KEY: ${CATALOG_GROWTH_SIGNING_KEY:?required}
   GROWTH_CATALOG_TLS_REQUIRED: "false"
@@ -128,6 +133,20 @@ services:
     image: showra/growth-api:pilot-arm64
     command: ["celery", "-A", "config", "worker", "-l", "warning", "--concurrency", "2"]
     environment: *growth-environment
+    depends_on:
+      growth-redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    restart: always
+
+  live-research-worker:
+    image: showra/growth-api:pilot-arm64
+    command: ["python", "manage.py", "run_growth_live_research_worker"]
+    environment:
+      <<: *growth-environment
+      GROWTH_LIVE_RESEARCH_TEMPORAL_NAMESPACE: ${GROWTH_LIVE_RESEARCH_TEMPORAL_NAMESPACE:-showra-growth-live-shadow-v1}
+      GROWTH_LIVE_RESEARCH_ROOT_TASK_QUEUE: showra-growth-live-research-supervisor-v1
     depends_on:
       growth-redis:
         condition: service_healthy

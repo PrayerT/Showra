@@ -15,12 +15,31 @@ account has no usable KMS secret instance and the operator lacks permission to
 manage an ECS RAM role. Replace this with KMS + instance-role delivery before
 general availability.
 
+Catalog model tasks use the Beijing DashScope provider. The runtime environment
+must provide `DASHSCOPE_API_KEY`; `DASHSCOPE_WORKSPACE_ID` is optional and
+`DASHSCOPE_REGION` defaults to `cn-beijing`. Never place these values in this
+manifest, an image, or Cloud Assistant command output.
+
 Deploy from `/opt/showra/runtime` with:
 
 ```bash
 podman-compose config
 podman-compose up -d
 ```
+
+Automated (safe) deploy — builds ARM64 images from `infra/images/*.Dockerfile`,
+uploads a `podman save` tarball to the private Release OSS bucket, and drives the ECS
+through Cloud Assistant WITHOUT inlining any runtime secret into command output:
+
+```bash
+./deploy.sh --check-only   # build + compose validation only, zero cloud side effects
+./deploy.sh --deploy       # build + upload + Cloud Assistant deploy (requires
+                           # SHOWRA_PILOT_ECS_INSTANCE_ID + configured aliyun CLI)
+```
+
+`--deploy` is a production change and must only run against committed, gate-green code
+with the operator's explicit go-ahead; see `docs/infra/SHOWRA_ALIBABA_CLOUD_DEPLOYMENT.md`
+for the credential-rotation and no-secret-expansion requirements.
 
 All services use `restart: always`; `podman-restart.service` must be enabled so
 the complete stack returns after an ECS reboot. Validate the six public

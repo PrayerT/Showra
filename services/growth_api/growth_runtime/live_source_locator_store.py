@@ -17,15 +17,19 @@ key and no environment-variable fallback in this module.
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import ipaddress
 import json
+import os
 import re
 import secrets
+import tempfile
 import threading
 import unicodedata
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import NoReturn
@@ -807,8 +811,301 @@ class InMemoryEncryptedSourceLocatorStoreV1:
         )
 
 
+class FilesystemEncryptedSourceLocatorStoreV1:
+    """Durable filesystem-backed AES-GCM locator store with atomic one-time redemption.
+
+    Objects are written atomically (temp file + fsync + rename) under
+    <directory>/objects and are consumed by an atomic rename to a tombstone
+    file, so one locator can be redeemed at most once across processes.  This
+    store changes only persistence; the encryption, binding, and clock contracts
+    are identical to InMemoryEncryptedSourceLocatorStoreV1.
+    """
+
+    _FS_SCHEMA_VERSION = "showra.growth.filesystem-locator-object.v1"
+
+    def __init__(
+        self,
+        *,
+        directory: str,
+        encryption_key: bytes,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        if not isinstance(encryption_key, bytes) or len(encryption_key) != _AES256_KEY_BYTES:
+            _reject("SOURCE_LOCATOR_KEY_REJECTED")
+        if not isinstance(directory, str) or not directory.strip():
+            _reject("SOURCE_LOCATOR_DIRECTORY_REJECTED")
+        self._cipher = AESGCM(bytes(encryption_key))
+        self._clock = clock or (lambda: datetime.now(UTC))
+        self._objects_dir = os.path.join(os.path.abspath(directory), "objects")
+        os.makedirs(self._objects_dir, exist_ok=True)
+
+    @staticmethod
+    def _aad(locator_ref: str) -> bytes:
+        return _AAD_DOMAIN + locator_ref.encode("ascii")
+
+    @staticmethod
+    def _object_hash(*, locator_ref: str, encryption_nonce: bytes, ciphertext: bytes) -> str:
+        return _canonical_sha256(
+            {
+                "schema_version": _SCHEMA_VERSION,
+                "locator_ref": locator_ref,
+                "encryption_nonce_b64": base64.b64encode(encryption_nonce).decode("ascii"),
+                "ciphertext_b64": base64.b64encode(ciphertext).decode("ascii"),
+            }
+        )
+
+    @staticmethod
+    def _safe_name(locator_ref: str) -> str:
+        return locator_ref.replace(":", "_")
+
+    def _object_path(self, locator_ref: str) -> str:
+        return os.path.join(self._objects_dir, self._safe_name(locator_ref))
+
+    def _tombstone_path(self, locator_ref: str) -> str:
+        return os.path.join(self._objects_dir, self._safe_name(locator_ref) + ".tombstone")
+
+    def _write_atomic(self, *, locator_ref: str, data: bytes) -> None:
+        target = self._object_path(locator_ref)
+        fd, tmp_path = tempfile.mkstemp(dir=self._objects_dir, prefix=".tmp-")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_path, target)
+        except BaseException:
+            with suppress(OSError):
+                os.unlink(tmp_path)
+            raise
+
+    @staticmethod
+    def _parse_bound_datetime(value: object) -> datetime | None:
+        if not isinstance(value, str) or not value.endswith("Z"):
+            return None
+        try:
+            parsed = datetime.fromisoformat(value.removesuffix("Z") + "+00:00")
+        except ValueError:
+            return None
+        if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+            return None
+        return parsed
+
+    @staticmethod
+    def _valid_payload(payload: object, *, binding: SourceLocatorBindingV1) -> bool:
+        if not isinstance(payload, dict) or set(payload) != {
+            "schema_version",
+            "canonical_url",
+            "binding",
+            "issued_at",
+            "expires_at",
+            "capability_nonce",
+        }:
+            return False
+        return (
+            payload["schema_version"] == _SCHEMA_VERSION
+            and isinstance(payload["canonical_url"], str)
+            and payload["binding"] == binding.document()
+            and isinstance(payload["issued_at"], str)
+            and isinstance(payload["expires_at"], str)
+            and isinstance(payload["capability_nonce"], str)
+            and _CAPABILITY_NONCE_PATTERN.fullmatch(payload["capability_nonce"]) is not None
+        )
+
+    def issue(
+        self,
+        *,
+        source_url: str,
+        binding: SourceLocatorBindingV1,
+        ttl: timedelta,
+    ) -> SourceLocatorCapabilityV1:
+        if not isinstance(binding, SourceLocatorBindingV1):
+            _reject("SOURCE_LOCATOR_BINDING_REJECTED")
+        if not isinstance(ttl, timedelta) or ttl <= timedelta(0) or ttl > _MAX_TTL:
+            _reject("SOURCE_LOCATOR_TTL_REJECTED")
+
+        canonical_url = canonicalize_https_source_url(source_url)
+        issued_at = _validate_clock_value(self._clock())
+        expires_at = issued_at + ttl
+        locator_ref = f"source-locator:{secrets.token_urlsafe(24)}"
+        encryption_nonce = secrets.token_bytes(_AES_GCM_NONCE_BYTES)
+        payload = {
+            "schema_version": _SCHEMA_VERSION,
+            "canonical_url": canonical_url,
+            "binding": binding.document(),
+            "issued_at": _canonical_datetime(issued_at),
+            "expires_at": _canonical_datetime(expires_at),
+            "capability_nonce": secrets.token_urlsafe(24),
+        }
+        plaintext = json.dumps(
+            payload,
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        ciphertext = self._cipher.encrypt(encryption_nonce, plaintext, self._aad(locator_ref))
+        object_hash = self._object_hash(
+            locator_ref=locator_ref,
+            encryption_nonce=encryption_nonce,
+            ciphertext=ciphertext,
+        )
+        document = {
+            "schema_version": self._FS_SCHEMA_VERSION,
+            "locator_ref": locator_ref,
+            "encryption_nonce_b64": base64.b64encode(encryption_nonce).decode("ascii"),
+            "ciphertext_b64": base64.b64encode(ciphertext).decode("ascii"),
+            "object_hash": object_hash,
+            "expires_at": _canonical_datetime(expires_at),
+        }
+        if os.path.exists(self._object_path(locator_ref)) or os.path.exists(
+            self._tombstone_path(locator_ref)
+        ):
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        self._write_atomic(
+            locator_ref=locator_ref,
+            data=json.dumps(
+                document,
+                ensure_ascii=False,
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8"),
+        )
+        return SourceLocatorCapabilityV1(locator_ref=locator_ref, locator_hash=object_hash)
+
+    def redeem(
+        self,
+        capability: SourceLocatorCapabilityV1,
+        *,
+        binding: SourceLocatorBindingV1,
+    ) -> str:
+        if not isinstance(capability, SourceLocatorCapabilityV1):
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        if not isinstance(binding, SourceLocatorBindingV1):
+            _reject("SOURCE_LOCATOR_BINDING_REJECTED")
+
+        object_path = self._object_path(capability.locator_ref)
+        tombstone_path = self._tombstone_path(capability.locator_ref)
+        try:
+            with open(object_path, "rb") as handle:
+                raw = handle.read()
+        except FileNotFoundError:
+            if os.path.exists(tombstone_path):
+                _reject("SOURCE_LOCATOR_CAPABILITY_REPLAYED")
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+
+        try:
+            document = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        if (
+            not isinstance(document, dict)
+            or document.get("schema_version") != self._FS_SCHEMA_VERSION
+            or document.get("locator_ref") != capability.locator_ref
+        ):
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        try:
+            encryption_nonce = base64.b64decode(document["encryption_nonce_b64"], validate=True)
+            ciphertext = base64.b64decode(document["ciphertext_b64"], validate=True)
+        except (binascii.Error, KeyError, TypeError, ValueError):
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        encrypted_object = _EncryptedSourceLocatorObjectV1(
+            locator_ref=capability.locator_ref,
+            encryption_nonce=encryption_nonce,
+            ciphertext=ciphertext,
+            object_hash=document.get("object_hash", ""),
+        )
+        expected_hash = self._object_hash(
+            locator_ref=encrypted_object.locator_ref,
+            encryption_nonce=encrypted_object.encryption_nonce,
+            ciphertext=encrypted_object.ciphertext,
+        )
+        if not hmac.compare_digest(encrypted_object.object_hash, expected_hash) or not (
+            hmac.compare_digest(capability.locator_hash, expected_hash)
+        ):
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        try:
+            plaintext = self._cipher.decrypt(
+                encrypted_object.encryption_nonce,
+                encrypted_object.ciphertext,
+                self._aad(capability.locator_ref),
+            )
+            payload = json.loads(plaintext)
+        except (InvalidTag, UnicodeDecodeError, ValueError, TypeError, json.JSONDecodeError):
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        if not self._valid_payload(payload, binding=binding):
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+
+        issued_at = self._parse_bound_datetime(payload["issued_at"])
+        expires_at = self._parse_bound_datetime(payload["expires_at"])
+        now = _validate_clock_value(self._clock())
+        if issued_at is None or expires_at is None or now < issued_at:
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        if expires_at <= issued_at or expires_at - issued_at > _MAX_TTL:
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        if now >= expires_at:
+            with suppress(FileNotFoundError):
+                os.replace(object_path, tombstone_path)
+            _reject("SOURCE_LOCATOR_CAPABILITY_EXPIRED")
+
+        canonical_url = payload["canonical_url"]
+        try:
+            if canonicalize_https_source_url(canonical_url) != canonical_url:
+                _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        except SourceLocatorStoreError:
+            _reject("SOURCE_LOCATOR_CAPABILITY_REJECTED")
+        try:
+            os.replace(object_path, tombstone_path)
+        except FileNotFoundError:
+            _reject("SOURCE_LOCATOR_CAPABILITY_REPLAYED")
+        return canonical_url
+
+    def gc_expired(self, *, now: datetime | None = None) -> int:
+        """Tombstone expired, unredeemed objects and return the number removed.
+
+        Expiry is read from the clear ``expires_at`` field of each object
+        document (not a secret), so garbage collection never decrypts payloads.
+        Objects that cannot be parsed are left in place for a later reconciler.
+        """
+
+        now = _validate_clock_value(now if now is not None else self._clock())
+        try:
+            names = os.listdir(self._objects_dir)
+        except OSError:
+            return 0
+        removed = 0
+        for name in names:
+            if name.startswith(".tmp-") or name.endswith(".tombstone"):
+                continue
+            object_path = os.path.join(self._objects_dir, name)
+            try:
+                with open(object_path, "rb") as handle:
+                    raw = handle.read()
+            except OSError:
+                continue
+            try:
+                document = json.loads(raw)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if (
+                not isinstance(document, dict)
+                or document.get("schema_version") != self._FS_SCHEMA_VERSION
+            ):
+                continue
+            expires_at = self._parse_bound_datetime(document.get("expires_at"))
+            if expires_at is None or now < expires_at:
+                continue
+            try:
+                os.replace(object_path, object_path + ".tombstone")
+            except OSError:
+                continue
+            removed += 1
+        return removed
+
+
 __all__ = [
     "EncryptedPersistentSourceLocatorV2",
+    "FilesystemEncryptedSourceLocatorStoreV1",
     "InMemoryEncryptedSourceLocatorStoreV1",
     "PersistentSourceLocatorBindingV2",
     "PersistentSourceLocatorRefV2",

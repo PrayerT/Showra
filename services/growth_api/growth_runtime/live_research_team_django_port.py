@@ -46,6 +46,7 @@ from portfolio.models import (
     ProductPromotionStatus,
 )
 from providers.contracts import canonical_sha256
+from providers.doubao_web_search import DOUBAO_WEB_SEARCH_SOURCE_ID
 from providers.official_disclosure_lookup import OfficialDisclosureDiscoveryRequestV1
 from team_runtime.models import (
     AgentArtifact,
@@ -100,6 +101,15 @@ from .live_research_discovery_round_django_port import (
     LiveResearchDiscoveryRoundPortError,
     _assert_persisted_source_verifier_success_v2,
     _evidence_complete,
+)
+from .live_research_doubao_search import (
+    DOUBAO_NETWORK_POLICY_HASH,
+    LiveResearchDoubaoExecutionAdmissionV1,
+    LiveResearchDoubaoSearchExecutionRequestV1,
+    LiveResearchDoubaoSearchExecutionResultV1,
+    LiveResearchDoubaoSearchExecutorV1,
+    _selected_whole_web_variant,
+    build_live_research_doubao_execution_admission_v1,
 )
 from .live_research_exact_search_contracts import (
     ExactSearchPreparationStatusV1,
@@ -241,6 +251,11 @@ LIVE_RESEARCH_OFFICIAL_EXECUTION_ADMISSIONS_USAGE_KEY_V1 = (
 LIVE_RESEARCH_OFFICIAL_EXECUTION_ATTEMPTS_USAGE_KEY_V1 = (
     "live_research_official_execution_attempts_v1"
 )
+LIVE_RESEARCH_DOUBAO_SEARCH_RESULTS_USAGE_KEY_V1 = "live_research_doubao_search_results_v1"
+LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSIONS_USAGE_KEY_V1 = (
+    "live_research_doubao_execution_admissions_v1"
+)
+LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPTS_USAGE_KEY_V1 = "live_research_doubao_execution_attempts_v1"
 LIVE_RESEARCH_TERMINAL_USAGE_KEY_V2 = "live_research_team_terminal_v2"
 LIVE_RESEARCH_EXECUTION_LANE_USAGE_KEY_V3 = "live_research_execution_lane_v3"
 LIVE_RESEARCH_EXACT_PREPARATION_COMPLETION_USAGE_KEY_V3 = (
@@ -307,6 +322,43 @@ class _LiveResearchOfficialExecutionAttemptV1(StrictLiveResearchTeamDTO):
         return self
 
 
+class _LiveResearchDoubaoExecutionAttemptV1(StrictLiveResearchTeamDTO):
+    """不可逆的 whole-web 检索事前 claim；未结清的 claim 不得再次执行。"""
+
+    schema_version: Literal["showra.growth.live-research-doubao-execution-attempt.v1"] = (
+        "showra.growth.live-research-doubao-execution-attempt.v1"
+    )
+    organization_id: Reference
+    team_run_id: Reference
+    search_stage_idempotency_key: Reference
+    attempt_ref: Reference
+    attempt_hash: ContentHash
+    execution_admission_ref: Reference
+    execution_admission_hash: str = Field(pattern=r"^sha256:[a-f0-9]{64}$")
+    execution_request_hash: ContentHash
+    search_provider_call_limit: Literal[1] = 1
+    source_fetch_attempt_limit: Literal[0] = 0
+    network_operation_limit: Literal[1] = 1
+    state: Literal["BEGUN"] = "BEGUN"
+    customer_side_effect_count: Literal[0] = 0
+
+    @model_validator(mode="after")
+    def attempt_is_hash_bound(self) -> _LiveResearchDoubaoExecutionAttemptV1:
+        if self.network_operation_limit != (
+            self.search_provider_call_limit + self.source_fetch_attempt_limit
+        ):
+            raise ValueError("whole-web execution attempt limit drifted")
+        expected = canonical_payload_hash(
+            self.model_dump(mode="json", exclude={"attempt_ref", "attempt_hash"})
+        )
+        if (
+            self.attempt_hash != expected
+            or self.attempt_ref != f"doubao-execution-attempt:{expected[:32]}"
+        ):
+            raise ValueError("whole-web execution attempt hash is invalid")
+        return self
+
+
 class ResolvedLiveResearchSubjectV1(StrictLiveResearchTeamDTO):
     """Canonical domain subject loaded independently of Workflow input."""
 
@@ -364,6 +416,17 @@ class _PreparedOfficialSearchV1:
     execution_request: LiveResearchOfficialSearchExecutionRequestV1
     execution_admission: LiveResearchOfficialExecutionAdmissionV1
     execution_attempt: _LiveResearchOfficialExecutionAttemptV1
+    exact_search_preparation_ref: str
+    exact_search_preparation_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedDoubaoSearchV1:
+    request: LiveResearchSearchStageRequestV2
+    request_hash: str
+    execution_request: LiveResearchDoubaoSearchExecutionRequestV1
+    execution_admission: LiveResearchDoubaoExecutionAdmissionV1
+    execution_attempt: _LiveResearchDoubaoExecutionAttemptV1
     exact_search_preparation_ref: str
     exact_search_preparation_hash: str
 
@@ -1319,12 +1382,14 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         agent_input_projection_service: LiveResearchAgentInputProjectionServiceV2 | None = None,
         official_search_executor: LiveResearchOfficialSearchExecutorV1 | None = None,
         official_batch_executor: LiveResearchOfficialBatchSearchExecutorV2 | None = None,
+        doubao_search_executor: LiveResearchDoubaoSearchExecutorV1 | None = None,
     ) -> None:
         self._subject_resolver = subject_resolver
         self._admission_policy = admission_policy
         self._agent_input_projection_service = agent_input_projection_service
         self._official_search_executor = official_search_executor
         self._official_batch_executor = official_batch_executor
+        self._doubao_search_executor = doubao_search_executor
         if official_batch_executor is not None and (
             official_search_executor is None
             or official_batch_executor.receipt_key_version
@@ -2477,6 +2542,72 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         )
         return attempt
 
+    @staticmethod
+    def _claim_doubao_execution_attempt(
+        team_run: TeamRun,
+        *,
+        request: LiveResearchSearchStageRequestV2,
+        execution_request: LiveResearchDoubaoSearchExecutionRequestV1,
+        execution_admission: LiveResearchDoubaoExecutionAdmissionV1,
+    ) -> _LiveResearchDoubaoExecutionAttemptV1:
+        """在任何网络 I/O 前持久化恰好一次不可逆的 whole-web 检索 claim。"""
+
+        execution_request_hash = canonical_payload_hash(execution_request)
+        body = {
+            "schema_version": "showra.growth.live-research-doubao-execution-attempt.v1",
+            "organization_id": request.organization_id,
+            "team_run_id": request.team_run_id,
+            "search_stage_idempotency_key": request.idempotency_key,
+            "execution_admission_ref": execution_admission.admission_ref,
+            "execution_admission_hash": execution_admission.admission_hash,
+            "execution_request_hash": execution_request_hash,
+            "search_provider_call_limit": execution_admission.search_provider_call_limit,
+            "source_fetch_attempt_limit": 0,
+            "network_operation_limit": execution_admission.search_provider_call_limit,
+            "state": "BEGUN",
+            "customer_side_effect_count": 0,
+        }
+        attempt_hash = canonical_payload_hash(body)
+        attempt = _LiveResearchDoubaoExecutionAttemptV1(
+            **body,
+            attempt_ref=f"doubao-execution-attempt:{attempt_hash[:32]}",
+            attempt_hash=attempt_hash,
+        )
+        attempt_key = f"{request.idempotency_key}:doubao-execution-attempt"
+        claim_request = {
+            "schema_version": "showra.growth.live-research-doubao-execution-attempt-request.v1",
+            "execution_admission_ref": execution_admission.admission_ref,
+            "execution_admission_hash": execution_admission.admission_hash,
+            "execution_request_hash": execution_request_hash,
+        }
+        claim_request_hash = canonical_payload_hash(claim_request)
+        existing = _v2_ledger_record(
+            team_run,
+            usage_key=LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPTS_USAGE_KEY_V1,
+            idempotency_key=attempt_key,
+            request_hash=claim_request_hash,
+        )
+        if existing is not None:
+            persisted = _LiveResearchDoubaoExecutionAttemptV1.model_validate(existing["receipt"])
+            if persisted != attempt:
+                _fail(
+                    "LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPT_DRIFTED",
+                    "whole-web network attempt claim changed after it began",
+                )
+            _fail(
+                "LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPT_ALREADY_BEGUN",
+                "whole-web network attempt already began without a committed result",
+            )
+        _append_v2_ledger_record(
+            team_run,
+            usage_key=LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPTS_USAGE_KEY_V1,
+            idempotency_key=attempt_key,
+            request_hash=claim_request_hash,
+            request=claim_request,
+            receipt=attempt.model_dump(mode="json"),
+        )
+        return attempt
+
     async def execute_search_stage(
         self,
         request: LiveResearchSearchStageRequestV2,
@@ -2487,6 +2618,22 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         )(request)
         if isinstance(prepared_or_receipt, LiveResearchSearchStageReceiptV2):
             return prepared_or_receipt
+        if isinstance(prepared_or_receipt, _PreparedDoubaoSearchV1):
+            executor = self._doubao_search_executor
+            if executor is None:  # Defensive: preparation never returns work without it.
+                _fail(
+                    "LIVE_RESEARCH_DOUBAO_SEARCH_EXECUTOR_MISSING",
+                    "whole-web Search execution was prepared without its registered executor",
+                )
+            # Public network I/O must not hold a PostgreSQL transaction or row lock.
+            execution_result = await sync_to_async(
+                executor.execute,
+                thread_sensitive=False,
+            )(prepared_or_receipt.execution_request)
+            return await sync_to_async(
+                self._commit_doubao_search_stage,
+                thread_sensitive=True,
+            )(prepared_or_receipt, execution_result)
         executor = self._official_search_executor
         if executor is None:  # Defensive: preparation never returns work without it.
             _fail(
@@ -2878,6 +3025,97 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                     "EXACT_SEARCH_PREPARATION_ONLY_PREPARED",
                     "OFFICIAL_SEARCH_PROVIDER_NOT_INVOKED",
                     "SOURCE_FETCH_PROVIDER_NOT_INVOKED",
+                )
+            elif (
+                preparation_receipt.status is ExactSearchPreparationStatusV1.PREPARED
+                and self._doubao_search_executor is not None
+                and _selected_whole_web_variant(query_plan) is not None
+            ):
+                whole_web_variant = _selected_whole_web_variant(query_plan)
+                assert whole_web_variant is not None
+                execution_request = LiveResearchDoubaoSearchExecutionRequestV1(
+                    organization_id=request.organization_id,
+                    team_run_id=request.team_run_id,
+                    query_plan=query_plan,
+                    query_plan_artifact_ref=request.query_plan_artifact_ref,
+                    query_plan_artifact_hash=request.query_plan_hash,
+                    allowed_regions=tuple(sorted(whole_web_variant.regions)),
+                    variant_id=whole_web_variant.variant_id,
+                    source_id=DOUBAO_WEB_SEARCH_SOURCE_ID,
+                    network_policy_hash=DOUBAO_NETWORK_POLICY_HASH,
+                    max_calls=1,
+                    max_cost_micros=whole_web_variant.max_cost_micros,
+                )
+                try:
+                    execution_admission = build_live_research_doubao_execution_admission_v1(
+                        preparation_receipt=preparation_receipt,
+                        provider_snapshot=preparation_request.provider_snapshot,
+                        execution_request=execution_request,
+                    )
+                except ValueError as exc:
+                    raise LiveResearchTeamPersistenceConflict(
+                        "LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSION_INVALID",
+                        "whole-web Search bridge was not admitted",
+                    ) from exc
+                admission_key = f"{request.idempotency_key}:doubao-execution-admission"
+                admission_request = {
+                    "schema_version": (
+                        "showra.growth.live-research-doubao-execution-admission-request.v1"
+                    ),
+                    "exact_search_preparation_ref": preparation_ref,
+                    "exact_search_preparation_hash": preparation_hash,
+                    "execution_request_hash": canonical_payload_hash(execution_request),
+                }
+                admission_request_hash = canonical_payload_hash(admission_request)
+                admission_record = _v2_ledger_record(
+                    graph.team_run,
+                    usage_key=LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSIONS_USAGE_KEY_V1,
+                    idempotency_key=admission_key,
+                    request_hash=admission_request_hash,
+                )
+                if admission_record is None:
+                    _append_v2_ledger_record(
+                        graph.team_run,
+                        usage_key=LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSIONS_USAGE_KEY_V1,
+                        idempotency_key=admission_key,
+                        request_hash=admission_request_hash,
+                        request=admission_request,
+                        receipt=execution_admission.model_dump(mode="json"),
+                    )
+                else:
+                    persisted_admission = LiveResearchDoubaoExecutionAdmissionV1.model_validate(
+                        admission_record["receipt"]
+                    )
+                    if persisted_admission != execution_admission:
+                        _fail(
+                            "LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSION_DRIFTED",
+                            "whole-web execution authority changed before network I/O",
+                        )
+                # 在不可逆 BEGUN claim 前，于同一 Binding/TeamRun 锁事务内重验
+                # 严格可变 fence（pause/stop 后不得发起新的公开 I/O）。
+                self._assert_control_graph(
+                    run_input=graph.run_input,
+                    organization=graph.organization,
+                    team=graph.team,
+                    mandate=graph.mandate,
+                    binding=graph.binding,
+                    subject=graph.subject,
+                    allow_runtime_drain=False,
+                )
+                execution_attempt = self._claim_doubao_execution_attempt(
+                    graph.team_run,
+                    request=request,
+                    execution_request=execution_request,
+                    execution_admission=execution_admission,
+                )
+                return _PreparedDoubaoSearchV1(
+                    request=request,
+                    request_hash=request_hash,
+                    execution_request=execution_request,
+                    execution_admission=execution_admission,
+                    execution_attempt=execution_attempt,
+                    exact_search_preparation_ref=preparation_ref,
+                    exact_search_preparation_hash=preparation_hash,
                 )
             elif (
                 preparation_receipt.status is ExactSearchPreparationStatusV1.PREPARED
@@ -4147,6 +4385,204 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             source_locator_refs=source_locator_refs,
             evidence_index_preparation_refs=evidence_index_refs,
             reason_codes=reason_codes,
+        )
+        _append_v2_ledger_record(
+            graph.team_run,
+            usage_key=LIVE_RESEARCH_SEARCH_STAGES_USAGE_KEY_V2,
+            idempotency_key=request.idempotency_key,
+            request_hash=prepared.request_hash,
+            request=request.model_dump(mode="json"),
+            receipt=receipt.model_dump(mode="json"),
+        )
+        self._reconcile_search_provider_calls_in_timeline(
+            graph.team_run,
+            receipt=receipt,
+        )
+        return receipt
+
+    @transaction.atomic
+    def _commit_doubao_search_stage(
+        self,
+        prepared: _PreparedDoubaoSearchV1,
+        result: LiveResearchDoubaoSearchExecutionResultV1,
+    ) -> LiveResearchSearchStageReceiptV2:
+        request = prepared.request
+        graph = self._load_graph_for_request(request.organization_id, request.team_run_id)
+        existing = _v2_ledger_record(
+            graph.team_run,
+            usage_key=LIVE_RESEARCH_SEARCH_STAGES_USAGE_KEY_V2,
+            idempotency_key=request.idempotency_key,
+            request_hash=prepared.request_hash,
+        )
+        if existing is not None:
+            receipt = LiveResearchSearchStageReceiptV2.model_validate(existing["receipt"])
+            self._reconcile_search_provider_calls_in_timeline(
+                graph.team_run,
+                receipt=receipt,
+            )
+            return receipt
+
+        # 网络 I/O 后重验完整控制 fence；pause/revoke/generation/到期必须赢得 CAS。
+        self._assert_control_graph(
+            run_input=graph.run_input,
+            organization=graph.organization,
+            team=graph.team,
+            mandate=graph.mandate,
+            binding=graph.binding,
+            subject=graph.subject,
+            allow_runtime_drain=False,
+        )
+        # Doubao batch 内嵌 StrictProviderDTO（strict=True）嵌套，JSON 往返会把
+        # datetime/tuple 降级为 str/list 而无法再 strict 校验；改用 python 往返以
+        # 保留原始类型后重验，防注入调用方绕过冻结的 Agent variant。
+        result = LiveResearchDoubaoSearchExecutionResultV1.model_validate(
+            result.model_dump(mode="python")
+        )
+        execution_request = prepared.execution_request
+        if (
+            result.organization_id != execution_request.organization_id
+            or result.team_run_id != execution_request.team_run_id
+            or result.query_plan_ref != execution_request.query_plan.plan_ref
+            or result.query_plan_hash
+            != canonical_live_research_agent_hash(execution_request.query_plan)
+            or result.query_plan_artifact_ref != execution_request.query_plan_artifact_ref
+            or result.query_plan_artifact_hash != execution_request.query_plan_artifact_hash
+            or result.variant_id != execution_request.variant_id
+            or result.frozen_regions != execution_request.allowed_regions
+            or result.source_id != execution_request.source_id
+            or result.network_policy_hash != execution_request.network_policy_hash
+            or result.candidate_region_scope_status != "UNKNOWN"
+            or result.candidate_identity_status != "UNVERIFIED"
+            or result.source_fetch_attempt_count != 0
+            or result.qualification_grant_count != 0
+            or result.journey_write_count != 0
+            or result.provider_send_count != 0
+            or result.customer_side_effect_count != 0
+        ):
+            _fail(
+                "LIVE_RESEARCH_DOUBAO_SEARCH_RESULT_SCOPE_MISMATCH",
+                "whole-web Search result crossed its prepared Agent/Mandate scope",
+            )
+        exact_record = _v2_ledger_record(
+            graph.team_run,
+            usage_key=LIVE_RESEARCH_EXACT_SEARCH_PREPARATIONS_USAGE_KEY_V1,
+            idempotency_key=f"{request.idempotency_key}:exact-preparation",
+        )
+        if exact_record is None:
+            _fail(
+                "LIVE_RESEARCH_EXACT_SEARCH_PREPARATION_LEDGER_INVALID",
+                "whole-web Search CAS requires its durable preparation",
+            )
+        exact_entry = LiveResearchExactSearchPreparationLedgerEntryV1.model_validate(
+            exact_record["receipt"]
+        )
+        if (
+            exact_entry.preparation_ref != prepared.exact_search_preparation_ref
+            or exact_entry.preparation_receipt_hash != prepared.exact_search_preparation_hash
+        ):
+            _fail(
+                "LIVE_RESEARCH_EXACT_SEARCH_PREPARATION_LEDGER_INVALID",
+                "whole-web Search preparation changed during network I/O",
+            )
+        admission_key = f"{request.idempotency_key}:doubao-execution-admission"
+        admission_record = _v2_ledger_record(
+            graph.team_run,
+            usage_key=LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSIONS_USAGE_KEY_V1,
+            idempotency_key=admission_key,
+        )
+        if admission_record is None:
+            _fail(
+                "LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSION_MISSING",
+                "whole-web Search CAS requires its pre-I/O execution admission",
+            )
+        persisted_admission = LiveResearchDoubaoExecutionAdmissionV1.model_validate(
+            admission_record["receipt"]
+        )
+        if (
+            persisted_admission != prepared.execution_admission
+            or not persisted_admission.admitted
+            or persisted_admission.exact_search_preparation_ref != exact_entry.preparation_ref
+            or persisted_admission.exact_search_preparation_hash
+            != exact_entry.preparation_receipt_hash
+            or persisted_admission.query_plan_ref != result.query_plan_ref
+            or persisted_admission.query_plan_hash != result.query_plan_hash
+            or persisted_admission.query_plan_artifact_ref != result.query_plan_artifact_ref
+            or persisted_admission.query_plan_artifact_hash != result.query_plan_artifact_hash
+            or persisted_admission.variant_id != result.variant_id
+            or persisted_admission.frozen_regions != result.frozen_regions
+            or result.discovery_provider_call_count > persisted_admission.search_provider_call_limit
+        ):
+            _fail(
+                "LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSION_DRIFTED",
+                "whole-web Search result exceeded its durable pre-I/O admission",
+            )
+        attempt_key = f"{request.idempotency_key}:doubao-execution-attempt"
+        attempt_record = _v2_ledger_record(
+            graph.team_run,
+            usage_key=LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPTS_USAGE_KEY_V1,
+            idempotency_key=attempt_key,
+        )
+        if attempt_record is None:
+            _fail(
+                "LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPT_MISSING",
+                "whole-web Search CAS requires its irreversible pre-I/O claim",
+            )
+        persisted_attempt = _LiveResearchDoubaoExecutionAttemptV1.model_validate(
+            attempt_record["receipt"]
+        )
+        if (
+            persisted_attempt != prepared.execution_attempt
+            or persisted_attempt.execution_admission_ref != persisted_admission.admission_ref
+            or persisted_attempt.execution_admission_hash != persisted_admission.admission_hash
+            or persisted_attempt.execution_request_hash != canonical_payload_hash(execution_request)
+            or result.research_provider_call_count > persisted_attempt.network_operation_limit
+        ):
+            _fail(
+                "LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPT_DRIFTED",
+                "whole-web Search result crossed its one-shot pre-I/O claim",
+            )
+
+        result_key = f"{request.idempotency_key}:doubao-search-result"
+        _append_v2_ledger_record(
+            graph.team_run,
+            usage_key=LIVE_RESEARCH_DOUBAO_SEARCH_RESULTS_USAGE_KEY_V1,
+            idempotency_key=result_key,
+            request_hash=canonical_payload_hash(execution_request),
+            request=execution_request.model_dump(mode="json"),
+            receipt=result.model_dump(mode="json"),
+        )
+        candidate_refs = tuple(item.candidate_ref for item in result.discovery.candidates)
+        search_run_uuid = uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"showra:doubao-whole-web-search-run:{result.result_hash}",
+        )
+        digest = hashlib.sha256(request.idempotency_key.encode()).hexdigest()[:32]
+        receipt = LiveResearchSearchStageReceiptV2(
+            organization_id=request.organization_id,
+            team_run_id=request.team_run_id,
+            search_stage_receipt_ref=f"search-stage-receipt:{digest}",
+            admitted=True,
+            exact_operation_stage_recorded=True,
+            exact_search_preparation_ref=prepared.exact_search_preparation_ref,
+            exact_search_preparation_hash=prepared.exact_search_preparation_hash,
+            official_execution_admission_ref=None,
+            official_execution_admission_hash=None,
+            research_provider_call_count=result.research_provider_call_count,
+            discovery_provider_call_count=result.discovery_provider_call_count,
+            source_fetch_attempt_count=0,
+            source_fetch_verified_document_count=0,
+            selected_target_rank=None,
+            candidate_region_scope_status="UNKNOWN",
+            candidate_identity_status="UNVERIFIED",
+            search_run_refs=(f"search-run:{search_run_uuid}",),
+            candidate_observation_refs=candidate_refs,
+            source_locator_refs=(),
+            evidence_index_preparation_refs=(),
+            reason_codes=(
+                "DOUBAO_WHOLE_WEB_DISCOVERY_COMPLETED",
+                "CANDIDATE_REGION_SCOPE_UNKNOWN",
+                "QUALIFICATION_REMAINS_UNVERIFIED",
+            ),
         )
         _append_v2_ledger_record(
             graph.team_run,

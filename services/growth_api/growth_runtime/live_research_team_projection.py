@@ -1033,7 +1033,25 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
             # The registered production provider has one exact official
             # Search call.  DIRECT_ACCOUNT_ROLE and MAKE_OR_BUY are evidence
             # goals inside that one Agent-owned variant, not extra calls.
-            intent_codes = ("OFFICIAL_BUYER_EVIDENCE_DISCOVERY",)
+            # When the approved whole-web (DashScope) discovery provider is
+            # enabled, the same Agent may instead emit one bounded whole-web
+            # discovery variant; it stays a single-variant, first-page,
+            # one-call policy with a real monetary cost bound.
+            from providers.doubao_loader import doubao_web_search_enabled
+
+            whole_web_enabled = doubao_web_search_enabled()
+            if whole_web_enabled:
+                intent_codes = ("WHOLE_WEB_BUYER_DISCOVERY",)
+                allowed_source_types = (
+                    AccountDiscoverySourceTypeV2.PUBLIC_PROCUREMENT,
+                    AccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,
+                    AccountDiscoverySourceTypeV2.INDUSTRY_STANDARD,
+                )
+                max_cost_micros_per_variant = 2_000_000
+            else:
+                intent_codes = ("OFFICIAL_BUYER_EVIDENCE_DISCOVERY",)
+                allowed_source_types = (AccountDiscoverySourceTypeV2.REGULATORY_DISCLOSURE,)
+                max_cost_micros_per_variant = 0
             language = (
                 "zh-CN"
                 if _CJK_PATTERN.search(" ".join((*product_terms, *application_terms)))
@@ -1054,14 +1072,11 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
                 allowed_regions=tuple(mandate.allowed_regions),
                 allowed_account_types=tuple(mandate.allowed_account_types),
                 language=language,
-                allowed_source_types=(AccountDiscoverySourceTypeV2.REGULATORY_DISCLOSURE,),
+                allowed_source_types=allowed_source_types,
                 query_intent_codes=intent_codes,
                 max_pages_per_variant=1,
                 max_calls_per_variant=1,
-                # The presently registered production Search lane is the
-                # public CNInfo disclosure endpoint.  Freeze its true monetary
-                # cost instead of borrowing from Mandate delivery budget.
-                max_cost_micros_per_variant=0,
+                max_cost_micros_per_variant=max_cost_micros_per_variant,
                 cursor_strategy="FIRST_PAGE_ONLY",
                 evidence_goal_codes=(
                     "LEGAL_ENTITY_IDENTITY_EVIDENCE",
