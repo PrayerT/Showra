@@ -373,7 +373,7 @@ def build_pilot_official_evidence_target_from_discovery(
         }
     )
     return PilotOfficialEvidenceTarget(
-        candidate_ref=f"cninfo-discovery-candidate:{fingerprint}",
+        candidate_ref=target.candidate_ref,
         legal_name_hint=None,
         issuer_name_hint=target.issuer_name_hint,
         identity_status="UNVERIFIED",

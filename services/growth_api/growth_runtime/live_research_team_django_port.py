@@ -4913,6 +4913,17 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             if bundle.evidence_index.reason_codes
             == ("PILOT_FETCH_VERIFIED_OFFICIAL_EVIDENCE_READY",)
         )
+        evidence_search_run_refs = tuple(
+            dict.fromkeys(
+                bundle.evidence_index.search_run_ref for bundle in evidence_bundles_tuple
+            )
+        )
+        evidence_candidate_refs = tuple(
+            dict.fromkeys(
+                bundle.evidence_index.candidate_observation_ref
+                for bundle in evidence_bundles_tuple
+            )
+        )
         receipt = LiveResearchSearchStageReceiptV2(
             organization_id=request.organization_id,
             team_run_id=request.team_run_id,
@@ -4932,8 +4943,8 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             selected_target_rank=None,
             candidate_region_scope_status="UNKNOWN",
             candidate_identity_status="UNVERIFIED",
-            search_run_refs=(f"search-run:{search_run_uuid}",),
-            candidate_observation_refs=candidate_refs,
+            search_run_refs=(f"search-run:{search_run_uuid}", *evidence_search_run_refs),
+            candidate_observation_refs=(*candidate_refs, *evidence_candidate_refs),
             source_locator_refs=(),
             evidence_index_preparation_refs=evidence_index_refs,
             reason_codes=(
