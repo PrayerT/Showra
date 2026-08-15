@@ -31,6 +31,12 @@ AccountResearcher 自主搜索
 
 截至本次记录（2026-08-15）：
 
+- 2026-08-15（续接：Search 阶段账本角色+租户 scope 最后一层）本轮继续把 Search 阶段推进：
+  ① **账本角色切换**：`_exact_search_provider_snapshot` 改用 `transaction.atomic()` + `SET LOCAL ROLE "showra_growth_live_shadow_ledger"`（postgres-only，SQLite 测试不受影响，commit `8d4fcee`），并 `GRANT showra_growth_live_shadow_ledger TO showra_growth_live`（LIVE 角色成为 ledger 成员，`check_growth_mode_isolation` 仍通过）。之后 `permission denied` 消失。
+  ② **搜索准入过期**：`market_research_searchprovideradmission/binding` 4 条全是 2026-08-11 签发、2026-08-12 过期（append-only 不可 UPDATE）。用 growth-api 容器（ADMIN 角色）补传 Doubao AK/SK + source/receipt HMAC key 后重跑 `build_doubao_provider_binding` + `ensure_search_provider_admission`，新 binding `7b5dad3a`（30 天）+ admission `d48ec16a`（1 天，SEARCH_ONLY/max_sf=0）已签发。
+  ③ **结果**：supervisor → product-truth（Completed）→ team（AccountResearcher 真实调 `POST https://mercury.volcengineapi.com?Action=WebSearch 200 OK`）→ `execute_search_stage.v2` 已能 `SET LOCAL ROLE` 读到账本表，但 `_exact_search_provider_snapshot` 仍返回 `LIVE_RESEARCH_EXACT_SEARCH_ACTIVE_ADMISSION_MISSING`。
+  ④ **当前卡点（代码级，非外部门）**：`market_research_*` LIVE_ONLY 表带 `growth_live_shadow_ledger_select` 行级安全（RLS），`organization_id = public.growth_live_shadow_organization_id()`；ledger 角色下 `SearchProviderAdmission.objects.count()` 返回 0（scope 未设置，RLS 过滤全部行），而 ADMIN 直查返回 1。即 Search 阶段还需在 `SET LOCAL ROLE` 后 `begin_live_shadow_tenant_scope`（消费 TenantAccessLease raw_token）或改用 SECURITY DEFINER 只读函数设置租户 scope，否则 RLS 把账本行全部滤掉。下一步：给 `_exact_search_provider_snapshot`（及后续 SearchRun/Candidate/SourceEvidence/LegalEntity 账本读写）接上 `begin_live_shadow_tenant_scope`（从 `market_research.services` 导入 + 消费 binding/attempt 的 tenant lease），这是「真实只读找企业→复取→出页」的最后一层 RLS scope 闸。
+
 - 2026-08-15（续接：研究预算/工具调用/内网传输三道闸全部打通，全链已到 Search 阶段，卡在 LEDGER 表权限）本轮把 TeamRun 逐角色推进到真正调用豆包全网搜索并返回 200：
   ① **研究货币预算**：`LiveOfficialResearchCycleAuthorityV1.monetary_cost_limit_micros` 从 `Literal[0]` 放开为正 int（commit `a5ffdcb`），`LIVE_RESEARCH_TEAM_SCOPE_V2` 默认 ¥5；AccountResearcher 输入校验、QueryPlan 扩张校验、确定性 QueryPlan gate、exact-search authority、experiment-manager 扣费校验共 5 处把 `mandate.total_budget`（零发送=0）改为解析 cycle authority 的 `monetary_cost_limit_micros`（commit `51771a5`）。
   ② **AccountResearcher 工具调用**：`_run_role_agent` 对所有角色固定 `UsageLimits(request_limit=1, tool_calls_limit=0)`，拦住了注册在 `live_account_researcher_agent_v2` 上的 `doubao_whole_web_search` 工具。改为：whole-web lane（`max_cost_micros_per_variant>0`）时授 `request_limit=2, tool_calls_limit=1` 并校验恰好 2 请求/1 工具调用；零成本 CNInfo lane 保持 1 请求/0 工具（commit `68c4aae`）。
