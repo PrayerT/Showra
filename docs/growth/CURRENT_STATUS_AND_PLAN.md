@@ -31,6 +31,8 @@ AccountResearcher 自主搜索
 
 截至本次记录（2026-08-15）：
 
+- 2026-08-15（续接：修 worker versioning 卡死 + 暴露 Temporal 服务器侧问题）定位并修掉 worker 不轮询的根因：`build_*_worker_v*` 用 `use_worker_versioning=True + default_versioning_behavior=PINNED + deployment build_id`，而生产 Temporal（自定义镜像 `localhost/showra/temporal-server:1.31.2-arm64`，`temporal --version` 报 `Server 1.29.0`）不支持 deployment 版 worker versioning → `worker.run()` 卡在版本注册、4 个队列 0 poller。改为 `use_worker_versioning=False + UNSPECIFIED`（4 个 runtime 文件 + 3 个测试断言），44 项 runtime 测试 + ruff 全绿，commit `b537eef` 已推送。重建镜像（cached，`docker save` 158MB）→ OSS → 云助手 `podman load` + `podman-compose up -d growth-api live-research-worker`，两容器 Up。结果：worker 从「卡死无心跳」变为「发送 heartbeat」（版本注册卡死已解）。
+  新卡点：worker heartbeat 报 `record_worker_heartbeat ... Not enough hosts to serve the request`（temporal_sdk_core WARN，一次），且 4 队列仍 0 poller、supervisor workflow 仍 HistoryLength=2（WorkflowTaskScheduled 未被认领）。即 Temporal 服务器侧（自定义镜像的 history/matching 服务 membership/replication）有问题，非业务代码问题。下一步：修/换 Temporal 服务器（确认 replication factor=1 单机、或用官方 1.31 stock 镜像），再复验 worker 认领 workflow 跑全链。
 - 2026-08-15（续接：甲方授权后串通全链——编排已通、卡在 Worker 轮询）本轮按甲方「授权都许可 + mock 发送」执行：
   ① 对账孤儿 binding：失败卡住的 RUNNING search run `ae6f2849`（`complete_search_run` error_code=`LIVE_RESEARCH_WORKFLOW_ORPHANED`）、把 binding `00433288` 置 STOPPED、team 置 READY（mandate 保持 ACTIVE）；
   ② cycle cutover：`create_mandate_version` 造出 v9（`72e41fd0`，supersedes v8）、手工补 STOP command APPLIED（`f592b7fa`）、`authorize_and_start_live_research_cycle_cutover` 成功 → 新 binding `a91a99e7`（epoch-8）+ START command `18c669a7`（OUTBOXED）；
