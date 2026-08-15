@@ -130,10 +130,10 @@ class _OfficialTeamRunGraphV1:
     account_work_item: TeamWorkItem
     source_work_item: TeamWorkItem
     parent_run_input: LiveResearchTeamRunInputV1
+    evidence_index: SourceVerifierEvidenceIndexV3
     search_receipt: LiveResearchSearchStageReceiptV2 | None = None
     execution_admission: LiveResearchOfficialExecutionAdmissionV1 | None = None
     official_result: LiveResearchOfficialSearchExecutionResultV1 | None = None
-    evidence_index: SourceVerifierEvidenceIndexV3
 
 
 class DjangoTeamRunEvidenceSourceVerifierRuntimePortV3:
