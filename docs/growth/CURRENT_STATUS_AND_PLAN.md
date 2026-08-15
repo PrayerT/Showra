@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 05:12 CST（UTC+08:00）
+更新时间：2026-08-16 05:40 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,12 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：清理 Doubao legal_name_hint 句子片段 + 定位到「筛选」应改走 CNInfo discovery）本轮做 1 个代码修复 + 1 个关键定位：
+  ① **legal_name_hint 去句子片段（commit `6310f68`）**：Doubao whole-web 标题常带句子前缀（如 `国内主要供应商如浙江东睦科达磁电有限公司`、`CA498柴油机是道依茨一汽(大连)柴油机有限公司`），`_legal_name_hint` 的贪心正则把整句当成企业名。新增 `_LEGAL_NAME_FRAGMENT_PREFIX`（≥4 字符前缀 + `如/是/为` 分隔符）剥离，并保证 `如皋/如东/江苏如通` 等地名前缀不被误删；4 项参数化测试通过。ECS 复验候选已从句子片段变为 `武强县同发粉末冶金厂(原…)/重庆华孚新材料股份有限公司/上海汽车粉末冶金有限公司/北京博研智尚信息咨询有限公司`。
+  ② **关键定位（CNInfo discovery 能稳定找到上市企业）**：ECS 直测 `OfficialDisclosureLookup.discover(query_terms=('粉末冶金','油泵'))` 返回 `美湖股份(湖南美湖智造) 2025年半年度报告`、`海昌新材 2025年半年度报告` 等 10 条。即「上市企业 + 官方披露」是**能确定性找到的**（CNInfo discovery 关键词检索），只是当前 whole-web lane 的 Doubao→legal-name lookup 无法把 Doubao 返回的旧名/噪声名匹配到 CNInfo 现名（`湖南机油泵股份有限公司`〔旧名〕lookup=0、`湖南美湖智造股份有限公司`〔现名〕lookup=2）。
+  ③ **复验**：重部署 + 重派发后 TeamRun 仍 `COMPLETED/NOOP`（`admitted=True candidates=4 evidence=0`），全程 `provider_send=0 customer_side_effect=0`；本轮 4 候选（含 1 家 股份有限公司）仍无与 Doubao 返回名一致的 CNInfo 披露。
+  ④ **下一步（架构级）**：把 whole-web lane 的「筛选(CNInfo 复取)」从「legal-name 精确 lookup」改为「CNInfo discovery 关键词检索 → 命中上市企业 → 直接复取 PDF 出 evidence bundle」（或直接把研究 lane 路由回 CNInfo official discovery lane，该 lane §4.12/4.13 已真实产出美湖/海昌新材 evidence）。这样「筛选」能确定性产出 verified buyer → SourceVerifier terminals → PROGRESSED → `controlled_private_page` 出页，闭环「SPU→出页」。
 
 - 2026-08-16（续接：修复 CNInfo lookup 公司名前缀标题 + whole-web SourceVerifier bridge 断言，ECS 复验 TeamRun 回到 COMPLETED）本轮落地两个代码修复并重部署复验：
   ① **CNInfo lookup 标题匹配（commit `6ce4fc7`）**：`_to_target_core` 此前用 `title not in {exact_title, 修订版, 更正版}` 精确整串匹配，但真实 CNInfo `shortTitle` 带公司名前缀（如 `贵州茅台2025年半年度报告`），导致已上市企业（贵州茅台、湖南美湖智造）lookup 返回 0 targets。现改为 `if self._is_summary_title(title) or exact_title not in title: return None`（拒绝摘要 + 要求子串命中），并新增 `test_lookup_accepts_company_prefixed_title_and_rejects_summary`。ECS 直测确认 `湖南美湖智造股份有限公司: 2 targets`、`贵州茅台酒股份有限公司: 2 targets`。
