@@ -21,6 +21,7 @@ from asgiref.sync import sync_to_async
 from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from pydantic import Field, JsonValue, model_validator
 
 from experiments.models import GrowthProgram, MarketExperiment
@@ -2108,41 +2109,200 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         *,
         checked_at,
     ) -> LiveResearchExactSearchProviderSnapshotV1:
-        # Search provider admission/binding live in the append-only LIVE Shadow
-        # ledger (LIVE_ONLY_TABLES), which the LIVE worker role cannot read
-        # directly.  Adopt the ledger role for this bounded read-only scan.
-        with transaction.atomic(), connection.cursor() as cursor:
-            if connection.vendor == "postgresql":
-                cursor.execute('SET LOCAL ROLE "showra_growth_live_shadow_ledger"')
-            admissions = list(
-                SearchProviderAdmission.objects.select_related("provider_binding")
-                .filter(
-                    organization=graph.organization,
-                    execution_mode=ExecutionMode.LIVE,
-                    simulation=False,
-                    operation_scope="SEARCH_ONLY",
-                    max_source_fetches=0,
-                    issued_at__lte=checked_at,
-                    expires_at__gt=checked_at,
-                    customer_side_effects=False,
-                    customer_write_operations=False,
-                    provider_binding__execution_mode=ExecutionMode.LIVE,
-                    provider_binding__simulation=False,
-                    provider_binding__admitted_at__lte=checked_at,
-                    provider_binding__customer_side_effects=False,
-                    provider_binding__customer_write_operations=False,
-                    provider_binding__persisted_personal_data=False,
-                )
-                .filter(
-                    Q(provider_binding__expires_at__isnull=True)
-                    | Q(provider_binding__expires_at__gt=checked_at)
-                )
-                .filter(
-                    Q(provider_binding__source_policy_expires_at__isnull=True)
-                    | Q(provider_binding__source_policy_expires_at__gt=checked_at)
-                )
-                .order_by("id")[:2]
+        if connection.vendor != "postgresql":
+            return DjangoPostgresLiveResearchTeamRuntimePortV1._exact_search_provider_snapshot_orm(
+                graph, checked_at=checked_at
             )
+        # Search provider admission/binding live in the append-only LIVE Shadow
+        # ledger (LIVE_ONLY_TABLES) behind a capability-scoped RLS policy.  The
+        # LIVE worker role has no direct table access, so read through a
+        # SECURITY DEFINER helper (row_security=off, owned by the table owner)
+        # instead of the ORM; SQLite (tests) has no RLS and reads via the ORM.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT public.growth_live_active_search_provider_admission_v1(%s, %s)",
+                [str(graph.organization.id), checked_at],
+            )
+            row = cursor.fetchone()
+        matches = row[0] if row and row[0] is not None else []
+        if not matches:
+            _fail(
+                "LIVE_RESEARCH_EXACT_SEARCH_ACTIVE_ADMISSION_MISSING",
+                "no active search-only Provider admission exists",
+            )
+        if len(matches) != 1:
+            _fail(
+                "LIVE_RESEARCH_EXACT_SEARCH_ACTIVE_ADMISSION_NOT_UNIQUE",
+                "more than one active search-only Provider admission exists",
+            )
+        payload = matches[0]
+        admission = payload["admission"]
+        binding = payload["provider_binding"]
+        binding_fingerprint = market_research_canonical_sha256(
+            {
+                "access_method": binding["access_method"],
+                "authorization_basis": binding["authorization_basis"],
+                "binding_id": binding["id"],
+                "binding_version": binding["binding_version"],
+                "capability_hash": binding["capability_hash"],
+                "customer_side_effects": binding["customer_side_effects"],
+                "customer_write_operations": binding["customer_write_operations"],
+                "execution_mode": binding["execution_mode"],
+                "network_policy_hash": binding["network_policy_hash"],
+                "organization_id": binding["organization_id"],
+                "persisted_personal_data": binding["persisted_personal_data"],
+                "provider_contract_version": binding["provider_contract_version"],
+                "provider_id": binding["provider_id"],
+                "provider_version": binding["provider_version"],
+                "redaction_policy_version": binding["redaction_policy_version"],
+                "registry_snapshot_hash": binding["registry_snapshot_hash"],
+                "response_receipt_key_id": binding["response_receipt_key_id"],
+                "response_receipt_key_version": binding["response_receipt_key_version"],
+                "simulation": binding["simulation"],
+                "source_id": binding["source_id"],
+                "source_policy_hash": binding["source_policy_hash"],
+                "source_policy_id": binding["source_policy_id"],
+                "source_policy_set_hash": binding["source_policy_set_hash"],
+                "source_policy_version": binding["source_policy_version"],
+                "supports_fetch": binding["supports_fetch"],
+            }
+        )
+        if (
+            admission["binding_fingerprint"] != binding_fingerprint
+            or admission["admission_document"].get("provider_binding_id") != binding["id"]
+            or admission["admission_hash"]
+            != market_research_canonical_sha256(admission["admission_document"])
+        ):
+            _fail(
+                "LIVE_RESEARCH_EXACT_SEARCH_PROVIDER_AUTHORITY_DRIFT",
+                "Provider binding/admission immutable hashes no longer agree",
+            )
+        policy = binding["source_policy_document"]
+        if not isinstance(policy, dict):
+            _fail(
+                "LIVE_RESEARCH_EXACT_SEARCH_PROVIDER_POLICY_INVALID",
+                "Provider source policy is not a JSON object",
+            )
+        allowed_purposes = _policy_string_tuple(policy, "allowed_purposes")
+        prohibited_purposes = _policy_string_tuple(
+            policy,
+            "prohibited_purposes",
+            allow_empty=True,
+        )
+        regions = _policy_string_tuple(policy, "regions")
+        languages = _policy_string_tuple(policy, "languages")
+        max_page_size = policy.get("max_page_size")
+        if (
+            not isinstance(max_page_size, int)
+            or isinstance(max_page_size, bool)
+            or not 1 <= max_page_size <= 100
+            or admission["request_limit_per_minute"] < 1
+            or admission["cost_limit_micros_per_minute"] < 1
+            or admission["max_cost_micros_per_request"] < 1
+        ):
+            _fail(
+                "LIVE_RESEARCH_EXACT_SEARCH_PROVIDER_LIMIT_INVALID",
+                "Provider policy/admission limits are not positive and bounded",
+            )
+        binding_expires_at = (
+            parse_datetime(binding["expires_at"]) if binding.get("expires_at") else None
+        )
+        admission_expires_at = (
+            parse_datetime(admission["expires_at"]) if admission.get("expires_at") else None
+        )
+        source_policy_expires_at = (
+            parse_datetime(binding["source_policy_expires_at"])
+            if binding.get("source_policy_expires_at")
+            else None
+        )
+        expires_at = min(
+            value
+            for value in (
+                binding_expires_at,
+                admission_expires_at,
+                source_policy_expires_at,
+            )
+            if value is not None
+        )
+        return LiveResearchExactSearchProviderSnapshotV1(
+            organization_id=graph.run_input.organization_id,
+            provider_binding_ref=f"search-provider-binding:{binding['id']}",
+            provider_binding_fingerprint=admission["binding_fingerprint"],
+            provider_admission_ref=f"search-provider-admission:{admission['id']}",
+            provider_admission_hash=admission["admission_hash"],
+            provider_id=binding["provider_id"],
+            provider_version=binding["provider_version"],
+            binding_version=binding["binding_version"],
+            provider_registry_hash=binding["registry_snapshot_hash"],
+            provider_capabilities_hash=binding["capability_hash"],
+            source_id=binding["source_id"],
+            source_policy_set_hash=binding["source_policy_set_hash"],
+            source_policy_hash=binding["source_policy_hash"],
+            network_policy_hash=binding["network_policy_hash"],
+            authorization_basis=binding["authorization_basis"],
+            access_method=binding["access_method"],
+            allowed_purposes=allowed_purposes,
+            prohibited_purposes=prohibited_purposes,
+            regions=regions,
+            languages=languages,
+            source_types=(),
+            max_page_size=max_page_size,
+            request_page_size=min(20, max_page_size),
+            stage_call_limit=min(
+                admission["request_limit_per_minute"],
+                graph.run_input.limits.max_research_provider_calls,
+            ),
+            stage_cost_limit_micros=admission["cost_limit_micros_per_minute"],
+            max_cost_micros_per_request=admission["max_cost_micros_per_request"],
+            admitted_at=max(
+                parse_datetime(binding["admitted_at"]),
+                parse_datetime(admission["issued_at"]),
+            ),
+            expires_at=expires_at,
+            source_policy_expires_at=source_policy_expires_at,
+            response_receipt_key_id=binding["response_receipt_key_id"],
+            response_receipt_key_version=binding["response_receipt_key_version"],
+            response_receipt_key_sha256=None,
+        )
+
+    @staticmethod
+    def _exact_search_provider_snapshot_orm(
+        graph: _RuntimeGraph,
+        *,
+        checked_at,
+    ) -> LiveResearchExactSearchProviderSnapshotV1:
+        # SQLite (tests) has no RLS on the LIVE Shadow ledger tables, so read the
+        # same admission/binding rows through the ORM and run the identical
+        # deterministic validation as the PostgreSQL SECURITY DEFINER path.
+        admissions = list(
+            SearchProviderAdmission.objects.select_related("provider_binding")
+            .filter(
+                organization=graph.organization,
+                execution_mode=ExecutionMode.LIVE,
+                simulation=False,
+                operation_scope="SEARCH_ONLY",
+                max_source_fetches=0,
+                issued_at__lte=checked_at,
+                expires_at__gt=checked_at,
+                customer_side_effects=False,
+                customer_write_operations=False,
+                provider_binding__execution_mode=ExecutionMode.LIVE,
+                provider_binding__simulation=False,
+                provider_binding__admitted_at__lte=checked_at,
+                provider_binding__customer_side_effects=False,
+                provider_binding__customer_write_operations=False,
+                provider_binding__persisted_personal_data=False,
+            )
+            .filter(
+                Q(provider_binding__expires_at__isnull=True)
+                | Q(provider_binding__expires_at__gt=checked_at)
+            )
+            .filter(
+                Q(provider_binding__source_policy_expires_at__isnull=True)
+                | Q(provider_binding__source_policy_expires_at__gt=checked_at)
+            )
+            .order_by("id")[:2]
+        )
         if not admissions:
             _fail(
                 "LIVE_RESEARCH_EXACT_SEARCH_ACTIVE_ADMISSION_MISSING",
