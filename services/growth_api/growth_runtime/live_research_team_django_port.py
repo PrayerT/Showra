@@ -15,7 +15,6 @@ import json
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
-from decimal import Decimal
 from typing import Literal, Protocol
 
 from asgiref.sync import sync_to_async
@@ -1090,7 +1089,10 @@ def _deterministic_query_plan_gate(
         reason_codes.append("QUERY_PLAN_ACCOUNT_TYPE_OUTSIDE_MANDATE")
     if plan.total_max_calls > run_input.limits.max_research_provider_calls:
         reason_codes.append("QUERY_PLAN_PROVIDER_CALL_LIMIT_EXCEEDED")
-    mandate_cost_micros = int(Decimal(mandate.total_budget) * Decimal(1_000_000))
+    _, mandate_cycle = resolve_live_research_official_authorities_v1(mandate.portfolio_scope)
+    mandate_cost_micros = (
+        mandate_cycle.monetary_cost_limit_micros if mandate_cycle is not None else 0
+    )
     if plan.total_max_cost_micros > mandate_cost_micros:
         reason_codes.append("QUERY_PLAN_RESEARCH_BUDGET_EXCEEDED")
     if mandate_cost_micros == 0 and any(
@@ -2339,7 +2341,12 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                 graph,
                 checked_at=checked_at,
             )
-        total_budget_micros = int(Decimal(graph.mandate.total_budget) * Decimal(1_000_000))
+        _, mandate_cycle = resolve_live_research_official_authorities_v1(
+            graph.mandate.portfolio_scope
+        )
+        total_budget_micros = (
+            mandate_cycle.monetary_cost_limit_micros if mandate_cycle is not None else 0
+        )
         authority = LiveResearchExactSearchAuthorityV1(
             organization_id=graph.run_input.organization_id,
             team_id=graph.run_input.team_id,
@@ -6766,7 +6773,12 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                 else ""
             )
         )
-        mandate_cost_micros = int(Decimal(graph.mandate.total_budget) * Decimal(1_000_000))
+        _, mandate_cycle = resolve_live_research_official_authorities_v1(
+            graph.mandate.portfolio_scope
+        )
+        mandate_cost_micros = (
+            mandate_cycle.monetary_cost_limit_micros if mandate_cycle is not None else 0
+        )
         if (
             role_input.query_plan_artifact_ref != f"agent-artifact:{account_artifact.id}"
             or role_input.account_research_artifact_ref != f"agent-artifact:{account_artifact.id}"
@@ -7106,10 +7118,15 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                         "LIVE_RESEARCH_ACCOUNT_QUERY_PLAN_EXPANDED",
                         "QueryPlan variant expanded its deterministic safe projection",
                     )
+            _, mandate_cycle = resolve_live_research_official_authorities_v1(
+                graph.mandate.portfolio_scope
+            )
+            monetary_limit_micros = (
+                mandate_cycle.monetary_cost_limit_micros if mandate_cycle is not None else 0
+            )
             if (
                 proposal.total_max_calls > graph.run_input.limits.max_research_provider_calls
-                or proposal.total_max_cost_micros
-                > int(Decimal(graph.mandate.total_budget) * Decimal(1_000_000))
+                or proposal.total_max_cost_micros > monetary_limit_micros
             ):
                 _fail(
                     "LIVE_RESEARCH_ACCOUNT_QUERY_PLAN_EXPANDED",
