@@ -667,13 +667,28 @@ class _LiveResearchTeamRunWorkflowBase:
             retry_policy=persistence_retry,
         )
         agent, prompt = self._agent_and_prompt(execution_input)
+        whole_web_account_researcher = (
+            execution_input.role == LiveResearchTeamRoleV1.ACCOUNT_RESEARCHER
+            and execution_input.account_researcher_input is not None
+            and execution_input.account_researcher_input.max_cost_micros_per_variant > 0
+        )
+        usage_limits = (
+            UsageLimits(request_limit=2, tool_calls_limit=1)
+            if whole_web_account_researcher
+            else UsageLimits(request_limit=1, tool_calls_limit=0)
+        )
         agent_result = await agent.run(
             prompt,
-            usage_limits=UsageLimits(request_limit=1, tool_calls_limit=0),
+            usage_limits=usage_limits,
         )
-        if agent_result.usage.requests != 1 or agent_result.usage.tool_calls != 0:
+        expected_requests = 2 if whole_web_account_researcher else 1
+        expected_tool_calls = 1 if whole_web_account_researcher else 0
+        if (
+            agent_result.usage.requests != expected_requests
+            or agent_result.usage.tool_calls != expected_tool_calls
+        ):
             raise ApplicationError(
-                "LIVE research Agent exceeded the one-request/no-tool boundary",
+                "LIVE research Agent exceeded the bounded request/tool boundary",
                 type="LiveResearchAgentUsageBoundaryViolated",
                 non_retryable=True,
             )
