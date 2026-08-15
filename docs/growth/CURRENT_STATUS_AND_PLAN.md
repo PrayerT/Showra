@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 04:20 CST（UTC+08:00）
+更新时间：2026-08-16 05:12 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,12 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：修复 CNInfo lookup 公司名前缀标题 + whole-web SourceVerifier bridge 断言，ECS 复验 TeamRun 回到 COMPLETED）本轮落地两个代码修复并重部署复验：
+  ① **CNInfo lookup 标题匹配（commit `6ce4fc7`）**：`_to_target_core` 此前用 `title not in {exact_title, 修订版, 更正版}` 精确整串匹配，但真实 CNInfo `shortTitle` 带公司名前缀（如 `贵州茅台2025年半年度报告`），导致已上市企业（贵州茅台、湖南美湖智造）lookup 返回 0 targets。现改为 `if self._is_summary_title(title) or exact_title not in title: return None`（拒绝摘要 + 要求子串命中），并新增 `test_lookup_accepts_company_prefixed_title_and_rejects_summary`。ECS 直测确认 `湖南美湖智造股份有限公司: 2 targets`、`贵州茅台酒股份有限公司: 2 targets`。
+  ② **whole-web SourceVerifier bridge 断言（commit `97e426f`）**：`DjangoPostgresLiveResearchTeamRuntimePortV1._assert_source_verifier_bridge` 只实现了 CNInfo official lane（单候选）的 DEFER/READY 校验，whole-web lane（`receipt.official_execution_admission_ref is None`，多候选）的投影 bridge（DEFER=`SOURCE_VERIFIER_WAITING_FOR_EVIDENCE_INDEX`/`SOURCE_EVIDENCE_INDEX_READY`，READY=`WHOLE_WEB_CNINFO_REFETCH_BRIDGE_READY`）会被误判为 `LIVE_RESEARCH_SOURCE_VERIFIER_BRIDGE_DEFER_MISMATCH` 而 FAIL。现按 `official_execution_admission_ref is None` 分流，逐项校验 whole-web bridge 的 decision/reason/wake 与 V3 child input lineage，并补 2 项回归测试（`test_v2_source_verifier_whole_web_bridge_defers_without_cninfo_evidence`、`..._ready_with_cninfo_evidence`）。
+  ③ **ECS 复验（跑通）**：重部署后重派发，TeamRun `status=COMPLETED outcome=NOOP`（不再 FAIL/DEGRADED），Search stage `admitted=True candidates=4 evidence=0 bundles=0`，receipt `reason_codes=[DOUBAO_WHOLE_WEB_DISCOVERY_COMPLETED, CANDIDATE_REGION_SCOPE_UNKNOWN, QUALIFICATION_REMAINS_UNVERIFIED]`，全程 `provider_send=0 customer_side_effect=0 external=0 source_fetch_attempt=0`。
+  ④ **剩余（数据依赖，非代码）**：本轮 Doubao 命中的 4 个候选（上海汽车粉末冶金/湖南机油泵〔现名湖南美湖智造，旧名不匹配〕/两个句子片段）均无「与 Doubao 返回名一致的 CNInfo 官方披露」，故复取正确滤出 0 evidence → 无 verified buyer → 出页不触发。`湖南机油泵股份有限公司`（旧名）lookup=0、`湖南美湖智造股份有限公司`（现名）lookup=2。下一轮可：调 AccountResearcher whole-web 查询/排除词使 Doubao 更稳定命中「现名可复取」上市企业，或给 CNInfo lookup 增加 legal_name 归一化（旧名→现名），或对已有 evidence 的候选走 `run_doubao_candidate_to_page` 手工复验证明 SPU→出页闭环。
 
 - 2026-08-16（续接：出页代码侧就绪，SourceVerifier 已能消费 Doubao evidence）本轮把 whole-web 的 SourceVerifier bridge 接上 Doubao 复取 evidence（commit `ac80b12`）：
   ① **Doubao SourceVerifier bridge（commit `ac80b12`）**：`load_agent_input` 的 SOURCE_VERIFIER 分支新增 whole-web 分支——`receipt.official_execution_admission_ref is None` 时读 `live_research_doubao_cninfo_evidence_v1` 的第一个 `PilotOfficialEvidenceBundleV1`，从 `evidence_index`（其 `candidate_observation_ref` 已是确定性 `search-candidate-observation:<uuid5>`）构建 `SourceVerifierRunInputV3` 并返回 READY bridge（`WHOLE_WEB_CNINFO_REFETCH_BRIDGE_READY`）；无 evidence 时返回 DEFER（`SOURCE_VERIFIER_WAITING_FOR_EVIDENCE_INDEX`）。44 项测试通过。
