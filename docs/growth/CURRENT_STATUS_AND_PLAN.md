@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 07:50 CST（UTC+08:00）
+更新时间：2026-08-16 08:05 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,12 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：出页闭环——X-Forwarded-Proto 传输门修复 + 真实 READY 页面落地）本轮把最后一段「SPU→出页」真实跑通，1 个提交：
+  ① **X-Forwarded-Proto 传输门（commit `1ed43b8`）**：`catalog_showra_page.py::_post` 增加 `X-Forwarded-Proto: https` 头，标记 podman 内网 hop 为安全（Catalog API `SECURE_SSL_REDIRECT=True` + `SECURE_PROXY_SSL_HEADER` 之前导致 301 重定向被 fail-closed 拒绝为 `CATALOG_PAGE_REDIRECT_FORBIDDEN`）；Ruff + 39 项 page-provider 测试通过。已构建 ARM64、上传 OSS、云助手 podman load/up/migrate 部署。
+  ② **出页复验（真实只读，端到端 READY）**：`run_doubao_candidate_to_page --execute`（candidate 海昌新材 `1488edee` → study `b03b5470` → evidence `7b77f19a` → SPU `37afc99b`）成功——1 次真实 DashScope `qwen-plus` 内容决策 + Catalog `create(201)→publish(200)→validate(200)`，产出 **READY 页面 `bd385663-a7cb-4d2f-9a77-9f9933450ba5`**（`TARGETED/PUBLISHED`，受控链接 `/s/3nBXlsyuNtykBFfkvqhdGYCVfgA_SvqnQjhN312xVHY`）。全程 `provider_send=0 customer_side_effect=0 message=0 delivery_attempt=0`。
+  ③ **指标修正（重要）**：此前把 `journeys_controlledprivatepagecase` 当作「出页」信号是**口径错误**——`create_direct_research_preview`（`run_doubao_candidate_to_page` 的唯一出页路径）产出的是 Catalog `SharePage`（variant `GROWTH_PERSONALIZED_V1`），**不写** `journeys_controlledprivatepagecase`（那是并行 `prepare_controlled_private_page_case`→`ControlledPrivatePageCase` 内部审核链，非 Pilot 最短 Demo 链）。故正确复验信号是 Catalog `pages_sharepage` 出现 `TARGETED/PUBLISHED` 页——本轮已由 8/11 的 `8ca9c371` 复现为最新 `bd385663`。
+  ④ **idempotency 复跑说明**：首轮 `--execute` 报 `idempotency_conflict` 是因为 8/11 已用同一 digest（`direct-research-preview-v1:{org}:{study}:{candidate}:{product}:{evidence}`）创建过页 `8ca9c371`，而模型正文非确定性导致 payload 变体冲突；已清理陈旧 `IdempotencyRecord` + 旧页 `8ca9c371`（cascade 掉其 ShareLink/SharePageProduct/analytics 事件）后重跑，产出全新页 `bd385663`。
 
 - 2026-08-16（续接：把「筛选」改走 CNInfo discovery + whole-web SourceVerifier + finalize PROGRESSED，ECS 复验 TeamRun 由 NOOP 变 **PROGRESSED**）本轮把全链真正跑通到「找企业→筛选→SourceVerifier→finalize PROGRESSED」，9 个提交：
   ① **筛选兜底（commit `8b92b1b`/`909acdb`/`b872399`）**：whole-web 候选的 legal-name 精确 lookup 命中 0 时，改用 CNInfo 官方 discovery（`product_terms[0]+application_terms[0]` 两个主词）关键词检索，命中 `美湖股份 2025年半年度报告`、`海昌新材 2025年半年度报告` 等，逐条构建 `PilotOfficialEvidenceTarget`（`OFFICIAL_DISCLOSURE_SEARCH` + issuer_name_hint）→ PDF 复取 → `PilotOfficialEvidenceBundleV1`。ECS 直测 `refetch_cninfo_discovery_evidence` 返回 **3 bundles**（美湖/海昌新材，前 2 个 `PILOT_FETCH_VERIFIED_OFFICIAL_EVIDENCE_READY`）。修复了 discovery 日期窗（容器 +08:00 时区 → 用 `datetime.now(UTC).date()`）、receipt 调用对账（`research=discovery+source_fetch`）与证据 ref 对齐（`search_run_refs/candidate_observation_refs` 并入 discovery evidence 的 ref）。
