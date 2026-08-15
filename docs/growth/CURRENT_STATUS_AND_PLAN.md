@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 04:05 CST（UTC+08:00）
+更新时间：2026-08-16 04:20 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,11 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：出页代码侧就绪，SourceVerifier 已能消费 Doubao evidence）本轮把 whole-web 的 SourceVerifier bridge 接上 Doubao 复取 evidence（commit `ac80b12`）：
+  ① **Doubao SourceVerifier bridge（commit `ac80b12`）**：`load_agent_input` 的 SOURCE_VERIFIER 分支新增 whole-web 分支——`receipt.official_execution_admission_ref is None` 时读 `live_research_doubao_cninfo_evidence_v1` 的第一个 `PilotOfficialEvidenceBundleV1`，从 `evidence_index`（其 `candidate_observation_ref` 已是确定性 `search-candidate-observation:<uuid5>`）构建 `SourceVerifierRunInputV3` 并返回 READY bridge（`WHOLE_WEB_CNINFO_REFETCH_BRIDGE_READY`）；无 evidence 时返回 DEFER（`SOURCE_VERIFIER_WAITING_FOR_EVIDENCE_INDEX`）。44 项测试通过。
+  ② **出页链路已代码就绪、数据依赖**：SourceVerifier 现在能在「有 CNInfo 复取 evidence」时跑 `SourceVerifierLiveTeamRunWorkflowV3` 产出 terminal → finalize PROGRESSED → `controlled_private_page` 出页。但当前生产各轮 Doubao 全网搜索命中的候选（官网类）均无 CNInfo 官方披露（`evidence=0`），故仍 NOOP——出页能否触发取决于 Doubao 搜索是否命中「有 CNInfo 披露」的上市/挂牌企业（数据非确定）。
+  ③ **下一步**：让 Doubao 搜索更稳定命中 CNInfo 可复取企业（调 AccountResearcher 的 whole-web query/排除词，或把 CNInfo lookup 的 legal_name 归一化），或对「有 evidence」的候选手工触发 SourceVerifier 复验，证明 SPU→出页闭环；随后复验 `provider_send=0 customer_side_effect=0` 全程保持。
 
 - 2026-08-16（续接：全链跑通到 COMPLETED，TeamRun 不再 FAIL）本轮把 projection/finalize 的 whole-web 分支补齐，ECS 复验 TeamRun **COMPLETED**：
   ① **ExperimentManager 投影分流（commit `c5fc584`）**：`load_agent_input` 的 ExperimentManager 分支按 `receipt.official_execution_admission_ref is None`（whole-web）走 Doubao 分支，`raw_candidate_count` 读 Doubao 候选数、`has_verified_evidence` 读 `live_research_doubao_cninfo_evidence_v1`，不再调 `_official_search_result`（只读 CNInfo official 账本）。
