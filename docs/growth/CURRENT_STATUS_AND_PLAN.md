@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 02:35 CST（UTC+08:00）
+更新时间：2026-08-16 03:30 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,12 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：找企业+筛选 已在生产真实跑通，卡在 projection 与 CNInfo official 结果耦合）本轮把「筛选(CNInfo 复取)」接进 Search stage 并在 ECS 复验：
+  ① **复取接线（已做，commit `972e890`/`e0d086d`）**：`execute_search_stage` 在 Doubao 搜索后、CAS 前跑 `_refetch_doubao_cninfo_evidence`（读 run_input 只读、构建 source-fetch authority + lookup/fetch provider、逐候选 best-effort 复取），`_commit_doubao_search_stage` 把 `PilotOfficialEvidenceBundleV1[]` 落账 `live_research_doubao_cninfo_evidence_v1` 并回填 receipt `evidence_index_preparation_refs`/`source_fetch_*_count`。
+  ② **finalize 分流（已做，commit `7785edb`）**：`_finalize_run` 按 `_doubao_whole_web_search_recorded`（receipt `official_execution_admission_ref is None`）跳过 CNInfo cycle closure，不再因缺 batch FAIL。
+  ③ **生产复验（真实 I/O）**：ECS 重部署后，Search stage 真实跑通——Doubao `POST mercury.volcengineapi.com 200 OK`（本轮 4 候选）+ CNInfo 复取 `GET www.cninfo.com.cn/new/fulltextSearch/full 200 OK`（对 4 个候选逐一 lookup：住友电工运泰克(无锡)/上海汽车粉末冶金/湖南机油泵/泊头特种泵阀），全程 `provider_send=0 customer_side_effect=0`；本轮这 4 个候选的 CNInfo lookup 均无匹配官方披露目标（`evidence_index_preparation_refs=0`），即「筛选」正确地把无 CNInfo 披露的企业滤掉了（无 verified buyer）。
+  ④ **当前卡点（projection 与 CNInfo official 结果耦合，代码级）**：Search 成功后，`load_agent_input` 的 SourceVerifier bridge 与 ExperimentManager 投影仍走 `_official_search_result`（读 `live_research_official_search_results_v1`，仅 CNInfo official lane 写），whole-web lane 无该账本 → `LIVE_RESEARCH_OFFICIAL_SEARCH_RESULT_MISMATCH`。下一步：给投影加 whole-web 分支（有 Doubao 候选/evidence 时读 `live_research_doubao_cninfo_evidence_v1`，而非 CNInfo official 结果），使 SourceVerifier 消费 Doubao evidence 产出 terminals、ExperimentManager 计 metrics、finalize→SPU→出页。
 
 - 2026-08-16（续接：全网找企业已真实跑通，卡在「筛选(CNInfo 复取)」batch 接线）本轮把「找企业」这条真实只读链彻底打通，并定位到下一断点：
   ① **lane 编排（已解）**：`_resolve_execution_lane` 在 research cycle `monetary_cost_limit_micros>0` 时优先走 `OFFICIAL_RESEARCH_EXECUTION`，不再因 `controlled_private_page` 存在而误入 `EXACT_PREPARATION_ONLY`（commit `fa4dcaf`）。
