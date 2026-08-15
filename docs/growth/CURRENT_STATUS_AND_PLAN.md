@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 03:30 CST（UTC+08:00）
+更新时间：2026-08-16 04:05 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,13 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：全链跑通到 COMPLETED，TeamRun 不再 FAIL）本轮把 projection/finalize 的 whole-web 分支补齐，ECS 复验 TeamRun **COMPLETED**：
+  ① **ExperimentManager 投影分流（commit `c5fc584`）**：`load_agent_input` 的 ExperimentManager 分支按 `receipt.official_execution_admission_ref is None`（whole-web）走 Doubao 分支，`raw_candidate_count` 读 Doubao 候选数、`has_verified_evidence` 读 `live_research_doubao_cninfo_evidence_v1`，不再调 `_official_search_result`（只读 CNInfo official 账本）。
+  ② **Doubao 候选数读原始 JSON（commit `c3c15b8`）**：`_doubao_whole_web_candidate_count` 直接读 `live_research_doubao_search_results_v1` 的 JSON dict（避免对 strict DTO 的 `model_validate` 因 datetime/tuple JSON 往返失败）。
+  ③ **canonical buyer evidence 分流（commit `61162e1`）**：`_canonical_buyer_evidence_refs` 对 whole-web lane 直接返回 `()`（候选永久 UNVERIFIED、不写 canonical market-research 表），避免 `_uuid_ref('search-candidate-observation:')` 对 `doubaoaccount:` ref 报 `LIVE_RESEARCH_REF_INVALID`。
+  ④ **ECS 复验（跑通）**：重部署后 TeamRun `status=COMPLETED outcome=NOOP`（`result.reason_codes=['INTEGRATED_TEAM_TIMELINE_NO_BUYER_EVIDENCE']`），Search stage `admitted=True candidates=4 evidence=0`（本轮 4 个 Doubao 候选均无 CNInfo 官方披露 → 正确滤掉、无 verified buyer），全程 `provider_send=0 customer_side_effect=0`。即「找企业→筛选→finalize」已真实跑通到 COMPLETED，不再 FAIL。
+  ⑤ **剩余（出页，数据依赖）**：出页（SPU→`controlled_private_page`）需要 PROGRESSED + verified buyer，而 PROGRESSED 依赖 SourceVerifier 产出 terminals（当前 whole-web 的 SourceVerifier bridge 只认 1 候选+1 evidence，多候选走 DEFER）。下一轮：补 whole-web 多候选 SourceVerifier（消费 `live_research_doubao_cninfo_evidence_v1` 逐 evidence 跑 `SourceVerifierLiveTeamRunWorkflowV3` 产出 terminals）+ finalize 的 PROGRESSED/cycle decision，使有 CNInfo 披露的候选能走到出页。
 
 - 2026-08-16（续接：找企业+筛选 已在生产真实跑通，卡在 projection 与 CNInfo official 结果耦合）本轮把「筛选(CNInfo 复取)」接进 Search stage 并在 ECS 复验：
   ① **复取接线（已做，commit `972e890`/`e0d086d`）**：`execute_search_stage` 在 Doubao 搜索后、CAS 前跑 `_refetch_doubao_cninfo_evidence`（读 run_input 只读、构建 source-fetch authority + lookup/fetch provider、逐候选 best-effort 复取），`_commit_doubao_search_stage` 把 `PilotOfficialEvidenceBundleV1[]` 落账 `live_research_doubao_cninfo_evidence_v1` 并回填 receipt `evidence_index_preparation_refs`/`source_fetch_*_count`。
