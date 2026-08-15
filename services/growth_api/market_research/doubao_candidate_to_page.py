@@ -26,6 +26,8 @@ from market_research.models import LiveShadowStudy, SearchCandidateObservation
 from portfolio.models import ProductSnapshot
 
 DOUBAO_SEARCH_SOURCE_ID = "doubao-authorized-web-search"
+CNINFO_DISCLOSURE_SOURCE_ID = "cninfo-official-disclosure"
+_ADMITTED_CANDIDATE_SOURCE_IDS = (DOUBAO_SEARCH_SOURCE_ID, CNINFO_DISCLOSURE_SOURCE_ID)
 
 
 class DoubaoCandidateToPageError(ValueError):
@@ -73,8 +75,10 @@ def preflight_doubao_candidate_to_page(
     )
     if candidate is None:
         raise DoubaoCandidateToPageError("candidate not found in organization")
-    if candidate.source_id != DOUBAO_SEARCH_SOURCE_ID:
-        raise DoubaoCandidateToPageError("candidate is not a Doubao whole-web candidate")
+    if candidate.source_id not in _ADMITTED_CANDIDATE_SOURCE_IDS:
+        raise DoubaoCandidateToPageError(
+            "candidate is not a Doubao whole-web or CNInfo-refetch candidate"
+        )
     if candidate.execution_mode != "LIVE" or candidate.simulation:
         raise DoubaoCandidateToPageError("candidate must be LIVE and non-simulated")
     if not (candidate.legal_name_hint or "").strip():
@@ -138,6 +142,7 @@ def run_doubao_candidate_to_page(
 
 
 __all__ = [
+    "CNINFO_DISCLOSURE_SOURCE_ID",
     "DOUBAO_SEARCH_SOURCE_ID",
     "DoubaoCandidateToPageError",
     "DoubaoCandidateToPagePreflightV1",
