@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 from pydantic_ai import models
 from temporalio.client import WorkflowFailureError
-from temporalio.common import VersioningBehavior
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer
@@ -56,7 +55,6 @@ from growth_runtime.live_research_team_names import (
     COMPLETE_LIVE_RESEARCH_EXACT_PREPARATION_ACTIVITY_V3,
     EXECUTE_LIVE_RESEARCH_SEARCH_STAGE_ACTIVITY_V2,
     FINALIZE_LIVE_RESEARCH_TEAM_RUN_ACTIVITY_V1,
-    LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V2,
     LIVE_RESEARCH_TEAM_TASK_QUEUE_V2,
     LOAD_LIVE_RESEARCH_ROLE_INPUT_ACTIVITY_V2,
     PERSIST_LIVE_RESEARCH_ROLE_ARTIFACT_ACTIVITY_V2,
@@ -321,11 +319,7 @@ def test_v2_worker_registers_team_and_discovery_workflows_with_bounded_activitie
         "complete_exact_preparation",
         "terminalize_run",
     ]
-    deployment = captured["deployment_config"]
-    assert deployment.version.deployment_name == LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V2
-    assert deployment.version.build_id == "live-research-team-runtime-test-v2"
-    assert deployment.use_worker_versioning is False
-    assert deployment.default_versioning_behavior == VersioningBehavior.UNSPECIFIED
+    assert "deployment_config" not in captured
 
 
 def test_v2_worker_registers_five_discovery_activities_when_port_is_supplied(

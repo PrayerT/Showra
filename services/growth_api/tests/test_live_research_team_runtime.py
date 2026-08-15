@@ -5,7 +5,6 @@ from typing import Any
 
 import pytest
 from pydantic_ai import models
-from temporalio.common import VersioningBehavior
 
 import growth_runtime.live_research_team_runtime as runtime
 from growth_runtime.live_research_team_activities import (
@@ -15,7 +14,6 @@ from growth_runtime.live_research_team_contracts import (
     LIVE_RESEARCH_TEAM_ROLE_ORDER_V1,
 )
 from growth_runtime.live_research_team_names import (
-    LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V1,
     LIVE_RESEARCH_TEAM_TASK_QUEUE_V1,
 )
 from growth_runtime.live_research_team_workflows import LiveResearchTeamRunWorkflowV1
@@ -114,11 +112,7 @@ def test_worker_registers_only_coordinator_workflow_and_activities_on_pinned_que
         "record_role_disposition",
         "finalize_run",
     ]
-    deployment = captured["deployment_config"]
-    assert deployment.version.deployment_name == LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V1
-    assert deployment.version.build_id == "live-research-team-runtime-test-v1"
-    assert deployment.use_worker_versioning is False
-    assert deployment.default_versioning_behavior == VersioningBehavior.UNSPECIFIED
+    assert "deployment_config" not in captured
 
 
 def test_worker_model_request_gate_tracks_approved_llm_provider_and_rejects_queue_drift(
