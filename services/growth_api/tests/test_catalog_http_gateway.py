@@ -328,6 +328,18 @@ async def test_http_gateway_allows_https_or_explicit_local_loopback(base_url: st
 
 
 @pytest.mark.asyncio
+async def test_http_gateway_allows_explicitly_allowlisted_plain_http_host() -> None:
+    gateway = HttpCatalogPortfolioGateway(
+        base_url="http://catalog.internal/api/v1",
+        token_provider=StaticTokenProvider(),
+        plain_http_allowed_hosts=frozenset({"catalog.internal"}),
+    )
+
+    assert gateway._base_url == "http://catalog.internal/api/v1"
+    await gateway.aclose()
+
+
+@pytest.mark.asyncio
 async def test_http_gateway_rejects_redirect_without_following_it() -> None:
     requests: list[httpx.Request] = []
 

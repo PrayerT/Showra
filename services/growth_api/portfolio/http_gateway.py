@@ -119,10 +119,12 @@ class HttpCatalogPortfolioGateway:
         tls_required: bool = False,
         max_response_bytes: int = DEFAULT_CATALOG_HTTP_RESPONSE_BYTES,
         client: httpx.AsyncClient | None = None,
+        plain_http_allowed_hosts: frozenset[str] = frozenset(),
     ) -> None:
         normalized_base_url = _validate_catalog_base_url(
             base_url,
             tls_required=tls_required,
+            plain_http_allowed_hosts=plain_http_allowed_hosts,
         )
         if (
             not math.isfinite(timeout_seconds)
@@ -306,7 +308,12 @@ def _assert_scope(actual: str, expected: str) -> None:
         )
 
 
-def _validate_catalog_base_url(base_url: str, *, tls_required: bool) -> str:
+def _validate_catalog_base_url(
+    base_url: str,
+    *,
+    tls_required: bool,
+    plain_http_allowed_hosts: frozenset[str] = frozenset(),
+) -> str:
     normalized = base_url.rstrip("/")
     parsed = urlparse(normalized)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -326,7 +333,10 @@ def _validate_catalog_base_url(base_url: str, *, tls_required: bool) -> str:
         raise ValueError("Catalog API base URL must include a hostname")
     if tls_required and parsed.scheme != "https":
         raise ValueError("Catalog API requires HTTPS in this environment")
-    if parsed.scheme == "http" and not _is_explicit_loopback_host(hostname):
+    allowed_plain_http = _is_explicit_loopback_host(hostname) or (
+        hostname.casefold() in plain_http_allowed_hosts
+    )
+    if parsed.scheme == "http" and not allowed_plain_http:
         raise ValueError("Plain HTTP Catalog API is allowed only on an explicit loopback host")
     return normalized
 
@@ -416,10 +426,16 @@ def catalog_portfolio_gateway_from_settings() -> HttpCatalogPortfolioGateway:
         signing_key=settings.GROWTH_CATALOG_SERVICE_SIGNING_KEY,
         ttl_seconds=settings.GROWTH_CATALOG_SERVICE_TOKEN_TTL_SECONDS,
     )
+    allowed_plain_http_hosts = frozenset(
+        host.strip().casefold()
+        for host in settings.GROWTH_CATALOG_ALLOWED_PLAIN_HTTP_HOSTS
+        if host and host.strip()
+    )
     return HttpCatalogPortfolioGateway(
         base_url=settings.GROWTH_CATALOG_API_BASE_URL,
         token_provider=token_provider,
         timeout_seconds=settings.GROWTH_CATALOG_HTTP_TIMEOUT_SECONDS,
         tls_required=settings.GROWTH_CATALOG_TLS_REQUIRED,
         max_response_bytes=settings.GROWTH_CATALOG_HTTP_MAX_RESPONSE_BYTES,
+        plain_http_allowed_hosts=allowed_plain_http_hosts,
     )
