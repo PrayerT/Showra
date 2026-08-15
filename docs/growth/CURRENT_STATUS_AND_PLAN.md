@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-15 12:47 CST（UTC+08:00）
+更新时间：2026-08-15 13:08 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -31,6 +31,65 @@ AccountResearcher 自主搜索
 
 截至本次记录（2026-08-15）：
 
+- 2026-08-15（续接：live-research-worker 已在生产拉起并复验通过）本轮把 `live-research-worker` 在生产 ECS 上拉起成功。
+  卡点不是「shadow 密码」，而是生产 RDS 上 `showra_growth_live` 等 mode/shadow 角色的**表级与函数级 GRANT 被清空**（此前
+  provisioning 期间角色被重建、GRANT 丢失，而 django_migrations 仍记 0011/0012/0039/0040/0041 已应用，故检查不过）。
+  分三步修复（全部经 growth-api 容器、以表 owner `showra_growth_admin` 身份执行，幂等）：
+  ① 表级 GRANT：按 `check_growth_mode_isolation.expected_column_privileges` 对 dry_run/sandbox/live/network/ledger 五个角色
+  逐表 REVOKE+GRANT（live 得 SELECT 54 / INSERT 41 / UPDATE 27 表，ledger SELECT 24 / UPDATE 4，network 0，broker 保持零表权限），
+  复验 live 角色 0 mismatch；② 函数级 EXECUTE GRANT：重放 `0039`（monotonic clock→live）、`0040`（exact-prep→live）、
+  `0041`（QueryPlan V3 函数）的 forward RunPython，并给 ledger 重授 0012 的 6 个 exact-operation 函数
+  （begin_scope/operation_context/operation_resource_allowed/organization_id/lock_search_associations/assessment_gates_pass）；
+  ③ 修 `growth_guard_study_multiround_authority_v3()` 的 ACL（REVOKE PUBLIC + GRANT owner，因 0041 用 CREATE OR REPLACE
+  保留默认 PUBLIC EXECUTE）。另注册 Temporal namespace `showra-growth-live-shadow-v1`（retention 168h）。
+  结果：`live-research-worker` **Up、不再 crash-loop**，日志显示 `Growth mode isolation verified: role=showra_growth_live,
+  mode=LIVE` 且 `Starting Agent-led LIVE research Worker ... llm_provider=dashscope llm_model=qwen-plus
+  provider_sends=0 customer_side_effects=0`。S7 真实只读 Search/SourceFetch 的甲方授权仍待确认（发送保持 0）。
+- 2026-08-15（续接：shadow DB 密码为空——外部硬阻断）本轮已把 31 个环境无关的 receipt/加密密钥
+  （Doubao AK/SK + CNInfo/Jiangsu/Search receipt HMAC + Source-Fetch admission + Source-Locator 加密 key 等）注入生产
+  runtime `.env`（文件注入不内联、0600）。但构造 shadow DB URL 时失败并发现：生产 runtime `.env` 里
+  `GROWTH_SHADOW_BROKER/LEDGER/NETWORK_DATABASE_PASSWORD` **三项均为空（len=0）**，即生产 shadow 三角色
+  （`showra_growth_live_shadow_broker/ledger/network`）的登录密码尚未 provision，且不在我掌握的资料里（本地
+  `03-create-growth-mode-roles.sql` 只有 dev 默认密码，不适用于生产 RDS）。因此 `live-research-worker` 无法连 shadow
+  库，拉起被此**外部硬阻断**（需甲方/操作方 provision 生产 shadow 三角色密码后填入 runtime `.env`）。
+- 2026-08-15（续接：shadow DB 角色名 + URL 模板已定位）从 `infra/docker/init/03-create-growth-mode-roles.sql`
+  定位到生产 shadow 角色名：`showra_growth_live_shadow_broker / _ledger / _network`（另有 dry_run/sandbox/live），且
+  `live_shadow_dispatch_rpc._broker_connection` 要求 broker URL 与 default `GROWTH_DATABASE_URL` 同 endpoint（同 host:port）。
+  生产 shadow URL 模板据此为：`postgresql://showra_growth_live_shadow_broker:<pwd>@<GROWTH_RDS_HOST>:5432/showra_growth?sslmode=require`
+  （ledger/network 同理）。runtime `.env` 已含 `GROWTH_RDS_HOST` 与 `GROWTH_SHADOW_BROKER/LEDGER/NETWORK_DATABASE_PASSWORD`，
+  故生产映射已不再缺信息（上轮说「缺角色名/URL 模板」已补齐）。唯一剩余实现细节是 shadow 密码的 URL 编码（如 `!`→`%21`，
+  与 runtime `.env` 里 `GROWTH_DATABASE_URL` 的 `%21` 预编码一致）。据此可安全注入：①环境无关 receipt/加密密钥 + ② 生产
+  shadow URL（在 ECS 上用 RDS host + shadow 密码现拼）→ `podman-compose up -d live-research-worker`。
+- 2026-08-15（续接：LIVE research 密钥清单 + 生产映射边界）核实本机 `.env` 共 32 个 LIVE research/
+  shadow/Doubao 键（CNInfo/Jiangsu/Search receipt HMAC、Source-Fetch admission issuer、Source-Locator 加密 key + metadata、
+  Doubao AK/SK、shadow broker/control-plane/ledger 等）。要点：① receipt/加密类密钥（HMAC + locator key）是环境无关的，
+  可直接注入生产；② 但 `GROWTH_LIVE_SHADOW_BROKER_DATABASE_URL`/`GROWTH_LIVE_SHADOW_CONTROL_PLANE_DB_ROLE` 等指向
+  本机 dev DB，**不能照搬**到生产——生产 worker 必须改用 runtime `.env` 已有的 `GROWTH_RDS_HOST` + `GROWTH_SHADOW_BROKER/
+  LEDGER/NETWORK_DATABASE_PASSWORD` 重建生产 URL。因此「拉 live-research-worker」不是简单复制密钥，而是需要一份
+  「环境无关密钥 + 生产 DB 映射」的注入清单。这是生产密钥注入 + DB 映射的运维步骤，需按安全方式（文件注入不内联、
+  0600、逐项复验）执行，且 S7 真实只读授权需甲方/操作方确认。
+- 2026-08-15（续接：live-research-worker 前置密钥核实）只读核实生产 ECS runtime `.env` 键集合：
+  已有 DB/Redis/secret + `DASHSCOPE_API_KEY` + `GROWTH_LIVE/SHADOW_BROKER/LEDGER/NETWORK_DATABASE_PASSWORD`（shadow 三
+  角色 DB 密码），但**缺** LIVE research 的 receipt/加密密钥（`GROWTH_LIVE_CNINFO_*`、`GROWTH_LIVE_SEARCH_*`、
+  `GROWTH_LIVE_SOURCE_LOCATOR_*`、`GROWTH_LIVE_SOURCE_FETCH_*`、`GROWTH_LIVE_JIANGSU_*` 等，现仅在本机 `.env`）。
+  因此 `live-research-worker` 尚不能拉起：需先把这些 LIVE research 密钥安全注入 runtime `.env`（0600、不内联到云助手
+  输出），再 `podman-compose up -d live-research-worker`。这一步是生产密钥注入，属高风险操作，且要避免再触发上一轮的
+  密钥展开泄漏。
+- 2026-08-15（续接：真实部署到阿里云 Pilot 完成 growth-api/worker）已实际把新代码部署到生产 ECS：本地
+  构建 ARM64 `showra/growth-api:pilot-arm64`（825MB）→ `docker save`（165MB tarball）→ `aliyun oss cp` 上传 Release
+  Bucket → 签名 URL → 云助手在 ECS 下载 + 备份旧 compose（`compose.yaml.pre-doubao-20260815-2`）+ 替换新 compose +
+  `podman load` + `podman-compose up -d growth-api growth-worker`。结果：`growth-api` 以 `GROWTH_LLM_PROVIDER=dashscope`
+  + `DASHSCOPE_API_KEY` 重建并 **Up 22s (healthy)**、`growth-worker` Up；即生产真实模型已由 offline 切换为 dashscope，
+  新代码（Doubao 全链 + Slice 7B egress/pinned transport + 生产装载器）已在生产容器运行。`live-research-worker` 本轮
+  未拉起（需先补 LIVE research temporal namespace/queue 与 receipt key 到 runtime .env，避免缺配置 crash-loop）。
+  已知风险：`podman-compose up -d` 的 `podman run` 诊断输出把 runtime 密钥（DB/Redis/DASHSCOPE key 等）写进了账号
+  私有 Cloud Assistant 执行结果——这正是部署台账 §5 记录过的「异常诊断展开环境变量」旧风险；按测试期决策暂不整体
+  轮换，仅提示进入生产前必须轮换 + 改用不展开环境变量的部署方式。
+- 2026-08-15（续接：代码提交并推送）已将本轮全部工作提交并推送到 `origin/main`（commit
+  `56bb693 feat(growth): Doubao whole-web discovery chain + Slice 7B production adapter foundation`，含 ①→④ 全链
+  Doubao 代码 + Slice 7B egress/DNS pin/threat model + compose worker 服务 + deploy.sh + 生产 compose 真实模型解锁）。
+  未提交的仍是与本任务无关的 Catalog/mobile/contracts 改动（按 AGENTS.md「保留无关改动」）。至此代码已可复现
+  构建，唯一剩「在 ECS 构建新镜像 + `podman-compose up -d` 拉起 worker + 复验」这一生产部署动作。
 - 2026-08-15（续接：compose 增 live-research-worker 服务）在 `infra/deploy/pilot/compose.yaml` 增
   `live-research-worker` 服务（image=`showra/growth-api:pilot-arm64`、command=`python manage.py
   run_growth_live_research_worker`、env 合并 `*growth-environment` 并注入 `GROWTH_LIVE_RESEARCH_TEMPORAL_NAMESPACE=
