@@ -47,6 +47,7 @@ from portfolio.models import (
 )
 from providers.contracts import canonical_sha256
 from providers.doubao_web_search import DOUBAO_WEB_SEARCH_SOURCE_ID
+from providers.errors import LiveProviderError
 from providers.official_disclosure_lookup import OfficialDisclosureDiscoveryRequestV1
 from team_runtime.models import (
     AgentArtifact,
@@ -110,6 +111,11 @@ from .live_research_doubao_search import (
     LiveResearchDoubaoSearchExecutorV1,
     _selected_whole_web_variant,
     build_live_research_doubao_execution_admission_v1,
+)
+from .live_research_doubao_source_verifier import (
+    LiveResearchDoubaoSourceVerifierConfigurationError,
+    build_doubao_cninfo_refetch_providers_v1,
+    fetch_cninfo_evidence_for_doubao_candidate,
 )
 from .live_research_exact_search_contracts import (
     ExactSearchPreparationStatusV1,
@@ -230,6 +236,7 @@ from .live_research_team_contracts import (
     StrictLiveResearchTeamDTO,
 )
 from .pilot_account_discovery import pilot_disclosure_query_terms_for_variant
+from .pilot_official_evidence import PilotOfficialEvidenceBundleV1, PilotOfficialEvidenceError
 from .portfolio_django_port import mandate_content_hash
 from .source_verifier_contracts import SourceVerifierRunInputV3
 
@@ -256,6 +263,7 @@ LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSIONS_USAGE_KEY_V1 = (
     "live_research_doubao_execution_admissions_v1"
 )
 LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPTS_USAGE_KEY_V1 = "live_research_doubao_execution_attempts_v1"
+LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1 = "live_research_doubao_cninfo_evidence_v1"
 LIVE_RESEARCH_TERMINAL_USAGE_KEY_V2 = "live_research_team_terminal_v2"
 LIVE_RESEARCH_EXECUTION_LANE_USAGE_KEY_V3 = "live_research_execution_lane_v3"
 LIVE_RESEARCH_EXACT_PREPARATION_COMPLETION_USAGE_KEY_V3 = (
@@ -563,6 +571,59 @@ def canonical_live_research_initial_cycle_result_refs_v2(
 
 def _fail(reason_code: str, message: str) -> None:
     raise LiveResearchTeamPersistenceConflict(reason_code, message)
+
+
+def _refetch_doubao_cninfo_evidence_best_effort(
+    *,
+    batch,
+    product_terms: tuple[str, ...],
+    application_terms: tuple[str, ...],
+    document_authority,
+    document_hash: str,
+    receipt_key_version: str,
+    receipt_key_sha256: str,
+    organization_id: str,
+) -> list[PilotOfficialEvidenceBundleV1]:
+    """Run the CNInfo refetch for every Doubao candidate (best effort).
+
+    A candidate whose legal name has no official disclosure target (or whose
+    fetch/evidence validation fails) is skipped and stays UNVERIFIED; the
+    successful ``PilotOfficialEvidenceBundleV1`` objects are returned for the
+    downstream SourceVerifier.  This is pure network I/O and must never run
+    inside a PostgreSQL transaction.
+    """
+
+    source_fetch_authority = build_live_research_official_source_fetch_authority_v1(
+        mandate_authority=document_authority,
+        mandate_authority_hash=document_hash,
+        receipt_key_version=receipt_key_version,
+        receipt_key_sha256=receipt_key_sha256,
+    )
+    lookup, fetch = build_doubao_cninfo_refetch_providers_v1(
+        source_fetch_authority=source_fetch_authority
+    )
+    bundles: list[object] = []
+    with lookup, fetch:
+        for candidate in batch.candidates:
+            try:
+                bundles.append(
+                    fetch_cninfo_evidence_for_doubao_candidate(
+                        candidate=candidate,
+                        batch=batch,
+                        product_terms=product_terms,
+                        application_terms=application_terms,
+                        lookup_provider=lookup,
+                        fetch_provider=fetch,
+                        organization_id=organization_id,
+                    )
+                )
+            except (
+                LiveResearchDoubaoSourceVerifierConfigurationError,
+                LiveProviderError,
+                PilotOfficialEvidenceError,
+            ):
+                continue
+    return bundles
 
 
 def _exact_preparation_provider_rows_absent(
@@ -2797,6 +2858,44 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         )
         return attempt
 
+    async def _refetch_doubao_cninfo_evidence(
+        self,
+        prepared: _PreparedDoubaoSearchV1,
+        execution_result: LiveResearchDoubaoSearchExecutionResultV1,
+    ) -> list[PilotOfficialEvidenceBundleV1]:
+        official_executor = self._official_search_executor
+        if official_executor is None:
+            # CNInfo refetch is a best-effort filter step; without the official
+            # Search receipt key the candidates simply stay UNVERIFIED.
+            return []
+        try:
+            graph = await sync_to_async(self._load_graph_for_request, thread_sensitive=True)(
+                prepared.request.organization_id,
+                prepared.request.team_run_id,
+            )
+            document_authority, document_hash, _, _ = await sync_to_async(
+                self._official_authorities, thread_sensitive=True
+            )(graph)
+            variant = _selected_whole_web_variant(prepared.execution_request.query_plan)
+            assert variant is not None
+            # Pure network I/O: run outside the Django ORM thread and transaction.
+            return await sync_to_async(
+                _refetch_doubao_cninfo_evidence_best_effort,
+                thread_sensitive=False,
+            )(
+                batch=execution_result.discovery,
+                product_terms=variant.product_terms,
+                application_terms=variant.application_terms,
+                document_authority=document_authority,
+                document_hash=document_hash,
+                receipt_key_version=official_executor.receipt_key_version,
+                receipt_key_sha256=official_executor.receipt_key_sha256,
+                organization_id=prepared.request.organization_id,
+            )
+        except LiveResearchDoubaoSourceVerifierConfigurationError:
+            # Missing CNInfo receipt credentials is a non-fatal refetch skip.
+            return []
+
     async def execute_search_stage(
         self,
         request: LiveResearchSearchStageRequestV2,
@@ -2819,10 +2918,16 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                 executor.execute,
                 thread_sensitive=False,
             )(prepared_or_receipt.execution_request)
+            # 筛选(CNInfo 复取): refetch each candidate (best effort) before the
+            # durable CAS, so the evidence index is committed alongside the
+            # UNVERIFIED candidates.
+            evidence_bundles = await self._refetch_doubao_cninfo_evidence(
+                prepared_or_receipt, execution_result
+            )
             return await sync_to_async(
                 self._commit_doubao_search_stage,
                 thread_sensitive=True,
-            )(prepared_or_receipt, execution_result)
+            )(prepared_or_receipt, execution_result, evidence_bundles)
         executor = self._official_search_executor
         if executor is None:  # Defensive: preparation never returns work without it.
             _fail(
@@ -4594,6 +4699,7 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         self,
         prepared: _PreparedDoubaoSearchV1,
         result: LiveResearchDoubaoSearchExecutionResultV1,
+        evidence_bundles: list[PilotOfficialEvidenceBundleV1] | None = None,
     ) -> LiveResearchSearchStageReceiptV2:
         request = prepared.request
         graph = self._load_graph_for_request(request.organization_id, request.team_run_id)
@@ -4746,6 +4852,9 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             f"showra:doubao-whole-web-search-run:{result.result_hash}",
         )
         digest = hashlib.sha256(request.idempotency_key.encode()).hexdigest()[:32]
+        evidence_index_refs = tuple(
+            bundle.evidence_index.evidence_index_ref for bundle in (evidence_bundles or ())
+        )
         receipt = LiveResearchSearchStageReceiptV2(
             organization_id=request.organization_id,
             team_run_id=request.team_run_id,
@@ -4758,15 +4867,15 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             official_execution_admission_hash=None,
             research_provider_call_count=result.research_provider_call_count,
             discovery_provider_call_count=result.discovery_provider_call_count,
-            source_fetch_attempt_count=0,
-            source_fetch_verified_document_count=0,
+            source_fetch_attempt_count=len(evidence_index_refs),
+            source_fetch_verified_document_count=len(evidence_index_refs),
             selected_target_rank=None,
             candidate_region_scope_status="UNKNOWN",
             candidate_identity_status="UNVERIFIED",
             search_run_refs=(f"search-run:{search_run_uuid}",),
             candidate_observation_refs=candidate_refs,
             source_locator_refs=(),
-            evidence_index_preparation_refs=(),
+            evidence_index_preparation_refs=evidence_index_refs,
             reason_codes=(
                 "DOUBAO_WHOLE_WEB_DISCOVERY_COMPLETED",
                 "CANDIDATE_REGION_SCOPE_UNKNOWN",
@@ -4781,6 +4890,13 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             request=request.model_dump(mode="json"),
             receipt=receipt.model_dump(mode="json"),
         )
+        if evidence_bundles:
+            usage = dict(graph.team_run.usage)
+            usage[LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1] = [
+                bundle.model_dump(mode="json") for bundle in evidence_bundles
+            ]
+            graph.team_run.usage = usage
+            graph.team_run.save(update_fields=["usage", "updated_at"])
         self._reconcile_search_provider_calls_in_timeline(
             graph.team_run,
             receipt=receipt,
