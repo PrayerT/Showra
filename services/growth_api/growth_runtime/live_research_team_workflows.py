@@ -1540,11 +1540,17 @@ class _LiveResearchTeamRunWorkflowBase:
                 ),
                 None,
             )
+            whole_web_lane = search_stage_receipt is not None and (
+                search_stage_receipt.official_execution_admission_ref is None
+            )
             if not (
                 search_stage_receipt is not None
                 and search_stage_receipt.admitted
                 and search_stage_receipt.research_provider_call_count > 0
-                and search_stage_receipt.candidate_region_scope_status == "CONFIRMED"
+                and (
+                    search_stage_receipt.candidate_region_scope_status == "CONFIRMED"
+                    or whole_web_lane
+                )
                 and search_stage_receipt.candidate_observation_refs
                 and search_stage_receipt.evidence_index_preparation_refs
                 and source_entry is not None

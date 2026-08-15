@@ -1047,8 +1047,16 @@ def _canonical_buyer_evidence_refs(team_run: TeamRun) -> tuple[str, ...]:
 
     if _doubao_whole_web_search_recorded(team_run):
         # The whole-web lane keeps candidates UNVERIFIED and never writes the
-        # canonical market-research tables, so it has no canonical buyer evidence.
-        return ()
+        # canonical market-research tables.  Its fetched buyer evidence lives in
+        # the CNInfo-refetch bundles consumed by the SourceVerifier bridge.
+        bundles = team_run.usage.get(LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1)
+        if not isinstance(bundles, list):
+            return ()
+        return tuple(
+            PilotOfficialEvidenceBundleV1.model_validate(bundle).evidence_index.evidence_index_ref
+            for bundle in bundles
+            if isinstance(bundle, dict)
+        )
 
     official_records = team_run.usage.get(LIVE_RESEARCH_OFFICIAL_SEARCH_RESULTS_USAGE_KEY_V1)
     if official_records is not None:
