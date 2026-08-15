@@ -64,6 +64,7 @@ from .live_research_team_contracts import (
     LiveResearchTeamRunInputV1,
 )
 from .live_research_team_django_port import (
+    LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1,
     LIVE_RESEARCH_OFFICIAL_EXECUTION_ADMISSIONS_USAGE_KEY_V1,
     LIVE_RESEARCH_OFFICIAL_SEARCH_RESULTS_USAGE_KEY_V1,
     LIVE_RESEARCH_SEARCH_STAGES_USAGE_KEY_V2,
@@ -72,6 +73,7 @@ from .live_research_team_django_port import (
     _role_idempotency_key,
     _timeline_entries,
 )
+from .pilot_official_evidence import PilotOfficialEvidenceBundleV1
 from .portfolio_django_port import mandate_content_hash
 from .source_verifier_contracts import (
     SOURCE_VERIFICATION,
@@ -128,9 +130,9 @@ class _OfficialTeamRunGraphV1:
     account_work_item: TeamWorkItem
     source_work_item: TeamWorkItem
     parent_run_input: LiveResearchTeamRunInputV1
-    search_receipt: LiveResearchSearchStageReceiptV2
-    execution_admission: LiveResearchOfficialExecutionAdmissionV1
-    official_result: LiveResearchOfficialSearchExecutionResultV1
+    search_receipt: LiveResearchSearchStageReceiptV2 | None = None
+    execution_admission: LiveResearchOfficialExecutionAdmissionV1 | None = None
+    official_result: LiveResearchOfficialSearchExecutionResultV1 | None = None
     evidence_index: SourceVerifierEvidenceIndexV3
 
 
@@ -157,7 +159,10 @@ class DjangoTeamRunEvidenceSourceVerifierRuntimePortV3:
         )
         return bool(
             isinstance(usage, dict)
-            and usage.get(LIVE_RESEARCH_OFFICIAL_SEARCH_RESULTS_USAGE_KEY_V1)
+            and (
+                usage.get(LIVE_RESEARCH_OFFICIAL_SEARCH_RESULTS_USAGE_KEY_V1)
+                or usage.get(LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1)
+            )
         )
 
     async def admit_run(
@@ -784,6 +789,15 @@ class DjangoTeamRunEvidenceSourceVerifierRuntimePortV3:
                 "AccountResearcher lacks its accepted QueryPlan Artifact",
             )
 
+        if run_input.study_ref.startswith("doubao-whole-web:"):
+            return self._locked_whole_web_graph(
+                team_run=team_run,
+                run_input=run_input,
+                account_item=account_item,
+                source_item=source_item,
+                parent_input=parent_input,
+            )
+
         receipt_matches: list[LiveResearchSearchStageReceiptV2] = []
         for row in team_run.usage.get(LIVE_RESEARCH_SEARCH_STAGES_USAGE_KEY_V2, []):
             if isinstance(row, dict) and isinstance(row.get("receipt"), dict):
@@ -944,6 +958,73 @@ class DjangoTeamRunEvidenceSourceVerifierRuntimePortV3:
             evidence_index=evidence_index,
         )
 
+    def _locked_whole_web_graph(
+        self,
+        *,
+        team_run: TeamRun,
+        run_input: SourceVerifierRunInputV3,
+        account_item: TeamWorkItem,
+        source_item: TeamWorkItem,
+        parent_input: LiveResearchTeamRunInputV1,
+    ) -> _OfficialTeamRunGraphV1:
+        """Build the whole-web (Doubao→CNInfo discovery) verifier graph.
+
+        The whole-web lane never writes the CNInfo official Search result or
+        execution admission; its verified evidence index already lives in the
+        refetch bundles (``live_research_doubao_cninfo_evidence_v1``).  The
+        generic TeamRun/binding/Mandate/WorkItem fences are identical to the
+        official lane and were validated before this branch.
+        """
+
+        bundles: list[PilotOfficialEvidenceBundleV1] = []
+        for row in team_run.usage.get(LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1, []):
+            try:
+                bundles.append(PilotOfficialEvidenceBundleV1.model_validate(row))
+            except PydanticValidationError:
+                continue
+        matched = [
+            bundle
+            for bundle in bundles
+            if bundle.evidence_index.evidence_index_ref == run_input.evidence_index_ref
+            and bundle.evidence_index.evidence_index_hash == run_input.evidence_index_hash
+        ]
+        if len(matched) != 1:
+            _fail(
+                "SOURCE_VERIFIER_SEARCH_RECEIPT_MISMATCH",
+                "whole-web evidence bundle is absent or ambiguous",
+            )
+        evidence_index = matched[0].evidence_index
+        if (
+            evidence_index.organization_id != run_input.organization_id
+            or evidence_index.candidate_observation_ref != run_input.candidate_observation_ref
+            or evidence_index.search_run_ref != run_input.search_run_ref
+            or evidence_index.source_policy_set_ref != run_input.source_policy_set_ref
+            or evidence_index.source_policy_set_hash != run_input.source_policy_set_hash
+            or not any(item.evidence for item in evidence_index.predicate_evidence)
+        ):
+            _fail(
+                "SOURCE_VERIFIER_OFFICIAL_EVIDENCE_SCOPE_MISMATCH",
+                "whole-web evidence crossed receipt, region, identity, or policy scope",
+            )
+        timeline = _timeline_entries(team_run)
+        source_ordinal = LIVE_RESEARCH_TEAM_ROLE_ORDER_V1.index(
+            LiveResearchTeamRoleV1.SOURCE_VERIFIER
+        )
+        if tuple(item.role for item in timeline[:source_ordinal]) != (
+            LIVE_RESEARCH_TEAM_ROLE_ORDER_V1[:source_ordinal]
+        ):
+            _fail(
+                "SOURCE_VERIFIER_TIMELINE_PREFIX_MISMATCH",
+                "whole-web verifier predecessors are not canonical",
+            )
+        return _OfficialTeamRunGraphV1(
+            team_run=team_run,
+            account_work_item=account_item,
+            source_work_item=source_item,
+            parent_run_input=parent_input,
+            evidence_index=evidence_index,
+        )
+
 
 class RoutedDjangoSourceVerifierRuntimePortV3:
     """Route new official TeamRuns without changing legacy Study histories."""
@@ -961,6 +1042,8 @@ class RoutedDjangoSourceVerifierRuntimePortV3:
             return await self._discovery_round_port.admit_run(run_input)
         if run_input.study_ref.startswith("exact-search-preparation:"):
             return await self._official_port.admit_run(run_input)
+        if run_input.study_ref.startswith("doubao-whole-web:"):
+            return await self._official_port.admit_run(run_input)
         return await self._legacy_port.admit_run(run_input)
 
     async def load_verified_evidence_index(
@@ -972,6 +1055,8 @@ class RoutedDjangoSourceVerifierRuntimePortV3:
         if run_input.study_ref.startswith("official-round-verification:"):
             return await self._discovery_round_port.load_verified_evidence_index(run_input)
         if run_input.study_ref.startswith("exact-search-preparation:"):
+            return await self._official_port.load_verified_evidence_index(run_input)
+        if run_input.study_ref.startswith("doubao-whole-web:"):
             return await self._official_port.load_verified_evidence_index(run_input)
         return await self._legacy_port.load_verified_evidence_index(run_input)
 

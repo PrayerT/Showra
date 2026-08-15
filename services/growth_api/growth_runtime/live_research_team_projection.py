@@ -892,10 +892,7 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
                         mandate_ref=request.mandate_ref,
                         mandate_version=request.mandate_version,
                         mandate_content_hash=request.mandate_content_hash,
-                        study_ref=(
-                            receipt.exact_search_preparation_ref
-                            or f"doubao-whole-web:{bundle.provider_receipt_payload_hash[:32]}"
-                        ),
+                        study_ref=f"doubao-whole-web:{bundle.provider_receipt_payload_hash[:32]}",
                         candidate_observation_ref=evidence_index.candidate_observation_ref,
                         search_run_ref=evidence_index.search_run_ref,
                         account_researcher_work_item_ref=(request.account_researcher_work_item_ref),
