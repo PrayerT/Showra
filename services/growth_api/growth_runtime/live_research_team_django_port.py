@@ -4903,8 +4903,15 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             f"showra:doubao-whole-web-search-run:{result.result_hash}",
         )
         digest = hashlib.sha256(request.idempotency_key.encode()).hexdigest()[:32]
+        evidence_bundles_tuple = tuple(evidence_bundles or ())
         evidence_index_refs = tuple(
-            bundle.evidence_index.evidence_index_ref for bundle in (evidence_bundles or ())
+            bundle.evidence_index.evidence_index_ref for bundle in evidence_bundles_tuple
+        )
+        verified_bundle_count = sum(
+            1
+            for bundle in evidence_bundles_tuple
+            if bundle.evidence_index.reason_codes
+            == ("PILOT_FETCH_VERIFIED_OFFICIAL_EVIDENCE_READY",)
         )
         receipt = LiveResearchSearchStageReceiptV2(
             organization_id=request.organization_id,
@@ -4916,10 +4923,12 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             exact_search_preparation_hash=prepared.exact_search_preparation_hash,
             official_execution_admission_ref=None,
             official_execution_admission_hash=None,
-            research_provider_call_count=result.research_provider_call_count,
+            research_provider_call_count=(
+                result.discovery_provider_call_count + len(evidence_index_refs)
+            ),
             discovery_provider_call_count=result.discovery_provider_call_count,
             source_fetch_attempt_count=len(evidence_index_refs),
-            source_fetch_verified_document_count=len(evidence_index_refs),
+            source_fetch_verified_document_count=verified_bundle_count,
             selected_target_rank=None,
             candidate_region_scope_status="UNKNOWN",
             candidate_identity_status="UNVERIFIED",
