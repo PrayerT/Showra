@@ -23,15 +23,24 @@ from pydantic import Field, model_validator
 from market_research.doubao_source_verifier_bridge import (
     lookup_official_disclosure_for_legal_name,
 )
-from providers.contracts import canonical_sha256
+from providers.contracts import DataAuthorizationBasis, canonical_sha256
 from providers.doubao_web_search import DOUBAO_WEB_SEARCH_PROVIDER_ID
-from providers.live_source_fetch_contracts import LiveSourceFetchProviderV2
+from providers.live_source_fetch_contracts import LiveSourceFetchProviderV2, SourcePolicyState
 from providers.official_disclosure_lookup import (
     OfficialDisclosureLookup,
     OfficialDisclosureTargetV1,
 )
+from providers.official_public_document import OfficialPublicDocumentProvider
 
 from .journey_contracts import ContentHash, Reference, StrictJourneyRuntimeDTO
+from .live_research_official_search import (
+    _NETWORK_POLICY_HASH,
+    _ROUTES,
+    _SOURCE_POLICY_HASH,
+    _TERMS_HASH,
+    _TERMS_URI,
+    LiveResearchOfficialSourceFetchAuthorityV1,
+)
 from .pilot_account_discovery import PilotOfficialEvidenceTarget
 from .pilot_doubao_account_discovery import (
     DoubaoAccountDiscoveryBatch,
@@ -182,6 +191,56 @@ def _default_lookup_provider_factory() -> AbstractContextManager[OfficialDisclos
     )
 
 
+def build_doubao_cninfo_refetch_providers_v1(
+    *,
+    source_fetch_authority: LiveResearchOfficialSourceFetchAuthorityV1,
+) -> tuple[OfficialDisclosureLookup, OfficialPublicDocumentProvider]:
+    """Build the CNInfo lookup + PDF fetch providers for the Doubao→CNInfo refetch.
+
+    Receipt keys come from the LIVE worker environment (fail closed when absent).
+    The immutable source/network policy bindings are shared with the CNInfo
+    official lane; only the per-provider receipt keys differ.
+    """
+
+    import os
+
+    lookup_key = os.environ.get("GROWTH_LIVE_SEARCH_RECEIPT_HMAC_KEY", "").strip()
+    fetch_key = os.environ.get("GROWTH_LIVE_CNINFO_SOURCE_FETCH_RECEIPT_HMAC_KEY", "").strip()
+    if len(lookup_key.encode("utf-8")) < 32 or len(fetch_key.encode("utf-8")) < 32:
+        raise LiveResearchDoubaoSourceVerifierConfigurationError(
+            "LIVE_RESEARCH_DOUBAO_SOURCE_VERIFIER_RECEIPT_KEY_REQUIRED"
+        )
+    key_version = os.environ.get("GROWTH_PILOT_OFFICIAL_DOCUMENT_RECEIPT_KEY_VERSION", "v1")
+    lookup = OfficialDisclosureLookup(
+        receipt_hmac_key=lookup_key.encode("utf-8"),
+        receipt_key_id="live-official-disclosure-search-receipt-key",
+        receipt_key_version=key_version,
+    )
+    fetch = OfficialPublicDocumentProvider(
+        provider_id="official-public-document-v2",
+        origin_source_id="cninfo-official-public-documents",
+        terms_uri=_TERMS_URI,
+        terms_content_hash=_TERMS_HASH,
+        source_policy_version="live-official-disclosure-pdf-policy-v1",
+        source_policy_hash=_SOURCE_POLICY_HASH,
+        network_policy_version="live-official-disclosure-read-only-egress-v1",
+        network_policy_hash=_NETWORK_POLICY_HASH,
+        policy_state=SourcePolicyState.SOURCE_POLICY_FROZEN,
+        routes=_ROUTES,
+        receipt_hmac_key=fetch_key.encode("utf-8"),
+        receipt_key_id=source_fetch_authority.receipt_key_id,
+        receipt_key_version=source_fetch_authority.receipt_key_version,
+        authorization_basis=DataAuthorizationBasis.PUBLIC_CORPORATE,
+        max_response_bytes=source_fetch_authority.max_response_bytes,
+        max_pdf_pages=source_fetch_authority.max_pdf_pages,
+        max_projection_pages=source_fetch_authority.max_projection_pages,
+        max_sanitized_text_bytes=200_000,
+        timeout_seconds=30,
+        retention_days=30,
+    )
+    return lookup, fetch
+
+
 def build_pilot_official_evidence_target_from_doubao(
     *,
     candidate: DoubaoAccountDiscoveryCandidateV1,
@@ -279,6 +338,7 @@ __all__ = [
     "LiveResearchDoubaoSourceVerifierRequestV1",
     "LiveResearchDoubaoSourceVerifierResultV1",
     "LookupProviderFactory",
+    "build_doubao_cninfo_refetch_providers_v1",
     "build_pilot_official_evidence_target_from_doubao",
     "fetch_cninfo_evidence_for_doubao_candidate",
 ]

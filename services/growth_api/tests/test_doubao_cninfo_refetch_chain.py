@@ -195,3 +195,60 @@ def test_fetch_cninfo_evidence_wrapper_chains_lookup_and_fetch() -> None:
     assert bundle.qualification_grant_count == 0
     assert bundle.external_send_count == 0
     assert len(bundle.evidence_index.predicate_evidence) > 0
+
+
+def test_build_doubao_cninfo_refetch_providers_fail_closed(monkeypatch) -> None:
+    import pytest
+
+    from growth_runtime.live_research_doubao_source_verifier import (
+        LiveResearchDoubaoSourceVerifierConfigurationError,
+        build_doubao_cninfo_refetch_providers_v1,
+    )
+    from growth_runtime.live_research_official_document_authority import (
+        build_official_public_document_fetch_authority_v1,
+    )
+    from growth_runtime.live_research_official_search import (
+        build_live_research_official_source_fetch_authority_v1,
+    )
+
+    mandate_authority = build_official_public_document_fetch_authority_v1()
+    authority = build_live_research_official_source_fetch_authority_v1(
+        mandate_authority=mandate_authority,
+        mandate_authority_hash=mandate_authority.content_hash,
+        receipt_key_version="v1",
+        receipt_key_sha256=f"sha256:{'a' * 64}",
+    )
+    monkeypatch.delenv("GROWTH_LIVE_SEARCH_RECEIPT_HMAC_KEY", raising=False)
+    monkeypatch.delenv("GROWTH_LIVE_CNINFO_SOURCE_FETCH_RECEIPT_HMAC_KEY", raising=False)
+    with pytest.raises(LiveResearchDoubaoSourceVerifierConfigurationError):
+        build_doubao_cninfo_refetch_providers_v1(source_fetch_authority=authority)
+
+
+def test_build_doubao_cninfo_refetch_providers_builds(monkeypatch) -> None:
+    from growth_runtime.live_research_doubao_source_verifier import (
+        build_doubao_cninfo_refetch_providers_v1,
+    )
+    from growth_runtime.live_research_official_document_authority import (
+        build_official_public_document_fetch_authority_v1,
+    )
+    from growth_runtime.live_research_official_search import (
+        build_live_research_official_source_fetch_authority_v1,
+    )
+
+    mandate_authority = build_official_public_document_fetch_authority_v1()
+    authority = build_live_research_official_source_fetch_authority_v1(
+        mandate_authority=mandate_authority,
+        mandate_authority_hash=mandate_authority.content_hash,
+        receipt_key_version="v1",
+        receipt_key_sha256=f"sha256:{'a' * 64}",
+    )
+    monkeypatch.setenv("GROWTH_LIVE_SEARCH_RECEIPT_HMAC_KEY", "a" * 32)
+    monkeypatch.setenv("GROWTH_LIVE_CNINFO_SOURCE_FETCH_RECEIPT_HMAC_KEY", "b" * 32)
+    lookup, fetch = build_doubao_cninfo_refetch_providers_v1(
+        source_fetch_authority=authority
+    )
+    assert lookup is not None
+    config = fetch.capabilities()
+    assert config.max_response_bytes == 5_000_000
+    assert config.max_pdf_pages == 200
+    assert config.max_projection_pages == 60
