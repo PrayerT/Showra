@@ -31,6 +31,7 @@ AccountResearcher 自主搜索
 
 截至本次记录（2026-08-15）：
 
+- 2026-08-15（续接：全链运行时状态核实 + 剩余外部门）worker 健康后核实生产运行时：`companygrowthteam 1`、`growthmandate 7`、`liveshadowstudy 4`（全部 `lineage_state=BOUND`、`LIVE`、`simulation=False`）、`searchrun 3`（其中 1 条 `RUNNING` 卡在 2026-08-11，`completed_at` 为空）、`searchattempt 4`（该 RUNNING run 有 1 条 `AMBIGUOUS`(CNINFO_CANONICAL_EXECUTION_AMBIGUOUS) + 1 条 `SUCCEEDED`）、`candidateobservation 2`、`sourceevidencesnapshot 1`、`legalentityidentity 0`、`productsnapshot 23`、`hypothesis 2`、`providerbinding 4`。即：全链代码已接好（worker 能构建全部 Supervisor/ProductTruth/TeamRun/SourceVerifier port），且 2026-08-11 曾跑过一段（搜索→候选→证据），但因当时 worker 未部署而中断（RUNNING 未终态、CNInfo 复取未产出 `legalentityidentity`、未出页）。触发入口是 `dispatch_live_research_start --organization-id ... --command-id ... --check-only/--execute-approved-start`，但当前 `team_runtime_runtimecommand` 里只有历史 `WAKE/APPLIED`，没有待投递的 `START` 命令——即「授权并启动」这一步（甲方在产品内完成 Campaign 级/真实只读授权）尚未发生。因此：**代码 + 迁移 + 生产部署（worker 健康）三侧已全部完成**；唯一剩余是甲方在 P0~P4 门禁 + Provider 数据许可成立后执行「授权并启动」+ S7 真实只读 Network/SourceFetch 授权，这属于外部门，不能由 agent 绕过。
 - 2026-08-15（续接：live-research-worker 已在生产拉起并复验通过）本轮把 `live-research-worker` 在生产 ECS 上拉起成功。
   卡点不是「shadow 密码」，而是生产 RDS 上 `showra_growth_live` 等 mode/shadow 角色的**表级与函数级 GRANT 被清空**（此前
   provisioning 期间角色被重建、GRANT 丢失，而 django_migrations 仍记 0011/0012/0039/0040/0041 已应用，故检查不过）。
