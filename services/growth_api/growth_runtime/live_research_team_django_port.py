@@ -2124,7 +2124,13 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                 [str(graph.organization.id), checked_at],
             )
             row = cursor.fetchone()
-        matches = row[0] if row and row[0] is not None else []
+        raw_matches = row[0] if row and row[0] is not None else None
+        if isinstance(raw_matches, str):
+            matches = json.loads(raw_matches)
+        elif raw_matches is None:
+            matches = []
+        else:
+            matches = raw_matches
         if not matches:
             _fail(
                 "LIVE_RESEARCH_EXACT_SEARCH_ACTIVE_ADMISSION_MISSING",
