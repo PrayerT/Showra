@@ -47,6 +47,7 @@ from .live_research_agent_contracts import (
     SafeProductCandidateProjectionV2,
     canonical_live_research_agent_hash,
 )
+from .live_research_doubao_search import LiveResearchDoubaoSearchExecutionResultV1
 from .live_research_official_search import (
     LiveResearchOfficialSearchExecutionResultV1,
 )
@@ -68,6 +69,8 @@ from .live_research_team_contracts import (
     LiveResearchTeamRunInputV1,
 )
 from .live_research_team_django_port import (
+    LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1,
+    LIVE_RESEARCH_DOUBAO_SEARCH_RESULTS_USAGE_KEY_V1,
     LIVE_RESEARCH_OFFICIAL_SEARCH_RESULTS_USAGE_KEY_V1,
     LIVE_RESEARCH_SEARCH_STAGES_USAGE_KEY_V2,
     LiveResearchAgentInputProjectionServiceV2,
@@ -784,6 +787,27 @@ def _official_search_result(
     return matches[0]
 
 
+def _doubao_whole_web_candidate_count(team_run: TeamRun) -> int:
+    rows = team_run.usage.get(LIVE_RESEARCH_DOUBAO_SEARCH_RESULTS_USAGE_KEY_V1, [])
+    if not isinstance(rows, list):
+        return 0
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("receipt"), dict):
+            continue
+        result = LiveResearchDoubaoSearchExecutionResultV1.model_validate(row["receipt"])
+        if (
+            result.organization_id == f"organization:{team_run.organization_id}"
+            and result.team_run_id == f"team-run:{team_run.id}"
+        ):
+            return len(result.discovery.candidates)
+    return 0
+
+
+def _doubao_whole_web_has_evidence(team_run: TeamRun) -> bool:
+    evidence = team_run.usage.get(LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1, [])
+    return isinstance(evidence, list) and bool(evidence)
+
+
 class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProjectionServiceV2):
     """Load bounded LIVE inputs from immutable Growth rows and Artifacts."""
 
@@ -1148,12 +1172,19 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
         raw_candidate_count = 0
         verifier_terminal_count = 0
         if receipt.admitted:
-            official_result = _official_search_result(
-                team_run,
-                receipt,
-                require_evidence=False,
-            )
-            raw_candidate_count = official_result.discovery.official_document_target_count
+            if receipt.official_execution_admission_ref is not None:
+                official_result = _official_search_result(
+                    team_run,
+                    receipt,
+                    require_evidence=False,
+                )
+                raw_candidate_count = official_result.discovery.official_document_target_count
+                has_verified_evidence = official_result.official_evidence is not None
+            else:
+                # Doubao whole-web lane: count its own discovery candidates and
+                # evidence bundles instead of the absent CNInfo official ledger.
+                raw_candidate_count = _doubao_whole_web_candidate_count(team_run)
+                has_verified_evidence = _doubao_whole_web_has_evidence(team_run)
             verifier_terminal_count = 1 if source_artifact is not None else 0
             unresolved.extend(
                 (
@@ -1161,7 +1192,7 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
                     "QUALIFICATION_REMAINS_UNVERIFIED",
                 )
             )
-            if official_result.official_evidence is None:
+            if not has_verified_evidence:
                 unresolved.append("NO_FETCH_VERIFIED_EVIDENCE")
         else:
             unresolved.append("NO_FETCH_VERIFIED_EVIDENCE")
