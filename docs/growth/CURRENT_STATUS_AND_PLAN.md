@@ -31,6 +31,9 @@ AccountResearcher 自主搜索
 
 截至本次记录（2026-08-15）：
 
+- 2026-08-15（续接：Search 账本读需要 capability lease 租户 scope）把 RLS 根因彻底定位：`market_research_*` LIVE_ONLY 表的 `growth_live_shadow_ledger_select` 行级策略按 `organization_id = public.growth_live_shadow_organization_id()` 过滤，而该 SECURITY DEFINER 函数读 `growth_live_shadow_operation_context()`（capability lease 消费审计），不读 `showra.organization_id` GUC（`set_config` 实测仍 count=0）。`begin_live_shadow_tenant_scope` 只接受真实 `LiveShadowTenantAccessLease.raw_token`（伪造 token 报 `LIVE_SHADOW_TENANT_CAPABILITY_REJECTED`）。
+  即：TeamRun 的 `execute_search_stage`（`live_research_team_django_port.py`，Slice 7B production adapter）这条新路复用了账本表，但**没有接 capability lease 流程**——而 `doubao_production_pilot.execute_doubao_account_discovery_round`（Demo 形态）是走 `start_production_search_run` → `reserve_production_search_dispatch` → broker 3 RPC → `begin_live_shadow_tenant_scope` 完整签发/消费 lease 的。下一步：把 TeamRun Search 阶段改为复用该 canonical 账本链（start/reserve/consume lease → 搜索 → commit receipt），而不是直接 ORM 读 `searchprovideradmission`；或新增一个 SECURITY DEFINER 只读函数（`row_security=off`）供 LIVE 角色读准入。这是「真实只读找企业→复取→出页」的最后一层 RLS/capability 闸。
+
 - 2026-08-15（续接：Search 阶段账本角色+租户 scope 最后一层）本轮继续把 Search 阶段推进：
   ① **账本角色切换**：`_exact_search_provider_snapshot` 改用 `transaction.atomic()` + `SET LOCAL ROLE "showra_growth_live_shadow_ledger"`（postgres-only，SQLite 测试不受影响，commit `8d4fcee`），并 `GRANT showra_growth_live_shadow_ledger TO showra_growth_live`（LIVE 角色成为 ledger 成员，`check_growth_mode_isolation` 仍通过）。之后 `permission denied` 消失。
   ② **搜索准入过期**：`market_research_searchprovideradmission/binding` 4 条全是 2026-08-11 签发、2026-08-12 过期（append-only 不可 UPDATE）。用 growth-api 容器（ADMIN 角色）补传 Doubao AK/SK + source/receipt HMAC key 后重跑 `build_doubao_provider_binding` + `ensure_search_provider_admission`，新 binding `7b5dad3a`（30 天）+ admission `d48ec16a`（1 天，SEARCH_ONLY/max_sf=0）已签发。
