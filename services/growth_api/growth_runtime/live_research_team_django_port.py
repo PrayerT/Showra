@@ -2108,35 +2108,41 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         *,
         checked_at,
     ) -> LiveResearchExactSearchProviderSnapshotV1:
-        admissions = list(
-            SearchProviderAdmission.objects.select_related("provider_binding")
-            .filter(
-                organization=graph.organization,
-                execution_mode=ExecutionMode.LIVE,
-                simulation=False,
-                operation_scope="SEARCH_ONLY",
-                max_source_fetches=0,
-                issued_at__lte=checked_at,
-                expires_at__gt=checked_at,
-                customer_side_effects=False,
-                customer_write_operations=False,
-                provider_binding__execution_mode=ExecutionMode.LIVE,
-                provider_binding__simulation=False,
-                provider_binding__admitted_at__lte=checked_at,
-                provider_binding__customer_side_effects=False,
-                provider_binding__customer_write_operations=False,
-                provider_binding__persisted_personal_data=False,
+        # Search provider admission/binding live in the append-only LIVE Shadow
+        # ledger (LIVE_ONLY_TABLES), which the LIVE worker role cannot read
+        # directly.  Adopt the ledger role for this bounded read-only scan.
+        with transaction.atomic(), connection.cursor() as cursor:
+            if connection.vendor == "postgresql":
+                cursor.execute('SET LOCAL ROLE "showra_growth_live_shadow_ledger"')
+            admissions = list(
+                SearchProviderAdmission.objects.select_related("provider_binding")
+                .filter(
+                    organization=graph.organization,
+                    execution_mode=ExecutionMode.LIVE,
+                    simulation=False,
+                    operation_scope="SEARCH_ONLY",
+                    max_source_fetches=0,
+                    issued_at__lte=checked_at,
+                    expires_at__gt=checked_at,
+                    customer_side_effects=False,
+                    customer_write_operations=False,
+                    provider_binding__execution_mode=ExecutionMode.LIVE,
+                    provider_binding__simulation=False,
+                    provider_binding__admitted_at__lte=checked_at,
+                    provider_binding__customer_side_effects=False,
+                    provider_binding__customer_write_operations=False,
+                    provider_binding__persisted_personal_data=False,
+                )
+                .filter(
+                    Q(provider_binding__expires_at__isnull=True)
+                    | Q(provider_binding__expires_at__gt=checked_at)
+                )
+                .filter(
+                    Q(provider_binding__source_policy_expires_at__isnull=True)
+                    | Q(provider_binding__source_policy_expires_at__gt=checked_at)
+                )
+                .order_by("id")[:2]
             )
-            .filter(
-                Q(provider_binding__expires_at__isnull=True)
-                | Q(provider_binding__expires_at__gt=checked_at)
-            )
-            .filter(
-                Q(provider_binding__source_policy_expires_at__isnull=True)
-                | Q(provider_binding__source_policy_expires_at__gt=checked_at)
-            )
-            .order_by("id")[:2]
-        )
         if not admissions:
             _fail(
                 "LIVE_RESEARCH_EXACT_SEARCH_ACTIVE_ADMISSION_MISSING",
