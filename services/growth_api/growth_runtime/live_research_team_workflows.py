@@ -677,79 +677,98 @@ class _LiveResearchTeamRunWorkflowBase:
             if whole_web_account_researcher
             else UsageLimits(request_limit=1, tool_calls_limit=0)
         )
-        agent_result = await agent.run(
-            prompt,
-            usage_limits=usage_limits,
-        )
-        expected_requests = 2 if whole_web_account_researcher else 1
-        expected_tool_calls = 1 if whole_web_account_researcher else 0
-        if (
-            agent_result.usage.requests != expected_requests
-            or agent_result.usage.tool_calls != expected_tool_calls
-        ):
-            raise ApplicationError(
-                "LIVE research Agent exceeded the bounded request/tool boundary",
-                type="LiveResearchAgentUsageBoundaryViolated",
-                non_retryable=True,
+        # The semantic strategy choice is a model-owned confirmation of a lane
+        # that the frozen input already determines.  A single wrong choice is a
+        # transient model misread, not a policy escape (the QueryPlan is always
+        # hydrated from the frozen input below), so give the model a bounded
+        # number of attempts before failing closed.
+        proposal: LiveResearchProposalV2 | None = None
+        for semantic_attempt in range(3):
+            agent_result = await agent.run(
+                prompt,
+                usage_limits=usage_limits,
             )
-        raw_output = agent_result.output
-        if execution_input.role == LiveResearchTeamRoleV1.MARKET_RESEARCHER:
-            if not isinstance(raw_output, MarketResearchSemanticDecisionV2):
+            expected_requests = 2 if whole_web_account_researcher else 1
+            expected_tool_calls = 1 if whole_web_account_researcher else 0
+            if (
+                agent_result.usage.requests != expected_requests
+                or agent_result.usage.tool_calls != expected_tool_calls
+            ):
                 raise ApplicationError(
-                    "MarketResearcher returned a non-semantic output",
-                    type="LiveResearchAgentOutputBoundaryViolated",
+                    "LIVE research Agent exceeded the bounded request/tool boundary",
+                    type="LiveResearchAgentUsageBoundaryViolated",
                     non_retryable=True,
                 )
-            assert execution_input.market_researcher_input is not None
-            proposal = materialize_market_research_review_v2(
-                execution_input.market_researcher_input,
-                raw_output,
-            )
-        elif execution_input.role == LiveResearchTeamRoleV1.ACCOUNT_RESEARCHER:
-            if not isinstance(raw_output, AccountResearchSemanticDecisionV2):
-                raise ApplicationError(
-                    "AccountResearcher returned a non-semantic output",
-                    type="LiveResearchAgentOutputBoundaryViolated",
-                    non_retryable=True,
-                )
-            assert execution_input.account_researcher_input is not None
-            try:
-                proposal = materialize_account_discovery_query_plan_v2(
-                    execution_input.account_researcher_input,
+            raw_output = agent_result.output
+            should_retry = False
+            if execution_input.role == LiveResearchTeamRoleV1.MARKET_RESEARCHER:
+                if not isinstance(raw_output, MarketResearchSemanticDecisionV2):
+                    raise ApplicationError(
+                        "MarketResearcher returned a non-semantic output",
+                        type="LiveResearchAgentOutputBoundaryViolated",
+                        non_retryable=True,
+                    )
+                assert execution_input.market_researcher_input is not None
+                proposal = materialize_market_research_review_v2(
+                    execution_input.market_researcher_input,
                     raw_output,
                 )
-            except ValueError as exc:
-                raise ApplicationError(
-                    "AccountResearcher strategy escaped the frozen query policy",
-                    type="LiveResearchAgentOutputBoundaryViolated",
-                    non_retryable=True,
-                ) from exc
-        elif execution_input.role == LiveResearchTeamRoleV1.RISK_REVIEWER:
-            if not isinstance(raw_output, QueryPlanRiskSemanticDecisionV2):
-                raise ApplicationError(
-                    "RiskReviewer returned a non-semantic output",
-                    type="LiveResearchAgentOutputBoundaryViolated",
-                    non_retryable=True,
+            elif execution_input.role == LiveResearchTeamRoleV1.ACCOUNT_RESEARCHER:
+                if not isinstance(raw_output, AccountResearchSemanticDecisionV2):
+                    raise ApplicationError(
+                        "AccountResearcher returned a non-semantic output",
+                        type="LiveResearchAgentOutputBoundaryViolated",
+                        non_retryable=True,
+                    )
+                assert execution_input.account_researcher_input is not None
+                try:
+                    proposal = materialize_account_discovery_query_plan_v2(
+                        execution_input.account_researcher_input,
+                        raw_output,
+                    )
+                except ValueError as exc:
+                    if semantic_attempt + 1 >= 3:
+                        raise ApplicationError(
+                            "AccountResearcher strategy escaped the frozen query policy",
+                            type="LiveResearchAgentOutputBoundaryViolated",
+                            non_retryable=True,
+                        ) from exc
+                    should_retry = True
+            elif execution_input.role == LiveResearchTeamRoleV1.RISK_REVIEWER:
+                if not isinstance(raw_output, QueryPlanRiskSemanticDecisionV2):
+                    raise ApplicationError(
+                        "RiskReviewer returned a non-semantic output",
+                        type="LiveResearchAgentOutputBoundaryViolated",
+                        non_retryable=True,
+                    )
+                assert execution_input.risk_reviewer_input is not None
+                proposal = materialize_query_plan_risk_review_v2(
+                    execution_input.risk_reviewer_input,
+                    raw_output,
                 )
-            assert execution_input.risk_reviewer_input is not None
-            proposal = materialize_query_plan_risk_review_v2(
-                execution_input.risk_reviewer_input,
-                raw_output,
-            )
-        elif execution_input.role == LiveResearchTeamRoleV1.EXPERIMENT_MANAGER:
-            if not isinstance(raw_output, RoundStrategySemanticDecisionV2):
-                raise ApplicationError(
-                    "ExperimentManager returned a non-semantic output",
-                    type="LiveResearchAgentOutputBoundaryViolated",
-                    non_retryable=True,
+            elif execution_input.role == LiveResearchTeamRoleV1.EXPERIMENT_MANAGER:
+                if not isinstance(raw_output, RoundStrategySemanticDecisionV2):
+                    raise ApplicationError(
+                        "ExperimentManager returned a non-semantic output",
+                        type="LiveResearchAgentOutputBoundaryViolated",
+                        non_retryable=True,
+                    )
+                assert execution_input.experiment_manager_input is not None
+                proposal = materialize_round_strategy_proposal_v2(
+                    execution_input.experiment_manager_input,
+                    raw_output,
                 )
-            assert execution_input.experiment_manager_input is not None
-            proposal = materialize_round_strategy_proposal_v2(
-                execution_input.experiment_manager_input,
-                raw_output,
+            else:
+                proposal = raw_output
+            if should_retry:
+                continue
+            break
+        if proposal is None:  # pragma: no cover - defensive
+            raise ApplicationError(
+                "LIVE research Agent produced no semantic proposal",
+                type="LiveResearchAgentOutputBoundaryViolated",
+                non_retryable=True,
             )
-        else:
-            proposal = raw_output
         if not isinstance(
             proposal,
             (
