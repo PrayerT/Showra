@@ -170,7 +170,7 @@ def ensure_search_provider_admission(
         expires_at=_now() + timedelta(days=1),
         request_limit_per_minute=10,
         cost_limit_micros_per_minute=2_000_000,
-        max_cost_micros_per_request=1_000_000,
+        max_cost_micros_per_request=2_000_000,
         reservation_ttl_seconds=30,
     )
 
