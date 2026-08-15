@@ -450,6 +450,9 @@ class CatalogShowraPageProvider:
             "Accept": "application/json",
             "Accept-Encoding": "identity",
             "Authorization": f"Bearer {token}",
+            # Internal Catalog API forces HTTPS via SECURE_SSL_REDIRECT and trusts
+            # SECURE_PROXY_SSL_HEADER; mark the trusted podman-network hop secure.
+            "X-Forwarded-Proto": "https",
         }
         if idempotency_key is not None:
             headers["Idempotency-Key"] = idempotency_key
