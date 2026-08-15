@@ -565,6 +565,8 @@ def _seed_source_verifier_prefix(
 
 def _seed_admitted_search_receipt(
     run_input: LiveResearchTeamRunInputV1,
+    *,
+    whole_web: bool = False,
 ) -> LiveResearchSearchStageReceiptV2:
     receipt = LiveResearchSearchStageReceiptV2(
         organization_id=run_input.organization_id,
@@ -572,6 +574,10 @@ def _seed_admitted_search_receipt(
         search_stage_receipt_ref=f"search-stage-receipt:{uuid4()}",
         admitted=True,
         exact_operation_stage_recorded=True,
+        official_execution_admission_ref=(
+            None if whole_web else f"official-execution-admission:{uuid4()}"
+        ),
+        official_execution_admission_hash=None if whole_web else "sha256:" + "a" * 64,
         research_provider_call_count=1,
         search_run_refs=(f"search-run:{uuid4()}",),
         candidate_observation_refs=(f"search-candidate-observation:{uuid4()}",),
@@ -678,10 +684,12 @@ class _AgentInputProjection:
         risk_decision: QueryPlanRiskDecisionV2 = QueryPlanRiskDecisionV2.ALLOW,
         risk_reason_codes: tuple[str, ...] = ("QUERY_PLAN_WITHIN_DETERMINISTIC_GATE",),
         source_verifier_run_input: SourceVerifierRunInputV3 | None = None,
+        whole_web: bool = False,
     ) -> None:
         self.risk_decision = risk_decision
         self.risk_reason_codes = risk_reason_codes
         self.source_verifier_run_input = source_verifier_run_input
+        self.whole_web = whole_web
         self.calls: list[LiveResearchTeamRoleV1] = []
 
     def load(
@@ -704,6 +712,35 @@ class _AgentInputProjection:
         )
         if request.role == LiveResearchTeamRoleV1.SOURCE_VERIFIER:
             assert request.search_stage_receipt_ref is not None
+            if self.whole_web:
+                if self.source_verifier_run_input is None:
+                    return LiveResearchAgentExecutionInputV2(
+                        role=request.role,
+                        source_verifier_bridge=LiveSourceVerifierChildBridgeV2(
+                            lineage=lineage,
+                            decision="DEFER",
+                            search_stage_receipt_ref=request.search_stage_receipt_ref,
+                            reason_codes=("SOURCE_VERIFIER_WAITING_FOR_EVIDENCE_INDEX",),
+                            wake_event_type="SOURCE_EVIDENCE_INDEX_READY",
+                        ),
+                    )
+                return LiveResearchAgentExecutionInputV2(
+                    role=request.role,
+                    source_verifier_bridge=LiveSourceVerifierChildBridgeV2(
+                        lineage=lineage,
+                        decision="READY",
+                        search_stage_receipt_ref=request.search_stage_receipt_ref,
+                        selected_search_run_ref=self.source_verifier_run_input.search_run_ref,
+                        selected_candidate_observation_ref=(
+                            self.source_verifier_run_input.candidate_observation_ref
+                        ),
+                        selected_evidence_index_preparation_ref=(
+                            self.source_verifier_run_input.evidence_index_ref
+                        ),
+                        source_verifier_run_input=self.source_verifier_run_input,
+                        reason_codes=("WHOLE_WEB_CNINFO_REFETCH_BRIDGE_READY",),
+                    ),
+                )
             if self.source_verifier_run_input is None:
                 return LiveResearchAgentExecutionInputV2(
                     role=request.role,
@@ -2334,6 +2371,50 @@ def test_v2_source_verifier_bridge_defers_without_resolved_v3_input_and_writes_n
     assert source_item.status == TeamWorkItemStatus.SKIPPED
     assert source_item.attempt_count == 0
     assert source_item.output_artifact_ids == []
+
+
+def test_v2_source_verifier_whole_web_bridge_defers_without_cninfo_evidence() -> None:
+    _, _, _, subject, run_input = _graph(slug="live-team-port-v2-whole-web-source-defer")
+    projection = _AgentInputProjection(whole_web=True)
+    port = DjangoPostgresLiveResearchTeamRuntimePortV1(
+        subject_resolver=_SubjectResolver(subject),
+        admission_policy=_AdmissionPolicy(run_roles=set(LIVE_RESEARCH_TEAM_ROLE_ORDER_V1[:6])),
+        agent_input_projection_service=projection,
+    )
+    async_to_sync(port.admit_run)(run_input)
+    _seed_source_verifier_prefix(run_input, subject)
+    receipt = _seed_admitted_search_receipt(run_input, whole_web=True)
+    request = _source_verifier_load_request(run_input, receipt)
+
+    execution_input = async_to_sync(port.load_agent_input)(request)
+    bridge = execution_input.source_verifier_bridge
+    assert bridge is not None
+    assert bridge.decision == "DEFER"
+    assert bridge.source_verifier_run_input is None
+    assert bridge.reason_codes == ("SOURCE_VERIFIER_WAITING_FOR_EVIDENCE_INDEX",)
+    assert bridge.wake_event_type == "SOURCE_EVIDENCE_INDEX_READY"
+
+
+def test_v2_source_verifier_whole_web_bridge_ready_with_cninfo_evidence() -> None:
+    _, _, _, subject, run_input = _graph(slug="live-team-port-v2-whole-web-source-ready")
+    projection = _AgentInputProjection(whole_web=True)
+    port = DjangoPostgresLiveResearchTeamRuntimePortV1(
+        subject_resolver=_SubjectResolver(subject),
+        admission_policy=_AdmissionPolicy(run_roles=set(LIVE_RESEARCH_TEAM_ROLE_ORDER_V1[:6])),
+        agent_input_projection_service=projection,
+    )
+    async_to_sync(port.admit_run)(run_input)
+    _seed_source_verifier_prefix(run_input, subject)
+    receipt = _seed_admitted_search_receipt(run_input, whole_web=True)
+    projection.source_verifier_run_input = _source_verifier_run_input(run_input, receipt)
+    request = _source_verifier_load_request(run_input, receipt)
+
+    execution_input = async_to_sync(port.load_agent_input)(request)
+    bridge = execution_input.source_verifier_bridge
+    assert bridge is not None
+    assert bridge.decision == "READY"
+    assert bridge.source_verifier_run_input is not None
+    assert bridge.reason_codes == ("WHOLE_WEB_CNINFO_REFETCH_BRIDGE_READY",)
 
 
 @pytest.mark.parametrize(

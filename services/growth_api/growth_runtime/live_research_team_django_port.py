@@ -6787,6 +6787,46 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                 "LIVE_RESEARCH_SOURCE_VERIFIER_BRIDGE_SCOPE_MISMATCH",
                 "SourceVerifier bridge crossed its Search/discovery WorkItem lineage",
             )
+        if receipt.official_execution_admission_ref is None:
+            # Doubao whole-web lane: the deterministic projection consumes the
+            # CNInfo-refetch evidence bundles directly, so match its whole-web
+            # bridge decisions instead of the single-candidate official lane.
+            if bridge.decision == "DEFER":
+                if (
+                    bridge.reason_codes != ("SOURCE_VERIFIER_WAITING_FOR_EVIDENCE_INDEX",)
+                    or bridge.wake_event_type != "SOURCE_EVIDENCE_INDEX_READY"
+                ):
+                    _fail(
+                        "LIVE_RESEARCH_SOURCE_VERIFIER_BRIDGE_DEFER_MISMATCH",
+                        "whole-web DEFER bridge did not use its stable wake condition",
+                    )
+                return
+            child_input = bridge.source_verifier_run_input
+            if (
+                child_input is None
+                or bridge.reason_codes != ("WHOLE_WEB_CNINFO_REFETCH_BRIDGE_READY",)
+                or bridge.selected_search_run_ref is None
+                or bridge.selected_candidate_observation_ref is None
+                or bridge.selected_evidence_index_preparation_ref is None
+                or child_input.organization_id != request.organization_id
+                or child_input.team_id != request.team_id
+                or child_input.runtime_binding_id != request.runtime_binding_id
+                or child_input.team_run_id != request.team_run_id
+                or child_input.activation_epoch != request.activation_epoch
+                or child_input.binding_generation != request.binding_generation
+                or child_input.mandate_ref != request.mandate_ref
+                or child_input.mandate_version != request.mandate_version
+                or child_input.mandate_content_hash != request.mandate_content_hash
+                or child_input.account_researcher_work_item_ref
+                != request.account_researcher_work_item_ref
+                or child_input.source_verifier_work_item_ref != request.work_item_ref
+            ):
+                _fail(
+                    "LIVE_RESEARCH_SOURCE_VERIFIER_BRIDGE_READY_MISMATCH",
+                    "whole-web READY bridge requires a resolved V3 input "
+                    "from CNInfo-refetch evidence",
+                )
+            return
         single_candidate_ready = (
             receipt.admitted
             and len(request.search_run_refs) == 1
