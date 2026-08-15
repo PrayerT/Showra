@@ -1031,6 +1031,11 @@ def _canonical_buyer_evidence_refs(team_run: TeamRun) -> tuple[str, ...]:
     canonical BuyerSignal fallback below.
     """
 
+    if _doubao_whole_web_search_recorded(team_run):
+        # The whole-web lane keeps candidates UNVERIFIED and never writes the
+        # canonical market-research tables, so it has no canonical buyer evidence.
+        return ()
+
     official_records = team_run.usage.get(LIVE_RESEARCH_OFFICIAL_SEARCH_RESULTS_USAGE_KEY_V1)
     if official_records is not None:
         if not isinstance(official_records, list):
