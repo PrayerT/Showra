@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 05:40 CST（UTC+08:00）
+更新时间：2026-08-16 06:55 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,13 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：把「筛选」改走 CNInfo discovery + whole-web SourceVerifier + finalize PROGRESSED，ECS 复验 TeamRun 由 NOOP 变 **PROGRESSED**）本轮把全链真正跑通到「找企业→筛选→SourceVerifier→finalize PROGRESSED」，9 个提交：
+  ① **筛选兜底（commit `8b92b1b`/`909acdb`/`b872399`）**：whole-web 候选的 legal-name 精确 lookup 命中 0 时，改用 CNInfo 官方 discovery（`product_terms[0]+application_terms[0]` 两个主词）关键词检索，命中 `美湖股份 2025年半年度报告`、`海昌新材 2025年半年度报告` 等，逐条构建 `PilotOfficialEvidenceTarget`（`OFFICIAL_DISCLOSURE_SEARCH` + issuer_name_hint）→ PDF 复取 → `PilotOfficialEvidenceBundleV1`。ECS 直测 `refetch_cninfo_discovery_evidence` 返回 **3 bundles**（美湖/海昌新材，前 2 个 `PILOT_FETCH_VERIFIED_OFFICIAL_EVIDENCE_READY`）。修复了 discovery 日期窗（容器 +08:00 时区 → 用 `datetime.now(UTC).date()`）、receipt 调用对账（`research=discovery+source_fetch`）与证据 ref 对齐（`search_run_refs/candidate_observation_refs` 并入 discovery evidence 的 ref）。
+  ② **whole-web SourceVerifier port（commit `ae96004`/`846f714`）**：`_locked_graph` 对 `study_ref` 前缀 `doubao-whole-web:` 走新 `_locked_whole_web_graph`——直接读 `live_research_doubao_cninfo_evidence_v1` 匹配 `evidence_index_ref`，不再要求 CNInfo official search receipt/admission/result（whole-web 从不写这些账本）；`RoutedDjangoSourceVerifierRuntimePortV3` 增加 `doubao-whole-web:` 路由，`_owns_run` 认 whole-web evidence key。修复 dataclass 字段顺序（`evidence_index` 必须在默认字段前，否则 worker 启动 `TypeError` crash-loop）。
+  ③ **finalize PROGRESSED（commit `17b2020`）**：`_outcome` 对 whole-web lane（`official_execution_admission_ref is None`）允许 `candidate_region_scope_status=UNKNOWN` 也判 PROGRESSED（官方 lane 才要求 CONFIRMED）；`_canonical_buyer_evidence_refs` 对 whole-web 返回 discovery bundles 的 `evidence_index_ref`（不再恒为 `()`）。
+  ④ **ECS 复验（真实只读）**：TeamRun `status=COMPLETED outcome=PROGRESSED`（`reason_codes=[INTEGRATED_TEAM_TIMELINE_PROGRESSED]`），Search stage `admitted=True candidates=7 evidence_refs=3 bundles=3`，SourceVerifier child `admitted=True study_ref=doubao-whole-web:...` 产出 artifact+application（`PROPOSAL_RECORDED`），全程 `provider_send=0 customer_side_effect=0`。
+  ⑤ **剩余（出页，最后一步）**：`journeys_controlledprivatepagecase` 计数仍 0——finalize 只落 PROGRESSED result，未触发 `controlled_private_page` 出页。出页需要把 whole-web 的「筛选通过」候选+evidence 落 canonical `SearchCandidateObservation`+`SourceEvidenceSnapshot`（当前 whole-web 刻意不写 canonical market-research 表），再走 `run_doubao_candidate_to_page`（或给 finalize 加 whole-web 出页分支）。下一轮：补 whole-web canonical 落账 + 出页触发，即可闭环「SPU→出页」。
 
 - 2026-08-16（续接：清理 Doubao legal_name_hint 句子片段 + 定位到「筛选」应改走 CNInfo discovery）本轮做 1 个代码修复 + 1 个关键定位：
   ① **legal_name_hint 去句子片段（commit `6310f68`）**：Doubao whole-web 标题常带句子前缀（如 `国内主要供应商如浙江东睦科达磁电有限公司`、`CA498柴油机是道依茨一汽(大连)柴油机有限公司`），`_legal_name_hint` 的贪心正则把整句当成企业名。新增 `_LEGAL_NAME_FRAGMENT_PREFIX`（≥4 字符前缀 + `如/是/为` 分隔符）剥离，并保证 `如皋/如东/江苏如通` 等地名前缀不被误删；4 项参数化测试通过。ECS 复验候选已从句子片段变为 `武强县同发粉末冶金厂(原…)/重庆华孚新材料股份有限公司/上海汽车粉末冶金有限公司/北京博研智尚信息咨询有限公司`。
