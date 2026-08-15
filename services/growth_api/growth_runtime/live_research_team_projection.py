@@ -47,7 +47,6 @@ from .live_research_agent_contracts import (
     SafeProductCandidateProjectionV2,
     canonical_live_research_agent_hash,
 )
-from .live_research_doubao_search import LiveResearchDoubaoSearchExecutionResultV1
 from .live_research_official_search import (
     LiveResearchOfficialSearchExecutionResultV1,
 )
@@ -794,12 +793,18 @@ def _doubao_whole_web_candidate_count(team_run: TeamRun) -> int:
     for row in rows:
         if not isinstance(row, dict) or not isinstance(row.get("receipt"), dict):
             continue
-        result = LiveResearchDoubaoSearchExecutionResultV1.model_validate(row["receipt"])
+        result = row["receipt"]
         if (
-            result.organization_id == f"organization:{team_run.organization_id}"
-            and result.team_run_id == f"team-run:{team_run.id}"
+            result.get("organization_id") != f"organization:{team_run.organization_id}"
+            or result.get("team_run_id") != f"team-run:{team_run.id}"
         ):
-            return len(result.discovery.candidates)
+            continue
+        discovery = result.get("discovery")
+        if not isinstance(discovery, dict):
+            continue
+        candidates = discovery.get("candidates")
+        if isinstance(candidates, list):
+            return len(candidates)
     return 0
 
 
