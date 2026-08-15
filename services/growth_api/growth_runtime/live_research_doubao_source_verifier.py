@@ -414,21 +414,24 @@ def refetch_cninfo_discovery_evidence(
     直接复取成 evidence bundle。候选/主体保持 UNVERIFIED，qualification/send=0。
     """
 
-    terms = tuple(
+    # Use the primary product + application terms only: the full alias list
+    # (English suffixes, noise terms like 制造/积泵) over-constrains CNInfo
+    # full-text ranking and returns no half-year/annual report titles.
+    primary_terms = tuple(
         dict.fromkeys(
             item.strip()
-            for item in (*product_terms, *application_terms)
-            if item.strip()
+            for item in (product_terms[0], application_terms[0])
+            if item and item.strip()
         )
     )
-    if len(terms) < 2:
+    if len(primary_terms) < 2:
         return ()
     try:
         # Match the provider's UTC clock: the discovery request must not run
         # ahead of the CNInfo adapter's aware-now (container TZ may be +08:00).
         today = datetime.now(UTC).date()
         request = OfficialDisclosureDiscoveryRequestV1(
-            query_terms=terms[:8],
+            query_terms=primary_terms,
             date_from=date(today.year - 1, today.month, today.day),
             date_to=today,
             max_results=6,
