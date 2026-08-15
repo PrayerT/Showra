@@ -127,7 +127,7 @@ class LiveOfficialResearchCycleAuthorityV1(StrictJourneyRuntimeDTO):
         le=OFFICIAL_RESEARCH_CYCLE_MAX_SOURCE_VERIFIER_MODEL_REQUESTS_V1,
     )
     generic_source_fetch_enabled: Literal[False] = False
-    monetary_cost_limit_micros: Literal[0] = 0
+    monetary_cost_limit_micros: int = Field(ge=0, le=100_000_000)
     qualification_grant_limit: Literal[0] = 0
     journey_write_limit: Literal[0] = 0
     page_write_limit: Literal[0] = 0
@@ -281,10 +281,12 @@ def build_live_official_research_cycle_authority_v1(
     max_source_verifier_model_requests_total: int = (
         OFFICIAL_RESEARCH_CYCLE_MAX_SOURCE_VERIFIER_MODEL_REQUESTS_V1
     ),
+    monetary_cost_limit_micros: int = 0,
 ) -> LiveOfficialResearchCycleAuthorityV1:
     """Build a closed aggregate budget without granting any generic capability."""
 
     return LiveOfficialResearchCycleAuthorityV1(
+        monetary_cost_limit_micros=monetary_cost_limit_micros,
         max_rounds=max_rounds,
         max_search_calls_total=(
             max_rounds if max_search_calls_total is None else max_search_calls_total
@@ -398,6 +400,7 @@ def build_live_research_official_cycle_scope_v1(
     max_source_verifier_model_requests_total: int = (
         OFFICIAL_RESEARCH_CYCLE_MAX_SOURCE_VERIFIER_MODEL_REQUESTS_V1
     ),
+    monetary_cost_limit_micros: int = 0,
 ) -> dict[str, object]:
     """Build the new closed multi-round Mandate scope.
 
@@ -417,6 +420,7 @@ def build_live_research_official_cycle_scope_v1(
         max_official_pdf_fetches_total=max_official_pdf_fetches_total,
         max_issuer_verifications_total=max_issuer_verifications_total,
         max_source_verifier_model_requests_total=(max_source_verifier_model_requests_total),
+        monetary_cost_limit_micros=monetary_cost_limit_micros,
     )
     scope[OFFICIAL_RESEARCH_CYCLE_SCOPE_KEY_V1] = cycle.model_dump(mode="json")
     return scope
@@ -435,6 +439,7 @@ def build_live_research_controlled_private_page_scope_v1(
     max_source_verifier_model_requests_total: int = (
         OFFICIAL_RESEARCH_CYCLE_MAX_SOURCE_VERIFIER_MODEL_REQUESTS_V1
     ),
+    monetary_cost_limit_micros: int = 0,
     internal_budget_limit_micros: int = CONTROLLED_PRIVATE_PAGE_MIN_INTERNAL_BUDGET_MICROS_V1,
     max_private_pages_total: int = CONTROLLED_PRIVATE_PAGE_DEFAULT_MAX_PAGES_V1,
     daily_private_page_limit: int | None = None,
@@ -449,6 +454,7 @@ def build_live_research_controlled_private_page_scope_v1(
         max_official_pdf_fetches_total=max_official_pdf_fetches_total,
         max_issuer_verifications_total=max_issuer_verifications_total,
         max_source_verifier_model_requests_total=(max_source_verifier_model_requests_total),
+        monetary_cost_limit_micros=monetary_cost_limit_micros,
     )
     authority = build_controlled_private_page_authority_v1(
         allowed_regions=allowed_regions,
@@ -502,6 +508,7 @@ def validate_live_research_official_cycle_scope_v1(
         max_official_pdf_fetches_total=cycle.max_official_pdf_fetches_total,
         max_issuer_verifications_total=cycle.max_issuer_verifications_total,
         max_source_verifier_model_requests_total=(cycle.max_source_verifier_model_requests_total),
+        monetary_cost_limit_micros=cycle.monetary_cost_limit_micros,
     )
     if dict(portfolio_scope) != expected:
         raise ValueError("official research cycle portfolio_scope drifted")
@@ -538,6 +545,7 @@ def validate_live_research_controlled_private_page_scope_v1(
         max_official_pdf_fetches_total=cycle.max_official_pdf_fetches_total,
         max_issuer_verifications_total=cycle.max_issuer_verifications_total,
         max_source_verifier_model_requests_total=(cycle.max_source_verifier_model_requests_total),
+        monetary_cost_limit_micros=cycle.monetary_cost_limit_micros,
         internal_budget_limit_micros=page.internal_budget_limit_micros,
         max_private_pages_total=page.max_private_pages_total,
         daily_private_page_limit=page.daily_private_page_limit,

@@ -187,7 +187,9 @@ def _graph(*, slug: str, blocked_industries: list[str] | None = None):
         organization=organization,
         company_growth_team=team,
         execution_mode=ExecutionMode.LIVE,
-        portfolio_scope=build_live_research_official_cycle_scope_v1(),
+        portfolio_scope=build_live_research_official_cycle_scope_v1(
+            monetary_cost_limit_micros=2_000_000,
+        ),
         allowed_product_ids=[str(uuid4())],
         excluded_product_ids=[],
         allowed_regions=["CN-JS"],

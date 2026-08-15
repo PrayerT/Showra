@@ -56,7 +56,9 @@ LIVE_SHADOW_RESEARCH_SCOPE = {
     "source_fetch": False,
     "page_publish": False,
 }
-LIVE_RESEARCH_TEAM_SCOPE_V2 = build_live_research_official_cycle_scope_v1()
+LIVE_RESEARCH_TEAM_SCOPE_V2 = build_live_research_official_cycle_scope_v1(
+    monetary_cost_limit_micros=5_000_000,
+)
 
 _ZERO_LIMIT_FIELDS = (
     "daily_delivery_limit",

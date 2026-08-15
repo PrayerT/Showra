@@ -6645,6 +6645,12 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         role_input: LiveAccountResearcherInputV2,
         predecessor_artifacts: tuple[AgentArtifact, ...],
     ) -> None:
+        _, mandate_cycle = resolve_live_research_official_authorities_v1(
+            graph.mandate.portfolio_scope
+        )
+        monetary_limit_micros = (
+            mandate_cycle.monetary_cost_limit_micros if mandate_cycle is not None else 0
+        )
         if (
             len(predecessor_artifacts) != 1
             or predecessor_artifacts[0].producer_role != LiveResearchTeamRoleV1.GROWTH_LEAD.value
@@ -6675,7 +6681,7 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             or role_input.max_calls_per_variant * len(role_input.query_intent_codes)
             > graph.run_input.limits.max_research_provider_calls
             or role_input.max_cost_micros_per_variant * len(role_input.query_intent_codes)
-            > int(Decimal(graph.mandate.total_budget) * Decimal(1_000_000))
+            > monetary_limit_micros
         ):
             _fail(
                 "LIVE_RESEARCH_AGENT_INPUT_SCOPE_MISMATCH",

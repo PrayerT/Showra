@@ -234,7 +234,7 @@ def test_cycle_scope_is_additive_and_legacy_scope_resolves_without_cycle() -> No
         ("max_issuer_verifications_total", 16),
         ("max_source_verifier_model_requests_total", 16),
         ("generic_source_fetch_enabled", True),
-        ("monetary_cost_limit_micros", 1),
+        ("monetary_cost_limit_micros", 100_000_001),
         ("qualification_grant_limit", 1),
         ("journey_write_limit", 1),
         ("page_write_limit", 1),
@@ -254,6 +254,12 @@ def test_cycle_authority_rejects_every_budget_or_effect_widening(
 
     with pytest.raises(ValueError):
         build_live_official_research_cycle_authority_v1().model_validate(values)
+
+
+def test_cycle_authority_allows_a_positive_monetary_research_budget() -> None:
+    cycle = build_live_official_research_cycle_authority_v1(monetary_cost_limit_micros=2_000_000)
+
+    assert cycle.monetary_cost_limit_micros == 2_000_000
 
 
 def test_cycle_authority_rejects_incoherent_aggregate_budgets() -> None:
