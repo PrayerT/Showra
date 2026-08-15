@@ -83,6 +83,14 @@ _LEGAL_ENTITY = re.compile(
 _LEGAL_NAME_PREFIX = re.compile(
     r"^(?:关于|采购人|招标人|采购单位|需求单位|项目单位|供应商|中标人)\s*[:：]?\s*"
 )
+# Doubao whole-web titles often prefix the real legal name with a sentence
+# fragment (e.g. "国内主要供应商如浙江东睦科达磁电有限公司",
+# "CA498柴油机是道依茨一汽(大连)柴油机有限公司").  Strip a leading fragment that
+# ends in a sentence separator, but only when it is long enough to be a fragment
+# (≥4 chars), so region-prefixed names like 如皋/如东/江苏如通 stay intact.
+_LEGAL_NAME_FRAGMENT_PREFIX = re.compile(
+    r"^[\u4e00-\u9fffA-Za-z0-9（）()·&\-]{4,60}[如是为]"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -662,6 +670,7 @@ class DoubaoAccountDiscoveryProvider:
         for text in (title, snippet or ""):
             for match in _LEGAL_ENTITY.finditer(text):
                 candidate = _LEGAL_NAME_PREFIX.sub("", match.group(0)).strip()
+                candidate = _LEGAL_NAME_FRAGMENT_PREFIX.sub("", candidate).strip()
                 if len(candidate) >= 4 and _LEGAL_ENTITY.fullmatch(candidate):
                     return candidate
         return None

@@ -161,6 +161,26 @@ def test_result_without_corporate_name_is_rejected() -> None:
     assert page.rejection_reason_counts[0].reason_code == "LEGAL_ENTITY_IDENTITY_HINT_MISSING"
 
 
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    (
+        (
+            "国内主要供应商如浙江东睦科达磁电有限公司",
+            "浙江东睦科达磁电有限公司",
+        ),
+        (
+            "CA498柴油机是道依茨一汽(大连)柴油机有限公司",
+            "道依茨一汽(大连)柴油机有限公司",
+        ),
+        # Region-prefixed names must not lose their leading 如/是/为 chars.
+        ("如皋市真实工具有限公司", "如皋市真实工具有限公司"),
+        ("江苏如通石油机械股份有限公司", "江苏如通石油机械股份有限公司"),
+    ),
+)
+def test_legal_name_hint_strips_sentence_fragment_prefix(title: str, expected: str) -> None:
+    assert DoubaoAccountDiscoveryProvider._legal_name_hint(title=title, snippet=None) == expected
+
+
 def test_pii_is_redacted_from_serialized_page() -> None:
     result = {
         "Title": "苏州真实工具制造有限公司官方网站",
