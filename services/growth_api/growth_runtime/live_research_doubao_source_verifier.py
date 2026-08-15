@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Literal, Protocol
 
 from pydantic import Field, model_validator
@@ -424,7 +424,9 @@ def refetch_cninfo_discovery_evidence(
     if len(terms) < 2:
         return ()
     try:
-        today = date.today()
+        # Match the provider's UTC clock: the discovery request must not run
+        # ahead of the CNInfo adapter's aware-now (container TZ may be +08:00).
+        today = datetime.now(UTC).date()
         request = OfficialDisclosureDiscoveryRequestV1(
             query_terms=terms[:8],
             date_from=date(today.year - 1, today.month, today.day),

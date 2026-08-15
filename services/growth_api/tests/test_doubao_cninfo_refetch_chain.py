@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 import httpx
 
@@ -292,12 +292,12 @@ def test_discovery_refetch_produces_unverified_evidence_bundle(monkeypatch) -> N
 
     import growth_runtime.live_research_doubao_source_verifier as sv
 
-    class _FrozenDate(date):
-        @classmethod
-        def today(cls) -> date:
-            return NOW.date()
+    class _FrozenDatetime:
+        @staticmethod
+        def now(tz=None) -> datetime:
+            return NOW
 
-    monkeypatch.setattr(sv, "date", _FrozenDate)
+    monkeypatch.setattr(sv, "datetime", _FrozenDatetime)
 
     raw_pdf = _pdf("主要原材料包括粉末冶金内外转子")
     with (
