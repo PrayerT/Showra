@@ -252,3 +252,36 @@ def test_build_doubao_cninfo_refetch_providers_builds(monkeypatch) -> None:
     assert config.max_response_bytes == 5_000_000
     assert config.max_pdf_pages == 200
     assert config.max_projection_pages == 60
+
+
+def test_refetch_doubao_candidates_loops_over_batch() -> None:
+    from growth_runtime.live_research_doubao_source_verifier import (
+        refetch_doubao_candidates_cninfo,
+    )
+
+    batch = run_doubao_account_discovery_batch(
+        _plan(),
+        query_plan_artifact_ref="agent-artifact:doubao-plan",
+        query_plan_artifact_hash="a" * 64,
+        provider_factory=lambda: _doubao_provider(lambda _req: _doubao_web_results()),
+    )
+    assert len(batch.candidates) == 1
+    raw_pdf = _pdf("主要原材料包括粉末冶金内外转子")
+    with (
+        _cninfo_provider(lambda _req: _cninfo_half_year()) as cninfo,
+        _pdf_provider(raw_pdf) as pdf_provider,
+    ):
+        bundles = refetch_doubao_candidates_cninfo(
+            batch=batch,
+            product_terms=("粉末冶金内外转子",),
+            application_terms=("变速箱油泵",),
+            lookup_provider=cninfo,
+            fetch_provider=pdf_provider,
+            organization_id="organization:whole-web",
+        )
+
+    assert len(bundles) == len(batch.candidates)
+    assert bundles[0].candidate_identity_status == "UNVERIFIED"
+    assert bundles[0].qualification_grant_count == 0
+    assert bundles[0].external_send_count == 0
+    assert len(bundles[0].evidence_index.predicate_evidence) > 0

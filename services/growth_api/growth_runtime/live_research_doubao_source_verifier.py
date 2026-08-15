@@ -331,6 +331,39 @@ def fetch_cninfo_evidence_for_doubao_candidate(
     )
 
 
+def refetch_doubao_candidates_cninfo(
+    *,
+    batch: DoubaoAccountDiscoveryBatch,
+    product_terms: tuple[str, ...],
+    application_terms: tuple[str, ...],
+    lookup_provider: OfficialDisclosureLookup,
+    fetch_provider: LiveSourceFetchProviderV2,
+    organization_id: str,
+    reporting_year: int | None = None,
+) -> tuple[PilotOfficialEvidenceBundleV1, ...]:
+    """Run the CNInfo refetch for every Doubao candidate in one frozen batch.
+
+    Each candidate stays UNVERIFIED; the refetch only produces the
+    ``evidence_index`` the independent SourceVerifier consumes downstream.  A
+    candidate whose legal name has no official disclosure target raises
+    fail-closed, so a batch either refetches every candidate or none.
+    """
+
+    return tuple(
+        fetch_cninfo_evidence_for_doubao_candidate(
+            candidate=candidate,
+            batch=batch,
+            product_terms=product_terms,
+            application_terms=application_terms,
+            lookup_provider=lookup_provider,
+            fetch_provider=fetch_provider,
+            organization_id=organization_id,
+            reporting_year=reporting_year,
+        )
+        for candidate in batch.candidates
+    )
+
+
 __all__ = [
     "DoubaoWholeWebSourceVerifierExecutorV1",
     "LiveResearchDoubaoSourceVerifierConfigurationError",
@@ -341,4 +374,5 @@ __all__ = [
     "build_doubao_cninfo_refetch_providers_v1",
     "build_pilot_official_evidence_target_from_doubao",
     "fetch_cninfo_evidence_for_doubao_candidate",
+    "refetch_doubao_candidates_cninfo",
 ]
