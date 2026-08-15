@@ -49,8 +49,8 @@ def test_root_worker_registers_one_workflow_and_zero_activities(
     deployment = captured["deployment_config"]
     assert deployment.version.deployment_name == LIVE_RESEARCH_SUPERVISOR_DEPLOYMENT_NAME_V1
     assert deployment.version.build_id == "live-research-supervisor-runtime-test-v1"
-    assert deployment.use_worker_versioning is True
-    assert deployment.default_versioning_behavior == VersioningBehavior.PINNED
+    assert deployment.use_worker_versioning is False
+    assert deployment.default_versioning_behavior == VersioningBehavior.UNSPECIFIED
 
 
 def test_combined_runtime_keeps_root_and_v2_child_on_distinct_queues(

@@ -124,8 +124,8 @@ def _build_worker(
                 deployment_name=LIVE_RESEARCH_PRODUCT_TRUTH_DEPLOYMENT_NAME_V1,
                 build_id=resolved_build_id,
             ),
-            use_worker_versioning=True,
-            default_versioning_behavior=VersioningBehavior.PINNED,
+            use_worker_versioning=False,
+            default_versioning_behavior=VersioningBehavior.UNSPECIFIED,
         ),
     )
 

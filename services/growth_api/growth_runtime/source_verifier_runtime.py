@@ -154,8 +154,8 @@ def build_source_verifier_worker_v3(
                 deployment_name=SOURCE_VERIFIER_DEPLOYMENT_NAME_V3,
                 build_id=resolved_build_id,
             ),
-            use_worker_versioning=True,
-            default_versioning_behavior=VersioningBehavior.PINNED,
+            use_worker_versioning=False,
+            default_versioning_behavior=VersioningBehavior.UNSPECIFIED,
         ),
     )
 

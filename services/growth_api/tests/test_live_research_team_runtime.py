@@ -117,8 +117,8 @@ def test_worker_registers_only_coordinator_workflow_and_activities_on_pinned_que
     deployment = captured["deployment_config"]
     assert deployment.version.deployment_name == LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V1
     assert deployment.version.build_id == "live-research-team-runtime-test-v1"
-    assert deployment.use_worker_versioning is True
-    assert deployment.default_versioning_behavior == VersioningBehavior.PINNED
+    assert deployment.use_worker_versioning is False
+    assert deployment.default_versioning_behavior == VersioningBehavior.UNSPECIFIED
 
 
 def test_worker_model_request_gate_tracks_approved_llm_provider_and_rejects_queue_drift(

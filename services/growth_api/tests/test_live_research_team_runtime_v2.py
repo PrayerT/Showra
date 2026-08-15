@@ -324,8 +324,8 @@ def test_v2_worker_registers_team_and_discovery_workflows_with_bounded_activitie
     deployment = captured["deployment_config"]
     assert deployment.version.deployment_name == LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V2
     assert deployment.version.build_id == "live-research-team-runtime-test-v2"
-    assert deployment.use_worker_versioning is True
-    assert deployment.default_versioning_behavior == VersioningBehavior.PINNED
+    assert deployment.use_worker_versioning is False
+    assert deployment.default_versioning_behavior == VersioningBehavior.UNSPECIFIED
 
 
 def test_v2_worker_registers_five_discovery_activities_when_port_is_supplied(
