@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 01:55 CST（UTC+08:00）
+更新时间：2026-08-16 02:35 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,14 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：全网找企业已真实跑通，卡在「筛选(CNInfo 复取)」batch 接线）本轮把「找企业」这条真实只读链彻底打通，并定位到下一断点：
+  ① **lane 编排（已解）**：`_resolve_execution_lane` 在 research cycle `monetary_cost_limit_micros>0` 时优先走 `OFFICIAL_RESEARCH_EXECUTION`，不再因 `controlled_private_page` 存在而误入 `EXACT_PREPARATION_ONLY`（commit `fa4dcaf`）。
+  ② **准入成本（已解）**：`ensure_search_provider_admission` 的 `max_cost_micros_per_request` 从 1_000_000 提到 2_000_000（匹配 whole-web variant `max_cost_micros=2_000_000`，commit `9b414ab`），并 disable 账本 delete 触发器重签准入（新 admission `397975a9`）。
+  ③ **Doubao 执行器接线（已解）**：生产 worker 的 `build_django_live_research_team_port_v2` 现在按 `doubao_web_search_enabled()` 注入 `doubao_search_executor`（commit `16acf01`），Search stage 因而进入 whole-web 分支。
+  ④ **结果（找企业已通）**：TeamRun 全链跑通到 Search stage —— `execute_search_stage` 真实调 Doubao `POST https://mercury.volcengineapi.com?Action=WebSearch 200 OK`，search receipt `admitted=True / research_calls=1 / candidate_refs=3`（3 个 UNVERIFIED 候选），`provider_send=0 customer_side_effect=0` 全程保持。
+  ⑤ **当前卡点（「筛选 CNInfo 复取」batch 未接线，架构级）**：SourceVerifier（CNInfo 复取）报 `KeyError: 'live_research_initial_round_batch_v2'`（`_load_initial_round_batch` 读 `LIVE_RESEARCH_INITIAL_ROUND_BATCH_USAGE_KEY_V2`），cycle finalization 报 `live_research_cycle_plan_v2` 缺失。即：Doubao 全网 Search stage 产出 3 候选后，TeamRun 的 SourceVerifier 仍走「OFFICIAL CNInfo batch」路径（`LOAD_LIVE_RESEARCH_INITIAL_ROUND_BATCH_ACTIVITY_V2`），而该 batch/cycle plan/source-verifier terminals 只有 CNInfo official 路径会写，Doubao whole-web 路径不写。
+  下一步：把已实现的 Demo 执行器 `fetch_cninfo_evidence_for_doubao_candidate`（`live_research_doubao_source_verifier.py`，Doubao 候选→CNInfo lookup→官方 PDF 复取→evidence_index）接进 TeamRun Search stage/SourceVerifier，使 Doubao 候选走「lookup→PDF 复取→SourceEvidenceSnapshot→资格门」产出 `live_research_initial_round_batch_v2` + cycle plan + terminals，再走 SPU→出页。这是「找企业→筛选→SPU→出页」链的最后一层（筛选 batch 桥）。
 
 - 2026-08-16（续接：Search 准入读取改为 SECURITY DEFINER 只读函数 + jsonb 解析 + 策略确认重试）本轮把 TeamRun Search 阶段的账本准入读取从「`SET LOCAL ROLE` + ORM 直读」改为一个 `row_security=off` 的 SECURITY DEFINER 函数（`public.growth_live_active_search_provider_admission_v1`，migration `0042`，owner=`showra_growth_admin`，`GRANT EXECUTE TO showra_growth_live`），从而绕过 capability-scoped RLS（不再需要 TenantAccessLease）。同时修掉两个后续卡点：
   ① **RLS/准入（已解）**：`_exact_search_provider_snapshot` 现在 `SELECT ..._v1(org, checked_at)` 并解析返回的 jsonb（psycopg 把 jsonb 当字符串返回，需 `json.loads`，commit `3dbafec`），重算 binding fingerprint + admission hash 后构建 snapshot。之前的 `ACTIVE_ADMISSION_MISSING`（RLS 滤 0 行）与 `ACTIVE_ADMISSION_NOT_UNIQUE`（字符串长度误判）都已消除；复验 TeamRun workflow 已跑过 `execute_search_stage`（AccountResearcher 真实调 `POST https://mercury.volcengineapi.com?Action=WebSearch 200 OK`）。
