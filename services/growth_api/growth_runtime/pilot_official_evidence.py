@@ -135,6 +135,7 @@ class PilotOfficialEvidenceBundleV1(StrictJourneyRuntimeDTO):
     official_route_verified: Literal[True] = True
     evidence_index: SourceVerifierEvidenceIndexV3
     citations: tuple[PilotSourceVerifierCitationV1, ...]
+    sanitized_text: str | None = Field(default=None, max_length=200_000)
     source_fetch_provider_call_count: Literal[1] = 1
     model_call_count: Literal[0] = 0
     qualification_grant_count: Literal[0] = 0
@@ -758,6 +759,7 @@ def fetch_pilot_official_evidence_v1(
         projection_truncated=snapshot.projection_truncated,
         evidence_index=evidence_index,
         citations=(citation,) if has_evidence else (),
+        sanitized_text=snapshot.sanitized_text,
     )
 
 
