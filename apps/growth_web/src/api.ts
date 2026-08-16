@@ -856,6 +856,24 @@ export async function getGrowthControlPlaneView(
   };
 }
 
+export interface TeamRunDetail {
+  workItems: TeamWorkItem[];
+  artifacts: AgentArtifact[];
+}
+
+export async function getTeamRunDetail(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<TeamRunDetail> {
+  const workItems = await getJson<TeamWorkItem[]>("/team-runs/" + runId + "/work-items", signal);
+  const artifactPages = await Promise.all(
+    workItems
+      .slice(0, 16)
+      .map((item) => getJson<AgentArtifact[]>("/team-work-items/" + item.id + "/artifacts", signal)),
+  );
+  return { workItems, artifacts: artifactPages.flat() };
+}
+
 export async function createGrowthMandateVersion(
   mandateId: string,
   overrides: GrowthMandateDraftPatch,
