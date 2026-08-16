@@ -30,6 +30,8 @@ from .contracts import (
     PageValidationResult,
     PageVersionResult,
     PageWebhookEnvelope,
+    ProductCatalogCreateRequest,
+    ProductCatalogVersionResult,
     ProviderDescriptor,
     ProviderKind,
     PublishedPage,
@@ -65,6 +67,11 @@ class _CatalogPageVersionResponse(PageVersionResult):
 
 
 class _CatalogControlledPrivatePageVersionResponse(ControlledPrivatePageVersionResultV1):
+    catalog_organization_id: Identifier
+    execution_mode: ExecutionMode
+
+
+class _CatalogProductCatalogResponse(ProductCatalogVersionResult):
     catalog_organization_id: Identifier
     execution_mode: ExecutionMode
 
@@ -223,6 +230,54 @@ class CatalogShowraPageProvider:
             or page.status is not PageStatus.GENERATED
         ):
             raise _protocol_error("PAGE_CREATE_LINEAGE_MISMATCH")
+        return page
+
+    def create_product_catalog(
+        self,
+        request: ProductCatalogCreateRequest,
+    ) -> ProductCatalogVersionResult:
+        """Create one Catalog-native multi-product 产品图册 (zero send)."""
+
+        if request.execution_mode is not self._execution_mode:
+            raise input_error(
+                "PAGE_EXECUTION_MODE_MISMATCH", "page request mode is not admitted"
+            )
+        if self._execution_mode is not ExecutionMode.LIVE:
+            raise input_error(
+                "PRODUCT_CATALOG_LIVE_ONLY", "product catalog is LIVE-only"
+            )
+        payload = {
+            "contract_version": "3.0",
+            "execution_mode": "LIVE",
+            "growth_organization_id": request.organization_id,
+            "journey_id": request.journey_id,
+            "campaign_id": request.campaign_id,
+            "recipient_name": request.recipient_name,
+            "recipient_label": request.recipient_label,
+            "product_snapshot_ids": list(request.product_snapshot_ids),
+            "title_hint": request.title_hint,
+            "language": request.language,
+        }
+        if request.expires_at is not None:
+            payload["expires_at"] = request.expires_at.isoformat()
+        result = self._post(
+            "catalog/growth-product-catalogs",
+            payload=payload,
+            idempotency_key=request.idempotency_key,
+            expected_status_code=201,
+        )
+        page = self._decode(
+            _CatalogProductCatalogResponse,
+            result,
+            code="PRODUCT_CATALOG_CREATE_RESPONSE_INVALID",
+        )
+        self._assert_page_result(page, expected_page_id=None)
+        if (
+            page.journey_id != request.journey_id
+            or page.template_version != "sintera-pm-product-catalog-v1"
+            or page.status is not PageStatus.READY
+        ):
+            raise _protocol_error("PRODUCT_CATALOG_LINEAGE_MISMATCH")
         return page
 
     def create_controlled_private_page(

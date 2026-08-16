@@ -59,6 +59,9 @@ CONTROLLED_PRIVATE_PAGE_VARIANT = "CONTROLLED_PRIVATE_PAGE_CASE_V1"
 GROWTH_PAGE_VARIANT = "GROWTH_PERSONALIZED_V1"
 GROWTH_PAGE_PROVIDER_ID = "showra-catalog-pages-v1"
 SUPPORTED_GROWTH_PAGE_TEMPLATES = {"sintera-pm-dfm-v1"}
+GROWTH_PRODUCT_CATALOG_CONTRACT_VERSION = "3.0"
+GROWTH_PRODUCT_CATALOG_TEMPLATE = "sintera-pm-product-catalog-v1"
+GROWTH_PRODUCT_CATALOG_VARIANT = "PRODUCT_CATALOG_V1"
 
 
 class GrowthPageCtaIntent(StrEnum):
@@ -172,6 +175,53 @@ class GrowthPageCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"template_version": "当前 Showra 页面模板不受支持。"}
             )
+        expires_at = attrs.get("expires_at")
+        if expires_at is not None and expires_at <= timezone.now():
+            raise serializers.ValidationError({"expires_at": "页面过期时间必须晚于当前时间。"})
+        return attrs
+
+
+class GrowthProductCatalogCreateSerializer(serializers.Serializer):
+    """S2S body for a multi-product 产品图册 (product catalog) page.
+
+    Unlike the personalized/controlled-private pages, this is a Catalog-native
+    product brochure: it carries several frozen product snapshots and a
+    deterministic catalog configuration (hero/CTA/trust), never Growth-authored
+    modules or qualification disclaimers.
+    """
+
+    contract_version = serializers.ChoiceField(
+        choices=[GROWTH_PRODUCT_CATALOG_CONTRACT_VERSION]
+    )
+    execution_mode = serializers.ChoiceField(choices=["LIVE"])
+    growth_organization_id = serializers.RegexField(
+        r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160
+    )
+    journey_id = serializers.RegexField(
+        r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=160
+    )
+    campaign_id = serializers.RegexField(
+        r"^[A-Za-z0-9][A-Za-z0-9._:-]*$", max_length=120
+    )
+    recipient_name = serializers.CharField(min_length=1, max_length=255)
+    recipient_label = serializers.CharField(
+        max_length=255, required=False, default="", allow_blank=True
+    )
+    product_snapshot_ids = serializers.ListField(
+        child=serializers.UUIDField(), min_length=1, max_length=60
+    )
+    title_hint = serializers.CharField(
+        max_length=255, required=False, default="", allow_blank=True
+    )
+    language = serializers.ChoiceField(choices=["zh-CN", "en"], default="zh-CN")
+    expires_at = serializers.DateTimeField(required=False, allow_null=True)
+
+    def validate_product_snapshot_ids(self, values):
+        if len(values) != len(set(values)):
+            raise serializers.ValidationError("产品快照不能重复。")
+        return values
+
+    def validate(self, attrs):
         expires_at = attrs.get("expires_at")
         if expires_at is not None and expires_at <= timezone.now():
             raise serializers.ValidationError({"expires_at": "页面过期时间必须晚于当前时间。"})
@@ -1108,6 +1158,186 @@ class GrowthPageCreateView(GrowthPageBaseView):
             page = SharePage.objects.prefetch_related("share_links").get(id=page.id)
             return Response(
                 _growth_page_response(page, provider_status="GENERATED"),
+                status=status.HTTP_201_CREATED,
+            )
+
+        return idempotent_create(request, create, organization=organization)
+
+
+def _product_catalog_configuration(*, title: str, language: str) -> dict[str, Any]:
+    zh = language == "zh-CN"
+    return {
+        "eyebrow": "SHOWRA · VERIFIED PRODUCT",
+        "hero_title": title,
+        "hero_description": (
+            "粉末冶金零部件协同制造产品选集：内外转子组件、传动齿轮、滑动轴承与轴套、齿轮泵与转子等样件，按客户泵体、介质、图纸与寿命目标适配。"
+            if zh
+            else "Curated powder-metallurgy parts: rotors, gears, bearings, and pump "
+            "assemblies, adapted to the customer's drawings and life targets."
+        ),
+        "cta_label": "浏览推荐产品" if zh else "Browse recommended products",
+        "trust_items": [
+            (
+                "产品事实来自冻结的 Catalog 快照"
+                if zh
+                else "Product facts are pinned to a Catalog snapshot"
+            ),
+            (
+                "对外表述仅来自批准 Claim"
+                if zh
+                else "Outbound statements use approved Claims only"
+            ),
+        ],
+        "response_promise": (
+            "提交后由供应商确认技术与商务条件"
+            if zh
+            else "The supplier confirms technical and commercial terms after submission"
+        ),
+        "response_hours": 24,
+        "downloads_allowed": False,
+        "ai_labels_visible": True,
+    }
+
+
+class GrowthProductCatalogCreateView(GrowthPageBaseView):
+    """Create one Catalog-native multi-product 产品图册 for a recipient company.
+
+    This is the outbound product-catalog lane (zero send / zero customer write):
+    it freezes several Catalog product snapshots into a single TARGETED SharePage
+    and returns a ready controlled-preview link.  It never creates a message,
+    channel, Journey, or send capability.
+    """
+
+    def post(self, request):
+        organization = request.catalog_organization
+
+        def create():
+            serializer = GrowthProductCatalogCreateSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            values = serializer.validated_data
+            requested_ids = [str(item) for item in values["product_snapshot_ids"]]
+            snapshots = {
+                str(item.id): item
+                for item in CatalogProductSnapshot.objects.select_related(
+                    "product"
+                ).filter(id__in=values["product_snapshot_ids"], organization=organization)
+            }
+            ordered: list[CatalogProductSnapshot] = []
+            for snapshot_id in requested_ids:
+                snapshot = snapshots.get(snapshot_id)
+                if snapshot is None:
+                    raise ValidationError(
+                        {"product_snapshot_ids": "包含不存在或不属于该组织的产品快照。"}
+                    )
+                _verified_snapshot_document(snapshot)
+                if snapshot.product.status != ProductStatus.ACTIVE:
+                    raise ValidationError(
+                        {"product_snapshot_ids": "只有 ACTIVE 产品可以进入产品图册。"}
+                    )
+                if (snapshot.product.commercial_terms or {}).get("_demo_data") is True:
+                    raise ValidationError(
+                        {"product_snapshot_ids": "演示产品不能进入正式产品图册。"}
+                    )
+                ordered.append(snapshot)
+
+            language = values["language"]
+            title = (values["title_hint"] or "").strip() or (
+                "粉末冶金零部件协同制造产品选集"
+                if language == "zh-CN"
+                else "Curated powder-metallurgy parts selection"
+            )
+            configuration = _product_catalog_configuration(
+                title=title, language=language
+            )
+            link_token = secrets.token_urlsafe()
+            page_id = uuid.uuid4()
+            created_at = timezone.now()
+            material = {
+                "contract_version": GROWTH_PRODUCT_CATALOG_CONTRACT_VERSION,
+                "variant": GROWTH_PRODUCT_CATALOG_VARIANT,
+                "catalog_organization_id": str(organization.id),
+                "execution_mode": "LIVE",
+                "template_version": GROWTH_PRODUCT_CATALOG_TEMPLATE,
+                "journey_id": values["journey_id"],
+                "campaign_id": values["campaign_id"],
+                "growth_organization_id": values["growth_organization_id"],
+                "recipient_name": values["recipient_name"],
+                "product_snapshot_ids": requested_ids,
+                "configuration": configuration,
+            }
+            content_hash = prefixed_content_hash(material)
+            name = (
+                f"{values['recipient_name']} · 产品图册"
+                if language == "zh-CN"
+                else f"{values['recipient_name']} · Product Catalog"
+            )
+            with transaction.atomic():
+                page = SharePage.objects.create(
+                    id=page_id,
+                    organization=organization,
+                    name=name,
+                    type=SharePageType.TARGETED,
+                    status=SharePageStatus.PUBLISHED,
+                    published_at=created_at,
+                    language=language,
+                    currency=organization.default_currency,
+                    tracking_level="BASIC",
+                    seo_index=False,
+                    configuration=configuration,
+                    expires_at=values.get("expires_at"),
+                )
+                for position, snapshot in enumerate(ordered):
+                    SharePageProduct.objects.create(
+                        organization=organization,
+                        page=page,
+                        product=snapshot.product,
+                        position=position,
+                        is_visible=True,
+                        recipient_override={"display_name": values["recipient_name"]},
+                    )
+                ShareLink.objects.create(
+                    organization=organization,
+                    page=page,
+                    token=link_token,
+                    label=values.get("recipient_label", ""),
+                    recipient_name=values["recipient_name"],
+                    campaign=values.get("campaign_id", ""),
+                    source=ShareLinkSource.DIRECT,
+                    expires_at=values.get("expires_at"),
+                    is_active=True,
+                )
+                AuditLog.objects.create(
+                    organization=organization,
+                    actor=None,
+                    action="growth_product_catalog.created",
+                    entity_type="SharePage",
+                    entity_id=page.id,
+                    after={
+                        "provider_id": GROWTH_PAGE_PROVIDER_ID,
+                        "growth_organization_id": values["growth_organization_id"],
+                        "journey_id": values["journey_id"],
+                        "product_snapshot_ids": requested_ids,
+                        "content_hash": content_hash,
+                        "service_subject": request.user.subject,
+                    },
+                    trace_id=getattr(request, "trace_id", ""),
+                )
+            return Response(
+                {
+                    "page_version_id": str(page.id),
+                    "provider_id": GROWTH_PAGE_PROVIDER_ID,
+                    "catalog_organization_id": str(organization.id),
+                    "execution_mode": "LIVE",
+                    "status": "READY",
+                    "template_version": GROWTH_PRODUCT_CATALOG_TEMPLATE,
+                    "content_hash": content_hash,
+                    "public_access": False,
+                    "controlled_preview_ref": f"/s/{link_token}",
+                    "simulation": False,
+                    "created_at": created_at,
+                    "journey_id": values["journey_id"],
+                    "product_count": len(ordered),
+                },
                 status=status.HTTP_201_CREATED,
             )
 

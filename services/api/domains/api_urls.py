@@ -111,6 +111,7 @@ from domains.pages.growth_pages import (
     GrowthPageDisableView,
     GrowthPagePublishView,
     GrowthPageValidateView,
+    GrowthProductCatalogCreateView,
 )
 from domains.pages.views import (
     PublicCatalogIndexView,
@@ -432,6 +433,11 @@ urlpatterns = [
         "catalog/growth-pages/<uuid:page_version_id>/disable",
         GrowthPageDisableView.as_view(),
         name="catalog-growth-page-disable",
+    ),
+    path(
+        "catalog/growth-product-catalogs",
+        GrowthProductCatalogCreateView.as_view(),
+        name="catalog-growth-product-catalog-create",
     ),
     path("products", ProductListCreateView.as_view(), name="product-list"),
     path(

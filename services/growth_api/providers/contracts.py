@@ -637,6 +637,43 @@ class PageVersionResult(StrictProviderDTO):
     created_at: AwareDatetime
 
 
+class ProductCatalogCreateRequest(StrictProviderDTO):
+    """One Catalog-native multi-product 产品图册 request (zero send)."""
+
+    execution_mode: ExecutionMode
+    organization_id: Identifier
+    journey_id: Identifier
+    campaign_id: Identifier
+    recipient_name: StrictStr = Field(min_length=1, max_length=255)
+    recipient_label: StrictStr = Field(default="", max_length=255)
+    product_snapshot_ids: tuple[Identifier, ...] = Field(min_length=1, max_length=60)
+    title_hint: StrictStr = Field(default="", max_length=255)
+    language: Literal["zh-CN", "en"] = "zh-CN"
+    expires_at: AwareDatetime | None = None
+    idempotency_key: Identifier
+
+    @model_validator(mode="after")
+    def valid_product_catalog_request(self) -> ProductCatalogCreateRequest:
+        _unique(self.product_snapshot_ids, field_name="product_snapshot_ids")
+        return self
+
+
+class ProductCatalogVersionResult(StrictProviderDTO):
+    page_version_id: Identifier
+    provider_id: Identifier
+    journey_id: Identifier
+    status: PageStatus
+    template_version: Identifier
+    content_hash: ContentHash
+    public_access: Literal[False] = False
+    controlled_preview_ref: NonEmptyText
+    simulation: StrictBool
+    created_at: AwareDatetime
+    catalog_organization_id: Identifier
+    execution_mode: ExecutionMode
+    product_count: StrictInt = Field(ge=1)
+
+
 class ControlledPrivatePageVersionResultV1(StrictProviderDTO):
     page_version_id: Identifier
     provider_id: Identifier

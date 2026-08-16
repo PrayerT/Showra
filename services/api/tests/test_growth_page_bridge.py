@@ -1021,3 +1021,47 @@ def test_growth_page_lifecycle_fails_closed_after_preview_reference_tampering():
     assert validation.data["code"] == "GROWTH_PAGE_INTEGRITY_ERROR"
     assert disable.status_code == 500
     assert disable.data["code"] == "GROWTH_PAGE_INTEGRITY_ERROR"
+
+
+@pytest.mark.django_db
+def test_growth_product_catalog_creates_multi_product_page():
+    organization = Organization.objects.create(
+        name="Product Catalog Factory", slug="growth-product-catalog"
+    )
+    first = _snapshot_for_growth_page(organization, suffix="101")
+    second = _snapshot_for_growth_page(organization, suffix="102")
+    client = _service_client(organization)
+
+    payload = {
+        "contract_version": "3.0",
+        "execution_mode": "LIVE",
+        "growth_organization_id": "growth-org-001",
+        "journey_id": "journey-catalog-001",
+        "campaign_id": "campaign-catalog-001",
+        "recipient_name": "扬州海昌新材股份有限公司",
+        "recipient_label": "",
+        "product_snapshot_ids": [str(first["snapshot"].id), str(second["snapshot"].id)],
+        "title_hint": "粉末冶金零部件协同制造产品选集",
+        "language": "zh-CN",
+    }
+    created = client.post(
+        reverse("catalog-growth-product-catalog-create"),
+        payload,
+        format="json",
+        HTTP_IDEMPOTENCY_KEY="product-catalog-create-001",
+    )
+
+    assert created.status_code == 201, created.data
+    assert created.data["status"] == "READY"
+    assert created.data["provider_id"] == "showra-catalog-pages-v1"
+    assert created.data["execution_mode"] == "LIVE"
+    assert created.data["public_access"] is False
+    assert created.data["simulation"] is False
+    assert created.data["controlled_preview_ref"].startswith("/s/")
+    assert created.data["product_count"] == 2
+    page = SharePage.objects.get(id=created.data["page_version_id"])
+    assert page.type == "TARGETED"
+    assert page.status == "PUBLISHED"
+    assert page.page_products.count() == 2
+    assert page.share_links.get().recipient_name == "扬州海昌新材股份有限公司"
+    assert page.configuration["cta_label"] == "浏览推荐产品"
