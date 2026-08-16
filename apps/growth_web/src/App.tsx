@@ -17,7 +17,6 @@ import {
   ExternalLink,
   FileCheck2,
   FilePlus2,
-  FlaskConical,
   Layers3,
   LockKeyhole,
   LogOut,
@@ -26,7 +25,6 @@ import {
   PauseCircle,
   RefreshCw,
   Route,
-  Settings2,
   ShieldCheck,
   Sparkles,
   Target,
@@ -89,7 +87,7 @@ import {
   type RuntimeCommand,
 } from "./api";
 
-type MainPage = "autopilot" | "operations" | "handoffs";
+type MainPage = "invest" | "activity" | "results" | "actions";
 type ResourceState<T> =
   { kind: "loading" } | { kind: "ready"; data: T } | { kind: "error"; message: string };
 
@@ -124,9 +122,10 @@ const initialState: ConsoleState = {
 };
 
 const pageTitles: Record<MainPage, { eyebrow: string; title: string }> = {
-  autopilot: { eyebrow: "Growth Mandate", title: "Autopilot 设置" },
-  operations: { eyebrow: "Portfolio Autopilot", title: "AI 经营看板" },
-  handoffs: { eyebrow: "Human by exception", title: "热机会与异常" },
+  invest: { eyebrow: "我投入了什么", title: "经营授权" },
+  activity: { eyebrow: "你干了什么", title: "运行记录" },
+  results: { eyebrow: "结果是什么", title: "经营结果" },
+  actions: { eyebrow: "我该做什么", title: "待我处理" },
 };
 
 const statusLabels: Record<string, string> = {
@@ -185,7 +184,7 @@ const graduationDecisionKinds: Array<{
   title: string;
   explanation: string;
 }> = [
-  { kind: "PROMOTE", title: "转正", explanation: "门槛与有效模拟业务结果均通过" },
+  { kind: "PROMOTE", title: "转正", explanation: "门槛与有效业务结果均通过" },
   { kind: "ITERATE", title: "迭代", explanation: "有深度行为，但不足以证明有效互动" },
   { kind: "STOP", title: "停止", explanation: "风险越界或窗口结束且没有有效结果" },
   { kind: "INCONCLUSIVE", title: "证据不足", explanation: "样本或评估窗口尚不满足最低门槛" },
@@ -214,7 +213,8 @@ const salesHandoffTypes = new Set(["REPLY", "INQUIRY", "SAMPLE_REQUEST", "SALES_
 
 function pageFromHash(): MainPage {
   const value = window.location.hash.replace("#", "");
-  return value === "autopilot" || value === "handoffs" ? value : "operations";
+  if (value === "invest" || value === "activity" || value === "actions") return value;
+  return "results";
 }
 
 function errorMessage(error: unknown): string {
@@ -298,10 +298,6 @@ function statusTone(value?: string | null): string {
     return "danger";
   }
   return "neutral";
-}
-
-function modeClass(value?: string | null): string {
-  return value?.toLowerCase().replaceAll("_", "-") ?? "unknown";
 }
 
 function reasonCodes(hypothesis: ProductMarketHypothesis | null): string[] {
@@ -946,7 +942,7 @@ function MandateWritePanel({
   };
 
   const saveDraft = async (signal: AbortSignal): Promise<GrowthMandate> => {
-    if (!draft || !form) throw new Error("当前没有可保存的 Mandate 草案。");
+    if (!draft || !form) throw new Error("当前没有可保存的授权草案。");
     const values = mandatePatchFromForm(form);
     if (!dirty) return draft;
     const updated = await updateGrowthMandateDraft(draft.id, draft.version, values, signal);
@@ -975,7 +971,7 @@ function MandateWritePanel({
 
   const handleCreateDraft = () =>
     void runOperation(async (signal) => {
-      if (!authorized) throw new Error("没有可作为新版本依据的 Mandate。");
+      if (!authorized) throw new Error("没有可作为新版本依据的授权。");
       setWriteState({ kind: "busy", message: "正在创建可审阅的新版本…" });
       await createGrowthMandateVersion(
         authorized.id,
@@ -990,9 +986,9 @@ function MandateWritePanel({
   const handleSave = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void runOperation(async (signal) => {
-      setWriteState({ kind: "busy", message: "正在保存 Mandate 草案…" });
+      setWriteState({ kind: "busy", message: "正在保存授权草案…" });
       const updated = await saveDraft(signal);
-      setWriteState({ kind: "success", message: `Mandate v${updated.version} 草案已保存。` });
+      setWriteState({ kind: "success", message: `授权 v${updated.version} 草案已保存。` });
       onReload();
     });
   };
@@ -1021,17 +1017,17 @@ function MandateWritePanel({
     void runOperation(async (signal) => {
       if (liveWriteState.kind === "success") return;
       if (!liveDraft || !liveShapeValid) {
-        throw new Error("当前没有满足零发送约束的 LIVE 只读研究 Mandate 草案。");
+        throw new Error("当前没有满足只读约束的研究草案。");
       }
       if (existingLiveAuthorization) {
-        throw new Error("团队已有 ACTIVE 或 PAUSED 的 LIVE Mandate，未重复提交授权。");
+        throw new Error("团队已有进行中的研究授权，未重复提交。");
       }
       if (openBinding) {
-        throw new Error("团队已有未停止的 RuntimeBinding，未重复提交 LIVE 启动命令。");
+        throw new Error("团队已有未停止的运行任务，未重复提交启动命令。");
       }
       setLiveWriteState({
         kind: "busy",
-        message: "正在授权独立 LIVE 只读研究链；发送、页面发布和客户侧动作保持关闭…",
+        message: "正在授权只读研究；发送、页面发布和客户侧动作保持关闭…",
       });
       const key = liveStartKey.current ?? idempotencyKey(`authorize-live-research:${liveDraft.id}`);
       liveStartKey.current = key;
@@ -1044,7 +1040,7 @@ function MandateWritePanel({
       });
       setLiveWriteState({
         kind: "busy",
-        message: "LIVE 研究启动请求已持久化，正在确认服务端应用状态…",
+        message: "研究启动请求已持久化，正在确认服务端应用状态…",
       });
       const applied = await pollGrowthRuntimeCommand(response.command.id, {
         signal,
@@ -1054,19 +1050,19 @@ function MandateWritePanel({
       liveStartKey.current = null;
       setLiveWriteState({
         kind: "success",
-        message: "LIVE 只读研究已启动；客户侧发送仍为零，DRY_RUN 数据未被升级或复用。",
+        message: "只读研究已启动；客户侧发送仍为零，数据不会被升级为获客授权。",
       });
     }, setLiveWriteState);
 
   const handleCreateLiveResearchDraft = () =>
     void runOperation(async (signal) => {
       if (!liveVersionSource) {
-        throw new Error("没有可作为新 LIVE 研究版本依据的 Mandate。");
+        throw new Error("没有可作为新研究版本依据的授权。");
       }
       if (openBinding) {
         throw new Error("旧 RuntimeBinding 尚未停止，不能创建切换草案。");
       }
-      setLiveWriteState({ kind: "busy", message: "正在创建新的 LIVE 只读研究草案…" });
+      setLiveWriteState({ kind: "busy", message: "正在创建新的研究草案…" });
       await createGrowthMandateVersion(
         liveVersionSource.id,
         {},
@@ -1075,7 +1071,7 @@ function MandateWritePanel({
       );
       setLiveWriteState({
         kind: "success",
-        message: "新的 LIVE 研究草案已创建；请复核范围后再授权九岗位团队。",
+        message: "新的研究草案已创建；请复核范围后再授权 AI 团队。",
       });
       onReload();
     }, setLiveWriteState);
@@ -1087,9 +1083,9 @@ function MandateWritePanel({
         title={
           basis
             ? draft
-              ? `编辑 Mandate v${draft.version} 草案`
+              ? `编辑授权 v${draft.version} 草案`
               : "授权与运行控制"
-            : "配置 GrowthMandate"
+            : "配置经营授权"
         }
         id="mandate-write-title"
         aside={basis ? <StatusBadge value={basis.status} /> : undefined}
@@ -1098,8 +1094,7 @@ function MandateWritePanel({
 
       {!basis ? (
         <p className="empty-copy">
-          当前组织尚无 DRY_RUN Mandate；系统不会替工厂猜测经营边界，也不会从 LIVE
-          记录反向生成模拟授权。
+          当前组织尚未建立经营授权；系统不会替您猜测经营边界。
         </p>
       ) : draft && form ? (
         <form className="mandate-form" onSubmit={handleSave}>
@@ -1205,14 +1200,13 @@ function MandateWritePanel({
 
       {basis && (
         <div className="mandate-command-context">
-          <span>启动档案：{startProfile?.execution_profile ?? "当前上下文不支持"}</span>
           <span>
-            Scenario：
+            运行场景：
             {startProfile && "scenario_id" in startProfile
               ? compactRef(startProfile.scenario_id)
               : "无"}
           </span>
-          {openBinding && <span>当前已有 RuntimeBinding，启动入口保持关闭</span>}
+          {openBinding && <span>当前已有运行任务，启动入口保持关闭</span>}
         </div>
       )}
       {writeState.kind !== "idle" && (
@@ -1246,39 +1240,38 @@ function MandateWritePanel({
       >
         <div className="live-research-header">
           <div>
-            <span className={`mode-badge ${modeClass("LIVE")}`}>LIVE</span>
-            <h3 id="live-research-authorization-title">独立的真实公开信息研究</h3>
+            <h3 id="live-research-authorization-title">客户研究（只读）</h3>
           </div>
           {liveMandate && <StatusBadge value={liveMandate.status} />}
         </div>
         <p id="live-research-boundary" className="live-research-copy">
-          只启动九岗位团队的真实公开企业信息研究；不会发送邮件或消息，不会发布客户页面，也不会把
-          DRY_RUN 的产品、企业、互动或结论原地升级为 LIVE。
+          启动 AI 团队做公开企业信息研究；只读、不发送邮件或消息、不发布客户页面，也不会自动升级为
+          获客授权。
         </p>
-        <ul className="live-research-guards" aria-label="LIVE 只读研究安全边界">
+        <ul className="live-research-guards" aria-label="客户研究安全边界">
           <li>
             <Eye size={17} aria-hidden="true" />
             <span>只读研究公开企业信息</span>
           </li>
           <li>
             <LockKeyhole size={17} aria-hidden="true" />
-            <span>发送额度 0，允许渠道 0</span>
+            <span>仅研究，不发送、不建渠道</span>
           </li>
           <li>
             <ShieldCheck size={17} aria-hidden="true" />
-            <span>创建独立 LIVE lineage</span>
+            <span>独立数据链路</span>
           </li>
         </ul>
 
         {!liveMandate && (
           <p className="live-research-note">
-            当前没有 LIVE 只读研究 Mandate 草案；DRY_RUN 授权不会自动创建或升级为 LIVE。
+            当前没有客户研究草案；经营授权不会自动升级为客户研究。
           </p>
         )}
         {!liveDraft && liveVersionSource && (
           <div className="live-research-actions">
             <span>
-              当前 LIVE Mandate v{liveVersionSource.version} ·{" "}
+              当前客户研究授权 v{liveVersionSource.version} ·{" "}
               {labelStatus(liveVersionSource.status)}
             </span>
             <button
@@ -1290,36 +1283,35 @@ function MandateWritePanel({
               aria-busy={liveWriteState.kind === "busy"}
             >
               <FilePlus2 size={17} aria-hidden="true" />
-              创建新的 LIVE 研究草案
+              创建新的研究草案
             </button>
           </div>
         )}
         {liveDraft && !liveShapeValid && (
           <p className="live-research-note warning" role="status">
-            LIVE 草案尚未满足只读研究硬约束；需由服务端配置为零发送、零渠道、零跟进后才能授权。
+            研究草案尚未满足只读硬约束；需由服务端配置为不发送、不建渠道后才能授权。
           </p>
         )}
         {liveDraft && existingLiveAuthorization && (
           <p className="live-research-note warning" role="status">
-            已存在 ACTIVE 或 PAUSED 的 LIVE Mandate，不能重复建立另一条 LIVE 授权链。
+            已存在进行中的研究授权，不能重复建立。
           </p>
         )}
         {liveDraft && openBinding && !existingLiveAuthorization && (
           <p className="live-research-note warning" role="status">
-            团队已有未停止的 RuntimeBinding；为防止跨模式并行，LIVE 启动入口保持关闭。
+            团队已有未停止的运行任务；为防止并行冲突，研究启动入口保持关闭。
           </p>
         )}
         {liveMandate && !liveDraft && (
           <p className="live-research-note">
-            当前 LIVE Mandate 为 {labelStatus(liveMandate.status)}；首次授权只接受最新
-            DRAFT，不会重复提交。
+            当前研究授权为 {labelStatus(liveMandate.status)}；首次授权只接受最新草案，不会重复提交。
           </p>
         )}
 
         {liveDraft && (
           <div className="live-research-actions">
             <span>
-              Mandate v{liveDraft.version} · {liveDraft.allowed_regions.join("、") || "未配置地区"}
+              研究授权 v{liveDraft.version} · {liveDraft.allowed_regions.join("、") || "未配置地区"}
             </span>
             <button
               type="button"
@@ -1330,7 +1322,7 @@ function MandateWritePanel({
               aria-busy={liveWriteState.kind === "busy"}
             >
               <ShieldCheck size={17} aria-hidden="true" />
-              授权并启动 LIVE 只读研究
+              授权并启动研究
             </button>
           </div>
         )}
@@ -1359,7 +1351,7 @@ function MandateWritePanel({
         )}
         {liveCommand && liveReceipt && (
           <p className="command-receipt">
-            {liveReceipt.runtimeLane} · Binding {compactRef(liveReceipt.bindingId, 12)} · TeamRun{" "}
+            {liveReceipt.runtimeLane} · 运行任务 {compactRef(liveReceipt.bindingId, 12)} · 运行{" "}
             {compactRef(liveReceipt.teamRunRef, 16)} · Command {compactRef(liveCommand.id, 12)} ·{" "}
             {liveCommand.status}
           </p>
@@ -1369,7 +1361,7 @@ function MandateWritePanel({
   );
 }
 
-function AutopilotPage({
+function InvestmentPage({
   control,
   portfolio,
   canManage,
@@ -1385,7 +1377,7 @@ function AutopilotPage({
       <StatePanel
         kind="loading"
         title="正在读取经营授权"
-        message="同步 CompanyGrowthTeam、GrowthMandate 与 RuntimeBinding。"
+        message="同步团队、经营授权与运行任务。"
       />
     );
   }
@@ -1422,10 +1414,8 @@ function AutopilotPage({
       <section className="hero-panel mandate-hero" aria-labelledby="mandate-hero-title">
         <div>
           <p className="section-kicker">一次授权，持续经营</p>
-          <h2 id="mandate-hero-title">工厂只确认真实商业边界</h2>
-          <p>
-            Showra 和 AI 负责提出可解释的默认策略；企业无需选择底层 Provider、评分权重或逐家客户。
-          </p>
+          <h2 id="mandate-hero-title">您只确认真实商业边界</h2>
+          <p>Showra 与 AI 负责提出可解释的默认策略；您无需选择底层渠道、评分权重或逐个客户。</p>
         </div>
         <div className="hero-status-grid">
           <div>
@@ -1433,11 +1423,11 @@ function AutopilotPage({
             <StatusBadge value={team.status} />
           </div>
           <div>
-            <span>Mandate</span>
+            <span>经营授权</span>
             <StatusBadge value={mandate?.status} />
           </div>
           <div>
-            <span>Runtime</span>
+            <span>运行状态</span>
             <StatusBadge value={binding?.observed_state} />
           </div>
         </div>
@@ -1446,15 +1436,15 @@ function AutopilotPage({
       {!mandate ? (
         <StatePanel
           kind="empty"
-          title="尚无 GrowthMandate"
-          message="当前 API 没有返回授权草案；系统不会据此推断已获发送许可。"
+          title="尚无经营授权"
+          message="当前没有返回授权草案；系统不会据此推断已获发送许可。"
         />
       ) : (
         <>
           <section aria-labelledby="boundary-title">
             <SectionHeading
               id="boundary-title"
-              kicker={`Mandate v${mandate.version}`}
+              kicker={`授权 v${mandate.version}`}
               title="已确认的经营边界"
               aside={<StatusBadge value={mandate.status} />}
             />
@@ -1562,31 +1552,19 @@ function AutopilotPage({
 
           <section className="two-column" aria-label="运行与风险边界">
             <article className="surface-card runtime-card">
-              <SectionHeading kicker="Runtime binding" title="当前运行绑定" />
+              <SectionHeading kicker="运行状态" title="当前运行状态" />
               {binding ? (
                 <dl className="definition-grid">
                   <div>
-                    <dt>执行模式</dt>
-                    <dd>
-                      <span className={`mode-badge ${modeClass(binding.execution_mode)}`}>
-                        {binding.execution_mode}
-                      </span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>执行档案</dt>
-                    <dd>{binding.execution_profile}</dd>
-                  </div>
-                  <div>
-                    <dt>期望 / 观察状态</dt>
+                    <dt>运行状态</dt>
                     <dd>
                       {binding.desired_state} / {binding.observed_state}
                     </dd>
                   </div>
                   <div>
-                    <dt>激活代次</dt>
+                    <dt>运行场景</dt>
                     <dd>
-                      epoch {binding.activation_epoch} · generation {binding.generation}
+                      {scenario ? `${scenario.name} · v${scenario.version}` : "未从组合视图确认"}
                     </dd>
                   </div>
                   <div>
@@ -1594,15 +1572,15 @@ function AutopilotPage({
                     <dd>{formatTime(binding.last_heartbeat_at)}</dd>
                   </div>
                   <div>
-                    <dt>Scenario</dt>
+                    <dt>激活代次</dt>
                     <dd>
-                      {scenario ? `${scenario.name} · v${scenario.version}` : "未从组合视图确认"}
+                      epoch {binding.activation_epoch} · generation {binding.generation}
                     </dd>
                   </div>
                 </dl>
               ) : (
                 <p className="empty-copy">
-                  当前没有活动 RuntimeBinding；这不表示团队已在后台运行。
+                  当前没有运行中的任务；这不表示团队已在后台运行。
                 </p>
               )}
             </article>
@@ -1620,11 +1598,11 @@ function AutopilotPage({
                 </li>
                 <li>
                   <ShieldCheck size={18} aria-hidden="true" />
-                  <span>DRY_RUN 不加载 LIVE 凭据，也不能原地切换到 LIVE</span>
+                  <span>生产凭据与运行环境严格隔离，不可原地切换</span>
                 </li>
                 <li>
                   <ShieldCheck size={18} aria-hidden="true" />
-                  <span>新国家、新渠道和预算上调必须创建新 Mandate 版本</span>
+                  <span>新国家、新渠道和预算上调必须创建新授权版本</span>
                 </li>
               </ul>
             </article>
@@ -1666,7 +1644,7 @@ function journeyFunnel(journeys: ProspectJourney[]) {
   return [
     { label: "发现企业", value: journeys.length },
     {
-      label: "门槛通过",
+      label: "验证通过",
       value: journeys.filter((journey) => journey.account_gate_status === "PASS").length,
     },
     {
@@ -1674,111 +1652,37 @@ function journeyFunnel(journeys: ProspectJourney[]) {
       value: journeys.filter((journey) => atOrAfterChannel.has(journey.status)).length,
     },
     {
-      label: "页面生成",
+      label: "专属页面",
       value: journeys.filter((journey) => journey.personalized_page_version_id !== null).length,
     },
-    { label: "进入发送阶段", value: journeys.filter((journey) => sent.has(journey.status)).length },
+    { label: "已触达", value: journeys.filter((journey) => sent.has(journey.status)).length },
     {
-      label: "收到行为事件",
+      label: "客户回应",
       value: journeys.filter((journey) => journey.latest_engagement_event_id !== null).length,
     },
     { label: "转人工", value: journeys.filter((journey) => journey.handoff_id !== null).length },
   ];
 }
 
-function OperationsPage({
+function ActivityPage({
   portfolio,
   control,
   journeys,
   health,
-  providerHealth,
-  budgetStatus,
   onRetry,
 }: {
   portfolio: ResourceState<GrowthPortfolioView>;
   control: ResourceState<GrowthControlPlaneView>;
   journeys: ResourceState<JourneyOperationsView>;
   health: ResourceState<GrowthHealth>;
-  providerHealth: ResourceState<ProviderHealthView>;
-  budgetStatus: ResourceState<BudgetStatusView>;
   onRetry: () => void;
 }) {
-  const [selectedJourney, setSelectedJourney] = useState<{
-    journeyId: string;
-    scope: JourneyScope;
-    triggerId: string;
-  } | null>(null);
-  const [inspection, setInspection] = useState<ResourceState<JourneyInspection>>({
-    kind: "loading",
-  });
-  const inspectionController = useRef<AbortController | null>(null);
-  const inspectionPanelRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    inspectionController.current?.abort();
-    setSelectedJourney(null);
-    setInspection({ kind: "loading" });
-  }, [journeys]);
-
-  useEffect(
-    () => () => {
-      inspectionController.current?.abort();
-    },
-    [],
-  );
-
-  const loadInspection = useCallback(
-    async (selection: { journeyId: string; scope: JourneyScope; triggerId: string }) => {
-      inspectionController.current?.abort();
-      const controller = new AbortController();
-      inspectionController.current = controller;
-      setSelectedJourney(selection);
-      setInspection({ kind: "loading" });
-      try {
-        const data = await getProspectJourneyInspection(
-          selection.journeyId,
-          selection.scope,
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        setInspection({ kind: "ready", data });
-        window.requestAnimationFrame(() => inspectionPanelRef.current?.focus());
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        setInspection({ kind: "error", message: errorMessage(error) });
-        window.requestAnimationFrame(() => inspectionPanelRef.current?.focus());
-      }
-    },
-    [],
-  );
-
-  const closeInspection = () => {
-    const triggerId = selectedJourney?.triggerId;
-    inspectionController.current?.abort();
-    setSelectedJourney(null);
-    if (triggerId) {
-      window.requestAnimationFrame(() => document.getElementById(triggerId)?.focus());
-    }
-  };
-
-  const handleInspect = (journey: ProspectJourney) => {
-    if (selectedJourney?.journeyId === journey.id) {
-      closeInspection();
-      return;
-    }
-    void loadInspection({
-      journeyId: journey.id,
-      scope: journeyScope(journey),
-      triggerId: `operations-journey-trigger-${journey.id}`,
-    });
-  };
-
   if (portfolio.kind === "loading") {
     return (
       <StatePanel
         kind="loading"
-        title="正在读取 AI 经营状态"
-        message="同步 Scenario、产品组合、准备度、机会池和 Journey。"
+        title="正在读取运行记录"
+        message="同步运行场景、产品组合、准备度、机会池和客户旅程。"
       />
     );
   }
@@ -1802,15 +1706,7 @@ function OperationsPage({
   const externalSideEffects = latestRun
     ? numberFromRecord(latestRun.usage, "external_side_effect_count")
     : null;
-  const funnel = journeys.kind === "ready" ? journeyFunnel(journeys.data.journeys) : [];
-  const executionMode = dashboard.scope.execution_mode;
-  const isLive = executionMode === "LIVE";
-  const verifiedJourneys =
-    journeys.kind === "ready"
-      ? journeys.data.journeys.filter(
-          (journey) => journey.account_gate_status === "PASS" && Boolean(journey.legal_entity_key),
-        )
-      : [];
+  const isLive = dashboard.scope.execution_mode === "LIVE";
 
   return (
     <div className="page-stack">
@@ -1819,43 +1715,22 @@ function OperationsPage({
       <section className="hero-panel operations-hero" aria-labelledby="run-title">
         <div>
           <p className="section-kicker">当前自主增长运行</p>
-          <h2 id="run-title">
-            {dashboard.scenario?.name ?? (isLive ? "LIVE 自主增长运行" : "未命名 Scenario")}
-          </h2>
-          <p>AI 在 Mandate 内自主选择产品—市场组合；未知项和硬门槛不会被综合评分绕过。</p>
-          <p className={`simulation-disclaimer ${isLive ? "live" : ""}`} role="note">
-            {isLive ? (
-              <ShieldCheck size={16} aria-hidden="true" />
-            ) : (
-              <FlaskConical size={16} aria-hidden="true" />
-            )}
-            {isLive
-              ? "LIVE 只展示服务端已确认的真实运行对象；UNVERIFIED 候选不会被显示为 Journey、页面或买家。"
-              : "DRY_RUN 模拟经营证据：不代表真实客户、真实送达、真实回复或买家意向。"}
-          </p>
+          <h2 id="run-title">{dashboard.scenario?.name ?? "自主增长运行"}</h2>
+          <p>AI 在授权范围内自主选择产品—市场组合；未知项和硬门槛不会被综合评分绕过。</p>
         </div>
         <dl className="run-meta">
           <div>
-            <dt>执行档案</dt>
-            <dd>
-              {dashboard.scenario?.execution_profile ??
-                (control.kind === "ready"
-                  ? (control.data.runtime.runtime_binding?.execution_profile ?? "未确认")
-                  : "未确认")}
-            </dd>
+            <dt>时间基准</dt>
+            <dd>{isLive ? "服务端时间" : formatTime(dashboard.scenario?.clock_origin)}</dd>
           </div>
           <div>
-            <dt>{isLive ? "时间基准" : "模拟时钟"}</dt>
-            <dd>{isLive ? "LIVE 服务端时间" : formatTime(dashboard.scenario?.clock_origin)}</dd>
-          </div>
-          <div>
-            <dt>最近 TeamRun 外部副作用</dt>
+            <dt>最近外部动作</dt>
             <dd className={externalSideEffects === 0 ? "safe-value" : undefined}>
               {externalSideEffects ?? "未报告"}
             </dd>
           </div>
           <div>
-            <dt>Catalog 同步</dt>
+            <dt>产品目录同步</dt>
             <dd>{dashboard.catalog_sync?.status ?? "未连接"}</dd>
           </div>
         </dl>
@@ -2001,7 +1876,7 @@ function OperationsPage({
                 </div>
               ))
             ) : (
-              <p className="empty-copy">机会池将在 Agent 产物通过领域校验后出现。</p>
+              <p className="empty-copy">机会池将在 AI 产物通过校验后出现。</p>
             )}
           </div>
         </article>
@@ -2010,8 +1885,8 @@ function OperationsPage({
       <section aria-labelledby="journey-funnel-title">
         <SectionHeading
           id="journey-funnel-title"
-          kicker={`${executionMode} 经营链路`}
-          title="实验、毕业决策与企业旅程"
+          kicker="经营链路"
+          title="实验、转正与企业旅程"
           aside={
             journeys.kind === "ready" ? (
               <span className="subtle-label">状态投影，不是业务转化率</span>
@@ -2022,7 +1897,7 @@ function OperationsPage({
           <StatePanel
             kind="loading"
             title="正在读取旅程"
-            message="同步 Experiment、Campaign、Journey 与 Handoff。"
+            message="同步实验、批次、客户旅程与转人工。"
           />
         )}
         {journeys.kind === "error" && (
@@ -2036,24 +1911,12 @@ function OperationsPage({
         {journeys.kind === "ready" && journeys.data.experiments.length === 0 && (
           <StatePanel
             kind="empty"
-            title="尚未创建 MarketExperiment"
+            title="尚未创建实验"
             message="当前为空态，不表示系统已经完成客户发现或发送。"
           />
         )}
         {journeys.kind === "ready" && journeys.data.experiments.length > 0 && (
           <div className="journey-layout">
-            <div className="funnel-track">
-              {funnel.map((item, index) => (
-                <div className="funnel-step" key={item.label}>
-                  <span className="funnel-index">{index + 1}</span>
-                  <div>
-                    <strong>{item.value}</strong>
-                    <small>{item.label}</small>
-                  </div>
-                  {index < funnel.length - 1 && <ChevronRight size={16} aria-hidden="true" />}
-                </div>
-              ))}
-            </div>
             <div className="experiment-list">
               {journeys.data.experiments.map((experiment) => {
                 const graduationDecision = journeys.data.graduationDecisions.find(
@@ -2069,7 +1932,7 @@ function OperationsPage({
                 return (
                   <article className="experiment-card" key={experiment.id}>
                     <div>
-                      <span className="mono-label">EXPERIMENT {experiment.id.slice(0, 8)}</span>
+                      <span className="mono-label">实验 {experiment.id.slice(0, 8)}</span>
                       <h3>{selected?.application_scenario ?? "产品—市场实验"}</h3>
                     </div>
                     <StatusBadge value={experiment.status} />
@@ -2079,11 +1942,11 @@ function OperationsPage({
                         <dd>{experiment.target_sample_size}</dd>
                       </div>
                       <div>
-                        <dt>Campaign</dt>
+                        <dt>批次</dt>
                         <dd>{campaigns.length}</dd>
                       </div>
                       <div>
-                        <dt>Journey</dt>
+                        <dt>客户</dt>
                         <dd>{experimentJourneys.length}</dd>
                       </div>
                       <div>
@@ -2093,7 +1956,7 @@ function OperationsPage({
                     </dl>
                     <div className="graduation-summary">
                       <div>
-                        <span>毕业决策</span>
+                        <span>转正决策</span>
                         {graduationDecision ? (
                           <StatusBadge value={graduationDecision.decision} />
                         ) : (
@@ -2102,18 +1965,18 @@ function OperationsPage({
                       </div>
                       {graduationDecision && (
                         <>
-                          <div className="reason-list" aria-label="毕业决策原因">
+                          <div className="reason-list" aria-label="转正决策原因">
                             {graduationDecision.reason_codes.map((code) => (
                               <span key={code}>{code}</span>
                             ))}
                           </div>
                           <small>
-                            {isLive ? "已送达账户" : "模拟送达账户"}{" "}
+                            已触达账户{" "}
                             {numberFromRecord(
                               graduationDecision.evidence_summary,
                               "distinct_delivered_account_count",
                             ) ?? 0}
-                            ，{isLive ? "有效业务结果" : "模拟有效业务结果"}{" "}
+                            ，有效业务结果{" "}
                             {numberFromRecord(
                               graduationDecision.evidence_summary,
                               "qualified_business_outcome_count",
@@ -2135,8 +1998,8 @@ function OperationsPage({
       <section aria-labelledby="strategy-title">
         <SectionHeading
           id="strategy-title"
-          kicker="LIVE 研究轮次"
-          title="换源、耗尽与歧义的策略决策"
+          kicker="研究轮次"
+          title="研究策略决策"
           aside={
             <span className="subtle-label">
               只读决策投影：唯一写入口是服务端确定性结算，浏览器不可写
@@ -2146,8 +2009,8 @@ function OperationsPage({
         {journeys.kind === "ready" && !journeys.data.latestStrategy && (
           <StatePanel
             kind="empty"
-            title="当前研究轮次已完结或尚未进入 LIVE"
-            message="只有 LIVE 轮次结算出 INCONCLUSIVE / ITERATE / STOP 决策后才会显示；DRY_RUN 与 SANDBOX 一律不投影 LIVE 策略。"
+            title="当前研究轮次已完结或尚未开始"
+            message="研究轮次结算出 INCONCLUSIVE / ITERATE / STOP 决策后才会显示。"
           />
         )}
         {journeys.kind === "ready" && journeys.data.latestStrategy && (
@@ -2207,23 +2070,19 @@ function OperationsPage({
       <section aria-labelledby="program-title">
         <SectionHeading
           id="program-title"
-          kicker="Experiment → GrowthProgram"
+          kicker="实验 → 持续项目"
           title="转正与持续批次"
           aside={
             journeys.kind === "ready" ? (
-              <span className="subtle-label">
-                {isLive
-                  ? "同一 LIVE lineage；未授权的外发仍保持 BLOCK"
-                  : "同一 DRY_RUN 模式，不会自动切换 LIVE"}
-              </span>
+              <span className="subtle-label">未授权的外发仍保持阻断</span>
             ) : undefined
           }
         />
         {journeys.kind === "ready" && journeys.data.programs.length === 0 && (
           <StatePanel
             kind="empty"
-            title="尚未形成 GrowthProgram"
-            message="只有毕业决策真实落库并创建 RAMPING 项目后，才会显示持续经营能力。"
+            title="尚未形成持续项目"
+            message="只有转正决策真实落库并创建爬坡项目后，才会显示持续经营能力。"
           />
         )}
         {journeys.kind === "ready" && journeys.data.programs.length > 0 && (
@@ -2274,49 +2133,41 @@ function OperationsPage({
                 <article className="program-card" key={program.id}>
                   <header className="program-card-header">
                     <div>
-                      <span className="mono-label">GROWTH PROGRAM {program.id.slice(0, 8)}</span>
+                      <span className="mono-label">持续项目 {program.id.slice(0, 8)}</span>
                       <h3>{selected?.application_scenario ?? "已验证产品—市场项目"}</h3>
                       <p>
-                        来源 Experiment {program.source_experiment_id.slice(0, 8)} · Playbook v
+                        来源实验 {program.source_experiment_id.slice(0, 8)} · 方案 v
                         {program.version}
                       </p>
                     </div>
                     <div className="program-status-stack">
-                      <span className="simulation-tag">
-                        {isLive ? (
-                          <ShieldCheck size={14} aria-hidden="true" />
-                        ) : (
-                          <FlaskConical size={14} aria-hidden="true" />
-                        )}
-                        {isLive ? "LIVE 项目" : "模拟项目"}
-                      </span>
                       <StatusBadge value={program.status} />
                     </div>
                   </header>
 
                   <div className="program-metrics">
                     <div>
-                      <span>毕业决策</span>
+                      <span>转正决策</span>
                       <strong>{labelStatus(graduationDecision?.decision)}</strong>
                     </div>
                     <div>
-                      <span>Program 预算上限</span>
+                      <span>项目预算上限</span>
                       <strong>{formatMoney(program.program_budget_cap)}</strong>
                     </div>
                     <div>
-                      <span>转正后 Campaign</span>
+                      <span>转正后批次</span>
                       <strong>{programCampaigns.length}</strong>
                     </div>
                     <div>
-                      <span>本批 Journey</span>
+                      <span>本批客户</span>
                       <strong>{programJourneys.length}</strong>
                     </div>
                   </div>
 
-                  <div className="campaign-sequence" aria-label="Experiment 到 Program 批次进度">
+                  <div className="campaign-sequence" aria-label="实验到项目批次进度">
                     <div className="sequence-node complete">
                       <span>第 1 批</span>
-                      <strong>实验 Campaign</strong>
+                      <strong>实验批次</strong>
                       <small>
                         {sourceCampaigns.length} 批 · {labelStatus(sourceExperiment?.status)}
                       </small>
@@ -2324,7 +2175,7 @@ function OperationsPage({
                     <ArrowRight size={20} aria-hidden="true" />
                     <div className="sequence-node current">
                       <span>第 2 批</span>
-                      <strong>转正后 Campaign</strong>
+                      <strong>转正后批次</strong>
                       <small>
                         {programCampaigns.length
                           ? `${programCampaigns.length} 批 · ${labelStatus(programCampaigns[0].status)}`
@@ -2342,10 +2193,10 @@ function OperationsPage({
                         return (
                           <div key={campaign.id}>
                             <span>
-                              Program 内批次 {campaign.batch_ordinal} · {campaign.id.slice(0, 8)}
+                              项目内批次 {campaign.batch_ordinal} · {campaign.id.slice(0, 8)}
                             </span>
                             <strong>
-                              {campaignJourneyCount}/{campaign.target_count} Journey ·{" "}
+                              {campaignJourneyCount}/{campaign.target_count} 客户 ·{" "}
                               {labelStatus(campaign.status)}
                             </strong>
                           </div>
@@ -2356,34 +2207,34 @@ function OperationsPage({
 
                   <div className="program-lineage-grid">
                     <div>
-                      <span>毕业证据链</span>
+                      <span>转正证据链</span>
                       <strong>
                         {graduationDecision?.evidence_ref_count ?? 0} 个证据引用 ·{" "}
                         {graduationDecision?.result_ref_count ?? 0} 个结果引用
                       </strong>
                       <small>
-                        Policy input {compactRef(graduationDecision?.policy_input_hash)}
+                        策略输入 {compactRef(graduationDecision?.policy_input_hash)}
                       </small>
                     </div>
                     <div>
-                      <span>冻结 Playbook</span>
+                      <span>冻结方案</span>
                       <strong>{compactRef(program.validated_playbook_lineage.content_hash)}</strong>
                       <small>
-                        来源 Campaign{" "}
+                        来源批次{" "}
                         {program.validated_playbook_lineage.source_campaign_refs.length} 个
                       </small>
                     </div>
                     <div>
-                      <span>Program Memory</span>
+                      <span>项目记忆</span>
                       <strong>{compactRef(pinnedMemoryRef ?? expectedMemoryRef)}</strong>
                       <small>
                         {programMemory
-                          ? `v${programMemory.version} · ${memoryPinMatches ? "Campaign 固定一致" : "固定待核验"}`
-                          : "尚未读取到同范围 MemoryRecord"}
+                          ? `v${programMemory.version} · ${memoryPinMatches ? "批次固定一致" : "固定待核验"}`
+                          : "尚未读取到同范围记忆记录"}
                       </small>
                     </div>
                     <div>
-                      <span>Memory hash / 有效期</span>
+                      <span>记忆哈希 / 有效期</span>
                       <strong>{compactRef(pinnedMemoryHash ?? memoryHash)}</strong>
                       <small>{formatTime(programMemory?.expires_at)}</small>
                     </div>
@@ -2395,7 +2246,7 @@ function OperationsPage({
         )}
 
         {journeys.kind === "ready" && (
-          <div className="decision-matrix" aria-label="五类毕业决策观察">
+          <div className="decision-matrix" aria-label="五类转正决策观察">
             {graduationDecisionKinds.map(({ kind, title, explanation }) => {
               const matches = journeys.data.graduationDecisions.filter(
                 (decision) => decision.decision === kind,
@@ -2417,107 +2268,17 @@ function OperationsPage({
         )}
       </section>
 
-      <section aria-labelledby="verified-journeys-title">
-        <SectionHeading
-          id="verified-journeys-title"
-          kicker={`${executionMode} 只读客户视图`}
-          title="已验证 Journey 与专属页"
-          aside={
-            journeys.kind === "ready" ? (
-              <span className="subtle-label">企业硬门槛 PASS · {verifiedJourneys.length} 个</span>
-            ) : undefined
-          }
-        />
-        {journeys.kind === "loading" && (
-          <p className="empty-copy">正在同步服务端 Journey 摘要；页面详情只在选择后按需读取。</p>
-        )}
-        {journeys.kind === "error" && (
-          <p className="empty-copy">已验证 Journey 区域沿用上方旅程错误状态；修复后重新读取。</p>
-        )}
-        {journeys.kind === "ready" && verifiedJourneys.length === 0 && (
-          <StatePanel
-            kind="empty"
-            title="候选仍为 UNVERIFIED"
-            message={
-              isLive
-                ? "服务端尚未创建已验证 ProspectJourney，也未创建专属页面；official evidence proposal 不会被前端升级为客户。"
-                : "当前 DRY_RUN 范围没有企业硬门槛 PASS 的 ProspectJourney，也没有可归属的专属页面。"
-            }
-          />
-        )}
-        {journeys.kind === "ready" && verifiedJourneys.length > 0 && (
-          <div className="verified-journey-list">
-            {verifiedJourneys.map((journey) => {
-              const expanded = selectedJourney?.journeyId === journey.id;
-              return (
-                <article className="verified-journey-card" key={journey.id}>
-                  <div className="verified-journey-card-header">
-                    <div>
-                      <p className="section-kicker">企业门槛 PASS</p>
-                      <h3>{accountName(journey)}</h3>
-                    </div>
-                    <StatusBadge value={journey.status} />
-                  </div>
-                  <dl className="verified-journey-meta">
-                    <div>
-                      <dt>执行模式</dt>
-                      <dd>{journey.execution_mode}</dd>
-                    </div>
-                    <div>
-                      <dt>发送准备度</dt>
-                      <dd>{labelStatus(journey.delivery_readiness)}</dd>
-                    </div>
-                    <div>
-                      <dt>专属页</dt>
-                      <dd>
-                        {journey.personalized_page_version_id ? "已关联服务端页面版本" : "尚未创建"}
-                      </dd>
-                    </div>
-                  </dl>
-                  <p className="read-only-note">
-                    <LockKeyhole size={15} aria-hidden="true" />
-                    {journey.personalized_page_version_id
-                      ? "页面仅按服务端详情与预览许可展示；前端不解析内容引用或 token。"
-                      : "Journey 已验证，但服务端尚未创建 PersonalizedPageVersion。"}
-                  </p>
-                  <button
-                    id={`operations-journey-trigger-${journey.id}`}
-                    type="button"
-                    className="secondary-button verified-journey-action"
-                    onClick={() => handleInspect(journey)}
-                    aria-expanded={expanded}
-                    aria-controls="journey-inspection-panel"
-                  >
-                    <Eye size={17} aria-hidden="true" />
-                    {expanded ? "收起 Journey 与页面" : "查看 Journey 与页面"}
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-        )}
-
-        {selectedJourney && (
-          <JourneyInspectionPanel
-            state={inspection}
-            panelRef={inspectionPanelRef}
-            onClose={closeInspection}
-            onRetry={() => void loadInspection(selectedJourney)}
-          />
-        )}
-      </section>
-
       <section aria-labelledby="team-run-title">
         <SectionHeading
           id="team-run-title"
-          kicker="公司级多 Agent 团队"
-          title="运行与产物 lineage"
+          kicker="公司级 AI 团队"
+          title="运行与产出记录"
         />
         {control.kind === "loading" && (
           <StatePanel
             kind="loading"
             title="正在读取团队运行"
-            message="同步 RuntimeBinding、TeamRun、WorkItem、Artifact 与 Memory。"
+            message="同步运行任务、工作项、产物与记忆。"
           />
         )}
         {control.kind === "error" && (
@@ -2537,7 +2298,7 @@ function OperationsPage({
                 </div>
                 <StatusBadge value={control.data.latestTeamRun?.status} />
               </div>
-              <h3>当前 / 最近 TeamRun</h3>
+              <h3>当前 / 最近运行</h3>
               {control.data.latestTeamRun ? (
                 <dl className="compact-definitions">
                   <div>
@@ -2545,7 +2306,7 @@ function OperationsPage({
                     <dd>{control.data.latestTeamRun.trigger_type}</dd>
                   </div>
                   <div>
-                    <dt>Outcome</dt>
+                    <dt>结果</dt>
                     <dd>{control.data.latestTeamRun.outcome || "未形成"}</dd>
                   </div>
                   <div>
@@ -2558,7 +2319,7 @@ function OperationsPage({
                   </div>
                 </dl>
               ) : (
-                <p className="empty-copy">还没有 TeamRun；不会伪装为后台持续执行。</p>
+                <p className="empty-copy">还没有运行记录；不会伪装为后台持续执行。</p>
               )}
             </article>
             <article className="surface-card role-card">
@@ -2571,7 +2332,7 @@ function OperationsPage({
                   个实际角色
                 </span>
               </div>
-              <h3>WorkItem 与 Agent 产物</h3>
+              <h3>工作项与 AI 产物</h3>
               {control.data.workItems.length ? (
                 <ul className="role-list">
                   {control.data.workItems.slice(0, 8).map((item) => {
@@ -2592,7 +2353,7 @@ function OperationsPage({
                   })}
                 </ul>
               ) : (
-                <p className="empty-copy">本次 TeamRun 尚无可读取 WorkItem。</p>
+                <p className="empty-copy">本次运行尚无可读取工作项。</p>
               )}
             </article>
             <article className="surface-card memory-card">
@@ -2638,18 +2399,255 @@ function OperationsPage({
         )}
       </section>
 
+      <footer className="data-footnote">
+        <span>最后组合快照：{formatTime(dashboard.latest_portfolio_snapshot?.created_at)}</span>
+        <span>
+          Growth API：
+          {health.kind === "ready" ? `${health.data.service} · ${health.data.phase}` : "状态未确认"}
+        </span>
+      </footer>
+    </div>
+  );
+}
+
+
+function ResultsPage({
+  journeys,
+  providerHealth,
+  budgetStatus,
+  onRetry,
+}: {
+  journeys: ResourceState<JourneyOperationsView>;
+  providerHealth: ResourceState<ProviderHealthView>;
+  budgetStatus: ResourceState<BudgetStatusView>;
+  onRetry: () => void;
+}) {
+  const [selectedJourney, setSelectedJourney] = useState<{
+    journeyId: string;
+    scope: JourneyScope;
+    triggerId: string;
+  } | null>(null);
+  const [inspection, setInspection] = useState<ResourceState<JourneyInspection>>({
+    kind: "loading",
+  });
+  const inspectionController = useRef<AbortController | null>(null);
+  const inspectionPanelRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    inspectionController.current?.abort();
+    setSelectedJourney(null);
+    setInspection({ kind: "loading" });
+  }, [journeys]);
+
+  useEffect(
+    () => () => {
+      inspectionController.current?.abort();
+    },
+    [],
+  );
+
+  const loadInspection = useCallback(
+    async (selection: { journeyId: string; scope: JourneyScope; triggerId: string }) => {
+      inspectionController.current?.abort();
+      const controller = new AbortController();
+      inspectionController.current = controller;
+      setSelectedJourney(selection);
+      setInspection({ kind: "loading" });
+      try {
+        const data = await getProspectJourneyInspection(
+          selection.journeyId,
+          selection.scope,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setInspection({ kind: "ready", data });
+        window.requestAnimationFrame(() => inspectionPanelRef.current?.focus());
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setInspection({ kind: "error", message: errorMessage(error) });
+        window.requestAnimationFrame(() => inspectionPanelRef.current?.focus());
+      }
+    },
+    [],
+  );
+
+  const closeInspection = () => {
+    const triggerId = selectedJourney?.triggerId;
+    inspectionController.current?.abort();
+    setSelectedJourney(null);
+    if (triggerId) {
+      window.requestAnimationFrame(() => document.getElementById(triggerId)?.focus());
+    }
+  };
+
+  const handleInspect = (journey: ProspectJourney) => {
+    if (selectedJourney?.journeyId === journey.id) {
+      closeInspection();
+      return;
+    }
+    void loadInspection({
+      journeyId: journey.id,
+      scope: journeyScope(journey),
+      triggerId: `results-journey-trigger-${journey.id}`,
+    });
+  };
+
+  if (journeys.kind === "loading") {
+    return (
+      <StatePanel
+        kind="loading"
+        title="正在读取经营结果"
+        message="同步客户旅程、触达与预算。"
+      />
+    );
+  }
+  if (journeys.kind === "error") {
+    return (
+      <StatePanel
+        kind="error"
+        title="经营结果暂不可用"
+        message={journeys.message}
+        onRetry={onRetry}
+      />
+    );
+  }
+
+  const funnel = journeyFunnel(journeys.data.journeys);
+  const verifiedJourneys = journeys.data.journeys.filter(
+    (journey) => journey.account_gate_status === "PASS" && Boolean(journey.legal_entity_key),
+  );
+  const sentCount = journeys.data.journeys.filter((journey) =>
+    ["SENT", "ENGAGED", "HANDOFF", "CONVERTED", "CLOSED_NO_RESPONSE", "CLOSED_NOT_CONVERTED", "DO_NOT_CONTACT"].includes(
+      journey.status,
+    ),
+  ).length;
+  const engagedCount = journeys.data.journeys.filter(
+    (journey) => journey.latest_engagement_event_id !== null,
+  ).length;
+
+  return (
+    <div className="page-stack">
+      <section className="hero-panel results-hero" aria-labelledby="results-title">
+        <div>
+          <p className="section-kicker">经营结果</p>
+          <h2 id="results-title">获客进展</h2>
+          <p>从企业发现、验证、触达到客户回应的完整进展；每一项均来自服务端确认的记录。</p>
+        </div>
+        <div className="handoff-summary">
+          <div>
+            <strong>{verifiedJourneys.length}</strong>
+            <span>验证通过客户</span>
+          </div>
+          <div>
+            <strong>{sentCount}</strong>
+            <span>已触达</span>
+          </div>
+          <div>
+            <strong>{engagedCount}</strong>
+            <span>客户回应</span>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="funnel-title">
+        <SectionHeading
+          id="funnel-title"
+          kicker="获客漏斗"
+          title="从发现到成交"
+          aside={<span className="subtle-label">状态投影，不是业务转化率</span>}
+        />
+        <div className="funnel-track">
+          {funnel.map((item, index) => (
+            <div className="funnel-step" key={item.label}>
+              <span className="funnel-index">{index + 1}</span>
+              <div>
+                <strong>{item.value}</strong>
+                <small>{item.label}</small>
+              </div>
+              {index < funnel.length - 1 && <ChevronRight size={16} aria-hidden="true" />}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="verified-journeys-title">
+        <SectionHeading
+          id="verified-journeys-title"
+          kicker="验证通过客户"
+          title="专属页面"
+          aside={
+            <span className="subtle-label">企业硬门槛通过 · {verifiedJourneys.length} 个</span>
+          }
+        />
+        {verifiedJourneys.length === 0 && (
+          <StatePanel
+            kind="empty"
+            title="尚未有验证通过的客户"
+            message="服务端尚未创建验证通过的客户旅程，也未创建专属页面；候选不会被前端升级为客户。"
+          />
+        )}
+        {verifiedJourneys.length > 0 && (
+          <div className="verified-journey-list">
+            {verifiedJourneys.map((journey) => {
+              const expanded = selectedJourney?.journeyId === journey.id;
+              return (
+                <article className="verified-journey-card" key={journey.id}>
+                  <div className="verified-journey-card-header">
+                    <div>
+                      <p className="section-kicker">企业硬门槛通过</p>
+                      <h3>{accountName(journey)}</h3>
+                    </div>
+                    <StatusBadge value={journey.status} />
+                  </div>
+                  <dl className="verified-journey-meta">
+                    <div>
+                      <dt>发送准备度</dt>
+                      <dd>{labelStatus(journey.delivery_readiness)}</dd>
+                    </div>
+                    <div>
+                      <dt>专属页</dt>
+                      <dd>{journey.personalized_page_version_id ? "已关联服务端页面" : "尚未创建"}</dd>
+                    </div>
+                  </dl>
+                  <p className="read-only-note">
+                    <LockKeyhole size={15} aria-hidden="true" />
+                    {journey.personalized_page_version_id
+                      ? "页面仅按服务端详情与预览许可展示。"
+                      : "客户已验证，但服务端尚未创建专属页面。"}
+                  </p>
+                  <button
+                    id={`results-journey-trigger-${journey.id}`}
+                    type="button"
+                    className="secondary-button verified-journey-action"
+                    onClick={() => handleInspect(journey)}
+                    aria-expanded={expanded}
+                    aria-controls="journey-inspection-panel"
+                  >
+                    <Eye size={17} aria-hidden="true" />
+                    {expanded ? "收起客户与页面" : "查看客户与页面"}
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {selectedJourney && (
+          <JourneyInspectionPanel
+            state={inspection}
+            panelRef={inspectionPanelRef}
+            onClose={closeInspection}
+            onRetry={() => void loadInspection(selectedJourney)}
+          />
+        )}
+      </section>
+
       <section aria-labelledby="provider-health-title">
         <SectionHeading
           id="provider-health-title"
-          kicker={isLive ? "LIVE Provider 与 Mandate 预算" : "模拟 Provider 与 Mandate 预算"}
-          title="发送链路与预算状态"
-          aside={
-            <span className="scope-note">
-              {dashboard.scope.execution_mode === "LIVE"
-                ? "LIVE 视图 · 只统计真实持久化记录"
-                : "模式视图 · 不参与 LIVE KPI"}
-            </span>
-          }
+          kicker="触达与预算"
+          title="发送链路与预算"
+          aside={<span className="scope-note">只统计已持久化的记录</span>}
         />
         <div className="two-column provider-dashboard">
           <article className="surface-card provider-health-card">
@@ -2665,18 +2663,18 @@ function OperationsPage({
                 </span>
               )}
             </div>
-            <h3>Provider 健康度</h3>
+            <h3>触达渠道健康度</h3>
             {providerHealth.kind === "loading" && (
               <StatePanel
                 kind="loading"
-                title="正在读取 Provider 健康度"
-                message="同步发送尝试、Provider 回执与运行时心跳。"
+                title="正在读取触达渠道健康度"
+                message="同步发送尝试、渠道回执与运行时心跳。"
               />
             )}
             {providerHealth.kind === "error" && (
               <StatePanel
                 kind="error"
-                title="Provider 健康度暂不可读"
+                title="触达渠道健康度暂不可读"
                 message={providerHealth.message}
                 onRetry={onRetry}
               />
@@ -2685,11 +2683,7 @@ function OperationsPage({
               <>
                 <dl className="compact-definitions">
                   <div>
-                    <dt>运行时绑定</dt>
-                    <dd>{compactRef(providerHealth.data.runtime.binding_id)}</dd>
-                  </div>
-                  <div>
-                    <dt>期望 / 观测状态</dt>
+                    <dt>运行状态</dt>
                     <dd>
                       {providerHealth.data.runtime.desired_state ?? "未确认"} /{" "}
                       {providerHealth.data.runtime.observed_state ?? "未确认"}
@@ -2704,7 +2698,7 @@ function OperationsPage({
                   <table className="provider-table">
                     <thead>
                       <tr>
-                        <th>Provider</th>
+                        <th>渠道</th>
                         <th>已送达</th>
                         <th>已发送</th>
                         <th>失败</th>
@@ -2728,17 +2722,11 @@ function OperationsPage({
                     </tbody>
                   </table>
                 ) : (
-                  <p className="empty-copy">
-                    {isLive
-                      ? "当前 LIVE 视图尚无真实发送记录；DRY_RUN 账本不会计入。"
-                      : "当前 DRY_RUN 视图尚无模拟发送记录；不会据此宣称真实触达。"}
-                  </p>
+                  <p className="empty-copy">当前尚无触达记录。</p>
                 )}
                 {providerHealth.data.recent_receipts.length > 0 && (
                   <details className="receipts-details">
-                    <summary>
-                      最近 Provider 回执（{providerHealth.data.recent_receipts.length}）
-                    </summary>
+                    <summary>最近渠道回执（{providerHealth.data.recent_receipts.length}）</summary>
                     <ul className="receipt-list">
                       {providerHealth.data.recent_receipts.map((receipt) => (
                         <li key={`${receipt.journey_id}-${receipt.attempted_at}`}>
@@ -2780,17 +2768,17 @@ function OperationsPage({
                   {budgetStatus.data.budget_state === "EXHAUSTED"
                     ? "预算已耗尽"
                     : budgetStatus.data.budget_state === "NO_MANDATE"
-                      ? "未激活 Mandate"
+                      ? "未激活授权"
                       : "预算充足"}
                 </span>
               )}
             </div>
-            <h3>Mandate 预算占用</h3>
+            <h3>预算占用</h3>
             {budgetStatus.kind === "loading" && (
               <StatePanel
                 kind="loading"
                 title="正在读取预算状态"
-                message="汇总 RESERVED/COMMITTED 预留与活动 Mandate 上限。"
+                message="汇总预留与活动授权上限。"
               />
             )}
             {budgetStatus.kind === "error" && (
@@ -2803,14 +2791,12 @@ function OperationsPage({
             )}
             {budgetStatus.kind === "ready" &&
               (budgetStatus.data.budget_state === "NO_MANDATE" ? (
-                <p className="empty-copy">
-                  尚未激活 Mandate；激活后这里展示真实预算占用与 EXHAUSTED 信号。
-                </p>
+                <p className="empty-copy">尚未激活授权；激活后这里展示预算占用与耗尽信号。</p>
               ) : (
                 <>
                   <dl className="compact-definitions">
                     <div>
-                      <dt>Mandate</dt>
+                      <dt>授权</dt>
                       <dd>{compactRef(budgetStatus.data.mandate_id)}</dd>
                     </div>
                     <div>
@@ -2838,7 +2824,7 @@ function OperationsPage({
                   {budgetStatus.data.budget_state === "EXHAUSTED" && (
                     <p className="inline-warning" role="note">
                       <AlertTriangle size={15} aria-hidden="true" />
-                      预留已达 Mandate 上限：确定性决策将建议 PAUSE，直到预算释放或上调。
+                      预留已达授权上限：确定性决策将建议暂停，直到预算释放或上调。
                     </p>
                   )}
                 </>
@@ -2847,70 +2833,8 @@ function OperationsPage({
         </div>
       </section>
 
-      <section className="pilot-guide" aria-labelledby="pilot-guide-title">
-        <SectionHeading
-          id="pilot-guide-title"
-          kicker="甲方试点验收"
-          title="五分钟完成一次完整闭环"
-        />
-        <ol className="pilot-steps">
-          <li>
-            <strong>登录并选择供应商组织</strong>
-            <span>左上角账号菜单；角色需为 OPERATOR 或 ORG_ADMIN。</span>
-          </li>
-          <li>
-            <strong>激活 Mandate</strong>
-            <span>Autopilot 页选择产品—市场组合、目标与预算后启动。</span>
-          </li>
-          <li>
-            <strong>{isLive ? "查看服务端确认的 Journey" : "查看模拟 Journey"}</strong>
-            <span>
-              Operations 页展示来源、选择理由、门槛与证据；当前范围明确标注为 {executionMode}。
-            </span>
-          </li>
-          <li>
-            <strong>活动级授权 Campaign</strong>
-            <span>真实外发必须先授权；未授权的发送一律 BLOCK。</span>
-          </li>
-          <li>
-            <strong>处理 Handoff</strong>
-            <span>异常与热机会转人工接管，可接受或解决。</span>
-          </li>
-        </ol>
-        <div className="pilot-notes">
-          <p>
-            <ShieldCheck size={15} aria-hidden="true" />
-            真实外发必须在产品内完成活动级授权；AI 建议不会自动成为发送许可。
-          </p>
-          <p>
-            <PauseCircle size={15} aria-hidden="true" />
-            随时可在 Autopilot 页对 Mandate 执行 PAUSE/STOP 停止自主运行。
-          </p>
-          <p>
-            <Clock3 size={15} aria-hidden="true" />
-            Provider 与预算数据每 30
-            秒自动刷新；失败时保留当前数据并停止自动刷新，可用右上角手动刷新。
-          </p>
-          <p>
-            {isLive ? (
-              <ShieldCheck size={15} aria-hidden="true" />
-            ) : (
-              <FlaskConical size={15} aria-hidden="true" />
-            )}
-            {isLive
-              ? "当前为 LIVE 视图：只展示服务端确认的 LIVE lineage，DRY_RUN 数据不会混入。"
-              : "当前为 DRY_RUN 视图：模拟数据与 LIVE KPI 严格隔离。"}
-          </p>
-        </div>
-      </section>
-
       <footer className="data-footnote">
-        <span>最后组合快照：{formatTime(dashboard.latest_portfolio_snapshot?.created_at)}</span>
-        <span>
-          Growth API：
-          {health.kind === "ready" ? `${health.data.service} · ${health.data.phase}` : "状态未确认"}
-        </span>
-        <span>页面内所有模拟数据均与 LIVE KPI 隔离</span>
+        <span>预算与触达数据每 30 秒自动刷新。</span>
       </footer>
     </div>
   );
@@ -3131,8 +3055,7 @@ function JourneyPageVersions({ detail }: { detail: ProspectJourneyDetail }) {
           <h3 id="journey-pages-title">尚未创建页面版本</h3>
         </div>
         <p className="empty-copy">
-          服务端尚未为这个 Journey 创建 PersonalizedPageVersion；候选或 Journey
-          状态不会被前端解释成页面。
+          服务端尚未为这个客户创建专属页面；候选状态不会被前端解释成页面。
         </p>
       </div>
     );
@@ -3252,7 +3175,7 @@ function JourneyInspectionPanel({
         <div>
           <p className="section-kicker">可追溯客户旅程</p>
           <h2 id="journey-inspection-title">
-            {state.kind === "ready" ? accountName(state.data.detail) : "Journey 详情"}
+            {state.kind === "ready" ? accountName(state.data.detail) : "客户详情"}
           </h2>
         </div>
         <button type="button" className="text-button" onClick={onClose}>
@@ -3261,12 +3184,12 @@ function JourneyInspectionPanel({
       </div>
 
       {state.kind === "loading" && (
-        <StatePanel kind="loading" title="正在读取 Journey" message="同步详情与持久时间线。" />
+        <StatePanel kind="loading" title="正在读取客户详情" message="同步详情与持久时间线。" />
       )}
       {state.kind === "error" && (
         <StatePanel
           kind="error"
-          title="Journey 详情暂不可用"
+          title="客户详情暂不可用"
           message={state.message}
           onRetry={onRetry}
         />
@@ -3309,7 +3232,7 @@ function JourneyInspectionPanel({
             </div>
           </dl>
 
-          <div className="inspection-ledger" aria-label="Journey 持久资源摘要">
+          <div className="inspection-ledger" aria-label="客户持久资源摘要">
             <span>评分构成 {state.data.detail.score_components.length}</span>
             <span>企业渠道 {state.data.detail.channel_endpoints.length}</span>
             <span>页面版本 {state.data.detail.page_versions.length}</span>
@@ -3330,7 +3253,7 @@ function JourneyInspectionPanel({
               <h3>从发现到接管的服务端记录</h3>
             </div>
             {state.data.timeline.length === 0 ? (
-              <p className="empty-copy">当前 Journey 没有可展示的时间线记录。</p>
+              <p className="empty-copy">当前客户没有可展示的时间线记录。</p>
             ) : (
               <ol className="journey-timeline">
                 {state.data.timeline.map((entry) => (
@@ -3350,7 +3273,7 @@ function JourneyInspectionPanel({
           </div>
           <p className="read-only-note">
             <ShieldCheck size={15} aria-hidden="true" />
-            排序分仅用于资源排序，不表示采购或成交概率；详情与时间线均按执行模式和 Scenario
+            排序分仅用于资源排序，不表示采购或成交概率；详情与时间线均按运行场景
             精确读取。
           </p>
         </div>
@@ -3359,7 +3282,7 @@ function JourneyInspectionPanel({
   );
 }
 
-function HandoffsPage({
+function ActionsPage({
   journeys,
   canHandle,
   actorId,
@@ -3567,9 +3490,9 @@ function HandoffsPage({
     <div className="page-stack">
       <section className="hero-panel handoff-hero" aria-labelledby="handoff-title">
         <div>
-          <p className="section-kicker">只在必要时找人</p>
-          <h2 id="handoff-title">普通账户不需要逐个审核</h2>
-          <p>这里仅呈现客户明确动作和业务例外；Worker、Temporal 和凭据诊断不会暴露给组织操作员。</p>
+          <p className="section-kicker">我该做什么</p>
+          <h2 id="handoff-title">需要您处理的客户与例外</h2>
+          <p>这里只呈现需要您处理的客户动作与业务例外；其余由系统自主处理。</p>
         </div>
         <div className="handoff-summary">
           <div>
@@ -3590,9 +3513,9 @@ function HandoffsPage({
       <section aria-labelledby="handoff-list-title">
         <SectionHeading
           id="handoff-list-title"
-          kicker="Human by exception"
+          kicker="待我处理"
           title="接管队列"
-          aside={<span className="subtle-label">读取真实 Handoff 状态</span>}
+          aside={<span className="subtle-label">读取真实接管状态</span>}
         />
         <div className="filter-tabs" role="group" aria-label="筛选接管任务">
           {(
@@ -3964,7 +3887,7 @@ export default function App() {
           portfolio: { kind: "error", message: errorMessage(error) },
           journeys: {
             kind: "error",
-            message: "缺少可信的模式与 Scenario 上下文，未请求 Journey API。",
+            message: "缺少可信的运行上下文，未请求客户旅程 API。",
           },
         }));
       }
@@ -4034,7 +3957,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (identity.kind !== "ready" || page !== "operations") return undefined;
+    if (identity.kind !== "ready" || page !== "results") return undefined;
     const controller = new AbortController();
     const intervalId = window.setInterval(() => {
       // 页面不可见时不轮询，避免后台无谓请求。
@@ -4093,19 +4016,6 @@ export default function App() {
     );
   }
 
-  const control = state.control.kind === "ready" ? state.control.data : null;
-  const scope = state.portfolio.kind === "ready" ? state.portfolio.data.dashboard.scope : null;
-  const binding = control?.runtime.runtime_binding ?? null;
-  const mode = scope?.execution_mode ?? binding?.execution_mode ?? null;
-  const profile =
-    binding?.execution_profile ??
-    (state.portfolio.kind === "ready"
-      ? state.portfolio.data.dashboard.scenario?.execution_profile
-      : null);
-  const latestRun = control?.latestTeamRun ?? null;
-  const externalSideEffects = latestRun
-    ? numberFromRecord(latestRun.usage, "external_side_effect_count")
-    : null;
   const pageTitle = pageTitles[page];
   const { organizations, context } = identity.data;
 
@@ -4127,28 +4037,36 @@ export default function App() {
         </div>
         <nav aria-label="Growth 主导航">
           <a
-            className={`nav-item ${page === "autopilot" ? "active" : ""}`}
-            href="#autopilot"
-            aria-current={page === "autopilot" ? "page" : undefined}
+            className={`nav-item ${page === "invest" ? "active" : ""}`}
+            href="#invest"
+            aria-current={page === "invest" ? "page" : undefined}
           >
-            <Settings2 size={18} aria-hidden="true" />
-            Autopilot 设置
+            <Wallet size={18} aria-hidden="true" />
+            经营授权
           </a>
           <a
-            className={`nav-item ${page === "operations" ? "active" : ""}`}
-            href="#operations"
-            aria-current={page === "operations" ? "page" : undefined}
+            className={`nav-item ${page === "activity" ? "active" : ""}`}
+            href="#activity"
+            aria-current={page === "activity" ? "page" : undefined}
           >
             <Activity size={18} aria-hidden="true" />
-            AI 经营看板
+            运行记录
           </a>
           <a
-            className={`nav-item ${page === "handoffs" ? "active" : ""}`}
-            href="#handoffs"
-            aria-current={page === "handoffs" ? "page" : undefined}
+            className={`nav-item ${page === "results" ? "active" : ""}`}
+            href="#results"
+            aria-current={page === "results" ? "page" : undefined}
+          >
+            <Target size={18} aria-hidden="true" />
+            经营结果
+          </a>
+          <a
+            className={`nav-item ${page === "actions" ? "active" : ""}`}
+            href="#actions"
+            aria-current={page === "actions" ? "page" : undefined}
           >
             <BellRing size={18} aria-hidden="true" />
-            热机会与异常
+            待我处理
             {state.journeys.kind === "ready" &&
               state.journeys.data.handoffs.filter((item) => item.status === "OPEN").length > 0 && (
                 <span className="nav-count">
@@ -4157,14 +4075,6 @@ export default function App() {
               )}
           </a>
         </nav>
-        <div className={`mode-card ${modeClass(mode)}`} aria-label="当前执行模式">
-          <div>
-            <FlaskConical size={18} aria-hidden="true" />
-            <strong>{mode ?? "模式未确认"}</strong>
-          </div>
-          <span>{profile ?? "执行档案未确认"}</span>
-          <span>最近 TeamRun 外部副作用：{externalSideEffects ?? "未报告"}</span>
-        </div>
       </aside>
 
       <main id="main-content" tabIndex={-1}>
@@ -4197,10 +4107,6 @@ export default function App() {
                 {context.membership.email} · {context.membership.role}
               </small>
             </label>
-            <span className={`environment-badge ${modeClass(mode)}`}>
-              <FlaskConical size={14} aria-hidden="true" />
-              {mode ?? "未确认"}
-            </span>
             <button
               className="icon-button"
               type="button"
@@ -4231,27 +4137,33 @@ export default function App() {
         </header>
 
         <div className="content">
-          {page === "autopilot" && (
-            <AutopilotPage
+          {page === "invest" && (
+            <InvestmentPage
               control={state.control}
               portfolio={state.portfolio}
               canManage={context.membership.role === "ORG_ADMIN"}
               onRetry={() => void loadConsole()}
             />
           )}
-          {page === "operations" && (
-            <OperationsPage
+          {page === "activity" && (
+            <ActivityPage
               portfolio={state.portfolio}
               control={state.control}
               journeys={state.journeys}
               health={state.health}
+              onRetry={() => void loadConsole()}
+            />
+          )}
+          {page === "results" && (
+            <ResultsPage
+              journeys={state.journeys}
               providerHealth={state.providerHealth}
               budgetStatus={state.budgetStatus}
               onRetry={() => void loadConsole()}
             />
           )}
-          {page === "handoffs" && (
-            <HandoffsPage
+          {page === "actions" && (
+            <ActionsPage
               journeys={state.journeys}
               canHandle={
                 context.membership.role === "ORG_ADMIN" || context.membership.role === "OPERATOR"

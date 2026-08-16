@@ -262,7 +262,7 @@ test("fails closed before Journey fetch when simulated scope has no scenario", a
       simulation: true,
       scenario_id: null,
     }),
-  ).rejects.toThrow("模拟模式缺少 Scenario");
+  ).rejects.toThrow("缺少运行场景");
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
@@ -337,7 +337,7 @@ test("rejects a Program or decision returned from another Scenario", async () =>
       simulation: true,
       scenario_id: "scenario-slice4",
     }),
-  ).rejects.toThrow("GrowthProgram 返回了不属于当前模式或 Scenario 的数据");
+  ).rejects.toThrow("GrowthProgram 返回了不属于当前运行场景的数据");
 });
 
 test("refreshes concurrent 401 responses once and retries with the new access token", async () => {

@@ -963,49 +963,50 @@ afterEach(() => {
 });
 
 test("renders Slice 4 graduation, Program batch, and governed Memory without real-result claims", async () => {
-  window.location.hash = "#operations";
+  window.location.hash = "#results";
   const fetchMock = successfulApiFetch();
   vi.stubGlobal("fetch", fetchMock);
 
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "AI 经营看板" })).toBeTruthy();
-  const classificationSection = screen
-    .getByRole("heading", { name: "50 产品准备度" })
-    .closest("section");
-  expect(classificationSection).toBeTruthy();
-  expect(within(classificationSection!).getByText("38")).toBeTruthy();
-  expect(await screen.findByText("EXPERIMENT 11111111")).toBeTruthy();
-  expect(screen.getByText("GROWTH PROGRAM 66666666")).toBeTruthy();
-  expect(screen.getByText("第 2 批")).toBeTruthy();
-  expect(screen.getByText(/Campaign 固定一致/)).toBeTruthy();
-  expect(screen.getAllByText("GRADUATION_GATES_PASSED").length).toBeGreaterThan(0);
-  expect(screen.getByText(/不代表真实客户、真实送达、真实回复或买家意向/)).toBeTruthy();
-  expect(screen.getByText("2 个实际角色")).toBeTruthy();
-  expect(screen.getAllByText("最近 TeamRun 外部副作用").length).toBeGreaterThan(0);
+  expect(await screen.findByRole("heading", { name: "经营结果" })).toBeTruthy();
 
-  // P6 dashboard: real Provider health, mandate budget and the pilot guide.
-  expect(screen.getByRole("heading", { name: "发送链路与预算状态" })).toBeTruthy();
+  // 经营结果页：发送链路与预算。
+  expect(screen.getByRole("heading", { name: "发送链路与预算" })).toBeTruthy();
   expect(screen.getByText("运行健康")).toBeTruthy();
   expect(screen.getAllByText("simulation-channel-v1").length).toBeGreaterThan(0);
   expect(screen.getByText("1", { selector: "td" })).toBeTruthy();
   expect(screen.getByText("预算充足")).toBeTruthy();
   expect(screen.getByText("100 CNY")).toBeTruthy();
   expect(screen.getByText(/0.1 CNY/)).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "五分钟完成一次完整闭环" })).toBeTruthy();
   expect(screen.getByText(/每 30 秒自动刷新/)).toBeTruthy();
-  expect(screen.getAllByText(/活动级授权/).length).toBeGreaterThan(0);
-  expect(screen.getByText(/PAUSE\/STOP 停止自主运行/)).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("link", { name: "Autopilot 设置" }));
-  await waitFor(() => expect(screen.getByRole("heading", { name: "Autopilot 设置" })).toBeTruthy());
+  // 运行记录页：产品准备度、实验、转正与团队。
+  fireEvent.click(screen.getByRole("link", { name: "运行记录" }));
+  await waitFor(() => expect(screen.getByRole("heading", { name: "运行记录" })).toBeTruthy());
+  const classificationSection = screen
+    .getByRole("heading", { name: "50 产品准备度" })
+    .closest("section");
+  expect(classificationSection).toBeTruthy();
+  expect(within(classificationSection!).getByText("38")).toBeTruthy();
+  expect(await screen.findByText("实验 11111111")).toBeTruthy();
+  expect(screen.getByText("持续项目 66666666")).toBeTruthy();
+  expect(screen.getByText("第 2 批")).toBeTruthy();
+  expect(screen.getByText(/批次固定一致/)).toBeTruthy();
+  expect(screen.getAllByText("GRADUATION_GATES_PASSED").length).toBeGreaterThan(0);
+  expect(screen.getByText("2 个实际角色")).toBeTruthy();
+
+  // 经营授权页。
+  fireEvent.click(screen.getByRole("link", { name: "经营授权" }));
+  await waitFor(() => expect(screen.getByRole("heading", { name: "经营授权" })).toBeTruthy());
   expect(screen.getByRole("heading", { name: "已确认的经营边界" })).toBeTruthy();
   expect(screen.getByText("允许 AI 在组合范围内自主扫描全部可推广产品")).toBeTruthy();
   expect(screen.getByText("CN-JS")).toBeTruthy();
   expect(screen.getByText(/company-growth-roster-v1/)).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("link", { name: /热机会与异常/ }));
-  await waitFor(() => expect(screen.getByRole("heading", { name: "热机会与异常" })).toBeTruthy());
+  // 待我处理页。
+  fireEvent.click(screen.getByRole("link", { name: /待我处理/ }));
+  await waitFor(() => expect(screen.getByRole("heading", { name: "待我处理" })).toBeTruthy());
   expect(screen.getByText("Gamma 电动工具")).toBeTruthy();
   expect(screen.getByText("Beta 待复核")).toBeTruthy();
   expect(screen.getByText("客户询价")).toBeTruthy();
@@ -1013,7 +1014,7 @@ test("renders Slice 4 graduation, Program batch, and governed Memory without rea
 });
 
 test("shows LIVE verified Journey pages as a controlled read-only view at mobile width", async () => {
-  window.location.hash = "#operations";
+  window.location.hash = "#results";
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     value: 375,
@@ -1023,25 +1024,19 @@ test("shows LIVE verified Journey pages as a controlled read-only view at mobile
 
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "LIVE 自主增长运行" })).toBeTruthy();
-  expect(
-    screen.getByText(
-      /LIVE 只展示服务端已确认的真实运行对象；UNVERIFIED 候选不会被显示为 Journey、页面或买家/,
-    ),
-  ).toBeTruthy();
-  expect(screen.queryByText(/DRY_RUN 模拟经营证据/)).toBeNull();
+  expect(await screen.findByRole("heading", { name: "获客进展" })).toBeTruthy();
   expect(
     within(screen.getByRole("navigation", { name: "Growth 主导航" })).getAllByRole("link"),
-  ).toHaveLength(3);
-  expect(screen.getByRole("heading", { name: "已验证 Journey 与专属页" })).toBeTruthy();
+  ).toHaveLength(4);
+  expect(screen.getByRole("heading", { name: "专属页面" })).toBeTruthy();
 
   const journeyCard = screen.getByRole("heading", { name: "恒立液压" }).closest("article");
   expect(journeyCard).toBeTruthy();
-  expect(within(journeyCard!).getByText("LIVE")).toBeTruthy();
-  expect(within(journeyCard!).getByText("已关联服务端页面版本")).toBeTruthy();
+  expect(within(journeyCard!).getByText("页面就绪")).toBeTruthy();
+  expect(within(journeyCard!).getByText("已关联服务端页面")).toBeTruthy();
 
   const trigger = within(journeyCard!).getByRole("button", {
-    name: "查看 Journey 与页面",
+    name: "查看客户与页面",
   });
   trigger.focus();
   expect(document.activeElement).toBe(trigger);
@@ -1079,24 +1074,19 @@ test("shows LIVE verified Journey pages as a controlled read-only view at mobile
 });
 
 test("keeps UNVERIFIED LIVE discovery proposals out of Journey and page UI", async () => {
-  window.location.hash = "#operations";
+  window.location.hash = "#results";
   vi.stubGlobal("fetch", liveOperationsApiFetch({ includeJourney: false }));
 
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "LIVE 自主增长运行" })).toBeTruthy();
-  expect(screen.getByText("候选仍为 UNVERIFIED")).toBeTruthy();
-  expect(
-    screen.getByText(
-      /服务端尚未创建已验证 ProspectJourney，也未创建专属页面；official evidence proposal 不会被前端升级为客户/,
-    ),
-  ).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /Journey 与页面/ })).toBeNull();
+  expect(await screen.findByRole("heading", { name: "获客进展" })).toBeTruthy();
+  expect(screen.getByText("尚未有验证通过的客户")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /客户与页面/ })).toBeNull();
   expect(screen.queryByRole("link", { name: /新窗口预览/ })).toBeNull();
 });
 
 test("shows a typed Journey API error instead of fake zero-success metrics", async () => {
-  window.location.hash = "#operations";
+  window.location.hash = "#activity";
   const baseFetch = successfulApiFetch();
   vi.stubGlobal(
     "fetch",
@@ -1123,11 +1113,11 @@ test("shows a typed Journey API error instead of fake zero-success metrics", asy
   const alert = await screen.findByRole("alert");
   expect(within(alert).getByText("旅程数据暂不可用")).toBeTruthy();
   expect(within(alert).getByText(/资源不存在、已被组织隔离/)).toBeTruthy();
-  expect(screen.queryByText(/个 MarketExperiment/)).toBeNull();
+  expect(screen.queryByText(/尚未创建实验/)).toBeNull();
 });
 
 test("keeps authorization failure scoped to settings with a recovery action", async () => {
-  window.location.hash = "#autopilot";
+  window.location.hash = "#invest";
   const baseFetch = successfulApiFetch();
   vi.stubGlobal(
     "fetch",
@@ -1186,7 +1176,7 @@ test("logs in with JWT, binds the sole supplier organization, and renders its me
   fireEvent.change(screen.getByLabelText("密码"), { target: { value: "correct-password" } });
   fireEvent.click(screen.getByRole("button", { name: "登录并读取组织" }));
 
-  expect(await screen.findByRole("heading", { name: "AI 经营看板" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "经营结果" })).toBeTruthy();
   expect((screen.getByRole("combobox", { name: /当前组织/ }) as HTMLSelectElement).value).toBe(
     "org-1",
   );
@@ -1254,7 +1244,7 @@ test("requires an explicit organization choice when a user belongs to multiple s
   fireEvent.change(organizationSelect, { target: { value: "org-2" } });
   fireEvent.click(screen.getByRole("button", { name: "进入组织控制台" }));
 
-  expect(await screen.findByRole("heading", { name: "AI 经营看板" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "经营结果" })).toBeTruthy();
   expect((screen.getByRole("combobox", { name: /当前组织/ }) as HTMLSelectElement).value).toBe(
     "org-2",
   );
@@ -1262,7 +1252,7 @@ test("requires an explicit organization choice when a user belongs to multiple s
 });
 
 test("saves a Mandate draft, authorizes start once, and polls the persisted command", async () => {
-  window.location.hash = "#autopilot";
+  window.location.hash = "#invest";
   const baseFetch = successfulApiFetch();
   const writes: Array<{ path: string; method: string; headers: Headers; body: unknown }> = [];
   const command = {
@@ -1348,7 +1338,7 @@ test("saves a Mandate draft, authorizes start once, and polls the persisted comm
 
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "编辑 Mandate v1 草案" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "编辑授权 v1 草案" })).toBeTruthy();
   fireEvent.change(screen.getByLabelText("每日触达上限"), { target: { value: "6" } });
   fireEvent.change(screen.getByLabelText("总预算"), { target: { value: "360" } });
   fireEvent.click(screen.getByRole("button", { name: "授权并启动" }));
@@ -1378,7 +1368,7 @@ test("saves a Mandate draft, authorizes start once, and polls the persisted comm
 });
 
 test("starts LIVE read-only research once through an independent lineage and keeps DRY_RUN untouched", async () => {
-  window.location.hash = "#autopilot";
+  window.location.hash = "#invest";
   const baseFetch = successfulApiFetch();
   const writes: Array<{ path: string; method: string; headers: Headers; body: unknown }> = [];
   let releaseAuthorization: () => void = () => undefined;
@@ -1451,22 +1441,22 @@ test("starts LIVE read-only research once through an independent lineage and kee
 
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "独立的真实公开信息研究" })).toBeTruthy();
-  expect(screen.getByText(/只启动九岗位团队的真实公开企业信息研究/)).toBeTruthy();
-  expect(screen.getByText("发送额度 0，允许渠道 0")).toBeTruthy();
-  const button = screen.getByRole("button", { name: "授权并启动 LIVE 只读研究" });
+  expect(await screen.findByRole("heading", { name: "客户研究（只读）" })).toBeTruthy();
+  expect(screen.getByText(/启动 AI 团队做公开企业信息研究/)).toBeTruthy();
+  expect(screen.getByText("仅研究，不发送、不建渠道")).toBeTruthy();
+  const button = screen.getByRole("button", { name: "授权并启动研究" });
   fireEvent.click(button);
   fireEvent.click(button);
 
-  expect(await screen.findByText(/正在授权独立 LIVE 只读研究链/)).toBeTruthy();
+  expect(await screen.findByText(/正在授权只读研究/)).toBeTruthy();
   expect((button as HTMLButtonElement).disabled).toBe(true);
   releaseAuthorization();
   const success = await screen.findByText(
-    "LIVE 只读研究已启动；客户侧发送仍为零，DRY_RUN 数据未被升级或复用。",
+    "只读研究已启动；客户侧发送仍为零，数据不会被升级为获客授权。",
   );
   await waitFor(() => expect(document.activeElement).toBe(success));
   expect((button as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByText(/AGENT_LED_LIVE_RESEARCH_V2 · Binding/)).toBeTruthy();
+  expect(screen.getByText(/AGENT_LED_LIVE_RESEARCH_V2 · 运行任务/)).toBeTruthy();
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
     path: "/api/v1/growth/growth-mandates/live-mandate-1/authorize-live-research",
@@ -1480,7 +1470,7 @@ test("starts LIVE read-only research once through an independent lineage and kee
 });
 
 test("creates a new LIVE research draft after the retired legacy mandate", async () => {
-  window.location.hash = "#autopilot";
+  window.location.hash = "#invest";
   const baseFetch = successfulApiFetch();
   const writes: Array<{ path: string; method: string; headers: Headers; body: unknown }> = [];
   let draftCreated = false;
@@ -1539,11 +1529,11 @@ test("creates a new LIVE research draft after the retired legacy mandate", async
   render(<App />);
 
   const createButton = await screen.findByRole("button", {
-    name: "创建新的 LIVE 研究草案",
+    name: "创建新的研究草案",
   });
   fireEvent.click(createButton);
 
-  expect(await screen.findByRole("button", { name: "授权并启动 LIVE 只读研究" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "授权并启动研究" })).toBeTruthy();
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
     path: "/api/v1/growth/growth-mandates/live-mandate-1/versions",
@@ -1556,7 +1546,7 @@ test("creates a new LIVE research draft after the retired legacy mandate", async
 });
 
 test("keeps LIVE research fail-closed and focuses the server error", async () => {
-  window.location.hash = "#autopilot";
+  window.location.hash = "#invest";
   const baseFetch = successfulApiFetch();
   let authorizationCalls = 0;
   vi.stubGlobal(
@@ -1604,7 +1594,7 @@ test("keeps LIVE research fail-closed and focuses the server error", async () =>
 
   render(<App />);
 
-  const button = await screen.findByRole("button", { name: "授权并启动 LIVE 只读研究" });
+  const button = await screen.findByRole("button", { name: "授权并启动研究" });
   fireEvent.click(button);
 
   const alert = await screen.findByRole("alert");
@@ -1615,7 +1605,7 @@ test("keeps LIVE research fail-closed and focuses the server error", async () =>
 });
 
 test("opens a scoped Journey timeline and completes Handoff accept and resolve commands", async () => {
-  window.location.hash = "#handoffs";
+  window.location.hash = "#actions";
   const baseFetch = successfulApiFetch();
   let journeyStatus = "REVIEW";
   let handoffStatus = "OPEN";
@@ -1753,7 +1743,7 @@ test("opens a scoped Journey timeline and completes Handoff accept and resolve c
 });
 
 test("renders the dual-source chains with gate outcomes and evidence refs", async () => {
-  window.location.hash = "#handoffs";
+  window.location.hash = "#actions";
   const baseFetch = successfulApiFetch();
   vi.stubGlobal(
     "fetch",
@@ -1845,7 +1835,7 @@ test("renders the dual-source chains with gate outcomes and evidence refs", asyn
 });
 
 test("renders the LIVE strategy decision section and its empty state", async () => {
-  window.location.hash = "#operations";
+  window.location.hash = "#activity";
   const baseFetch = successfulApiFetch();
   const strategyResponses: Array<{ executionMode: string | null }> = [];
   vi.stubGlobal(
@@ -1875,26 +1865,26 @@ test("renders the LIVE strategy decision section and its empty state", async () 
 
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "AI 经营看板" })).toBeTruthy();
-  expect(await screen.findByRole("heading", { name: "换源、耗尽与歧义的策略决策" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "运行记录" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "研究策略决策" })).toBeTruthy();
   expect(screen.getByText("SOURCE_POLICY_CHANGED")).toBeTruthy();
   expect(screen.getByText("ROUND 2 · RUN FAILED")).toBeTruthy();
   expect(screen.getByText(/sha256:7{11}…7{7}/)).toBeTruthy();
   expect(screen.getByText(/2026年8月9日/)).toBeTruthy();
-  expect(screen.queryByText(/当前研究轮次已完结或尚未进入 LIVE/)).toBeNull();
+  expect(screen.queryByText(/当前研究轮次已完结或尚未开始/)).toBeNull();
   expect(strategyResponses).toContainEqual({ executionMode: "DRY_RUN" });
 });
 
 test("shows the strategy section empty state when no LIVE decision exists", async () => {
-  window.location.hash = "#operations";
+  window.location.hash = "#activity";
   const fetchMock = successfulApiFetch();
   vi.stubGlobal("fetch", fetchMock);
 
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "AI 经营看板" })).toBeTruthy();
-  expect(await screen.findByRole("heading", { name: "换源、耗尽与歧义的策略决策" })).toBeTruthy();
-  expect(screen.getByText(/当前研究轮次已完结或尚未进入 LIVE/)).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "运行记录" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "研究策略决策" })).toBeTruthy();
+  expect(screen.getByText(/当前研究轮次已完结或尚未开始/)).toBeTruthy();
   expect(screen.queryByText("ROUND 1 · RUN")).toBeNull();
   expect(screen.queryByText("SOURCE_POLICY_CHANGED")).toBeNull();
 });
