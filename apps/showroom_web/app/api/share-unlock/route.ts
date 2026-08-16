@@ -5,7 +5,7 @@ export async function POST(request: Request) {
   if (typeof token !== "string" || typeof password !== "string")
     return NextResponse.json({ message: "请求无效" }, { status: 400 });
   const upstream = await fetch(`${SERVER_API_BASE}/public/share/${encodeURIComponent(token)}`, {
-    headers: { "X-Page-Password": password },
+    headers: { "X-Page-Password": password, "X-Forwarded-Proto": "https" },
     cache: "no-store",
   });
   const body = await upstream.json().catch(() => ({ message: "验证失败" }));

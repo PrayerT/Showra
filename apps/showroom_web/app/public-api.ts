@@ -120,7 +120,11 @@ export async function fetchPublicPage(
       ? `/public/share/${parts[shareIndex + 1]}`
       : `/public/catalogs/${catalogIndex >= 0 && parts[catalogIndex + 1] ? parts[catalogIndex + 1] : process.env.SHOWRA_DEFAULT_CATALOG_SLUG || "jiaguang"}`;
   try {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = {
+      // Internal Catalog API forces HTTPS via SECURE_SSL_REDIRECT and trusts
+      // SECURE_PROXY_SSL_HEADER; mark the trusted podman-network hop secure.
+      "X-Forwarded-Proto": "https",
+    };
     if (password) headers["X-Page-Password"] = password;
     if (accessToken) headers["X-Page-Access-Token"] = accessToken;
     const query = language ? `?lang=${encodeURIComponent(language)}` : "";

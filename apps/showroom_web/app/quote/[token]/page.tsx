@@ -20,6 +20,7 @@ export default async function QuotePage({
   const { lang } = await searchParams;
   const response = await fetch(`${SERVER_API_BASE}/public/quotes/${encodeURIComponent(token)}`, {
     cache: "no-store",
+    headers: { "X-Forwarded-Proto": "https" },
   });
   if (response.status === 404) notFound();
   if (!response.ok) {

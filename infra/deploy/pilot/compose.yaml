@@ -61,6 +61,11 @@ services:
   showroom-web:
     image: showra/showroom-web:pilot-arm64
     restart: always
+    environment:
+      # SSR server components fetch the Catalog public API directly over the
+      # podman network (no edge hop), so point them at catalog-api and mark the
+      # hop secure to bypass SECURE_SSL_REDIRECT.
+      SHOWRA_API_BASE_URL: http://catalog-api:8000/api/v1
 
   admin-web:
     image: showra/admin-web:pilot-arm64

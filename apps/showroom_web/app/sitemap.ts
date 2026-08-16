@@ -12,6 +12,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const response = await fetch(`${SERVER_API_BASE}/public/catalogs`, {
       cache: "no-store",
+      headers: { "X-Forwarded-Proto": "https" },
     });
     if (!response.ok) return marketingPages;
     const pages: Array<{
