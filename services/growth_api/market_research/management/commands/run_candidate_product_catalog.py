@@ -16,6 +16,7 @@ from uuid import UUID
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
+from growth_runtime.spu_selection import generate_spu_selection
 from market_research.models import LiveShadowStudy, SearchCandidateObservation
 from portfolio.contracts import CatalogPublicationStatus
 from portfolio.http_gateway import catalog_portfolio_gateway_from_settings
@@ -84,13 +85,40 @@ class Command(BaseCommand):
                 limit=60,
             )
         )
-        snapshot_ids = tuple(
-            str(item.snapshot_id)
-            for item in index.products
+        active_products = tuple(
+            item for item in index.products
             if item.status is CatalogPublicationStatus.PUBLISHED
         )
-        if not snapshot_ids:
+        if not active_products:
             raise CommandError("NO_ACTIVE_PRODUCTS")
+
+        scope = (
+            study.research_scope_document
+            if isinstance(study.research_scope_document, dict)
+            else {}
+        )
+        selection = generate_spu_selection(
+            {
+                "research_scope": scope,
+                "products": [
+                    {
+                        "snapshot_id": str(item.snapshot_id),
+                        "name": item.name,
+                        "category": item.category or "未分类",
+                        "model_number": item.model_number or "",
+                    }
+                    for item in active_products
+                ],
+            }
+        )
+        snapshot_ids = tuple(selection["selected_snapshot_ids"])
+        if not snapshot_ids:
+            frozen_ref = str(scope.get("product_snapshot_ref") or "").strip()
+            snapshot_ids = (frozen_ref,) if frozen_ref else tuple(
+                str(item.snapshot_id) for item in active_products
+            )
+        if not snapshot_ids:
+            raise CommandError("SPU_SELECTION_EMPTY")
 
         digest = hashlib.sha256(
             f"product-catalog-v1:{organization_uuid}:{candidate_uuid}:"
@@ -128,6 +156,10 @@ class Command(BaseCommand):
             "content_hash": result.content_hash,
             "product_count": result.product_count,
             "recipient_name": recipient_name,
+            "selection_rationale": selection["rationale"],
+            "model_provider": selection["model_provider"],
+            "model_name": selection["model_name"],
+            "model_request_count": selection["model_request_count"],
             "customer_side_effect_count": 0,
             "provider_send_count": 0,
         }
