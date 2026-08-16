@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 19:55 CST（UTC+08:00）
+更新时间：2026-08-16 20:05 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,8 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：选品口径改为「应用驱动」）把 agent 选品从「只精确匹配产品词」改为「锚定产品词精确匹配 + 纳入应用词相关 + 排除无关」（commit `dea6631`），并加固输出鲁棒性（`retries=2`、max_tokens=512、确定性序号去重/越界过滤，commit `c387b3a`）。ECS 复验：海昌新材出页，agent 从 54 个候选中选出 **16 个**（`粉末冶金内外转子组件`（锚定，序号 46）+ 15 个 `齿轮泵与转子样件`，全部 `sintered-pump-rotors` 类别），rationale 明确排除滑动轴承/传动齿轮（与产品词、应用词均无关）；产出 **`e67112d7-7c12-4ec3-a43b-c243197457a5`（READY，16 产品，`/s/NvRUkNgmLaA2p3o6tdZ-bYNkQdnviEW_3YnpWnVdaH0`）**，`provider_send=0 customer_side_effect=0`。选品粒度=应用词维度的产品族，正是「专属图册」正确口径。
 
 - 2026-08-16（续接：SPU 由 agent 自动选择，不再整库 dump）甲方进一步明确：图册里的 SPU 应由 agent 自动选择（不是把工厂 54 个 ACTIVE 产品整库塞进去），再走图册流水线出「专属图册」。本轮 1 个提交（commit `fb8a93b`）：新增 `growth_runtime/spu_selection.py`（`SpuSelectionDecisionV1` 结构化输出：只返回候选序号 + rationale；`generate_spu_selection` 经真实模型选品），并把 `run_candidate_product_catalog` 改为「研究范围(product_terms/application_terms/scenario/target_account_type) + 候选产品列表 → agent 选品 → 出图册」。ECS 复验：海昌新材 `1488edee` 出页，1 次真实 `qwen-plus` 选品调用，**agent 从 54 个候选中只选了 `粉末冶金内外转子组件 PM-GEROTOR-001`（序号 46，唯一精确匹配「粉末冶金内外转子/油泵」），rationale 明确把「齿轮泵与转子样件 P-*」判为次相关、轴承/传动齿轮判为不相关**；产出 **`3a9bde8d-7052-41b7-9c95-adfed3b3561a`（READY，1 个产品，`/s/IyEkd25zEgismA971O0P5HNjLh35RXbSPDDERprA1Bc`）**，`provider_send=0 customer_side_effect=0`。选品粒度（仅精确匹配 vs 含应用相关）是 agent 指令可调参数。修复部署链路：`podman load` 短名镜像落 `<none>`，须按 config 哈希 `podman tag <id> docker.io/… localhost/…`。
 
