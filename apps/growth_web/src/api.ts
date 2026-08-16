@@ -224,7 +224,7 @@ export interface TeamRun {
   outcome: string;
   usage: Record<string, unknown>;
   recovery_count: number;
-  result_refs: Record<string, unknown>;
+  result_refs: string[];
   error_code: string | null;
   deadline_at: string;
   started_at: string | null;

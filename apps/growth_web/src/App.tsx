@@ -3468,14 +3468,15 @@ function RunHistoryPage({
   );
 }
 
-function pageRefsFromRun(run: TeamRun | undefined): string[] {
+function pageVersionIdsFromRun(run: TeamRun | undefined): string[] {
   if (!run) return [];
-  const refs = run.result_refs as unknown;
-  if (!Array.isArray(refs)) return [];
-  return refs.filter(
-    (r): r is string =>
-      typeof r === "string" && /page|preview|catalog|materialization|personalized/i.test(r),
-  );
+  const ids: string[] = [];
+  for (const ref of run.result_refs) {
+    if (ref.startsWith("personalized-page-version:")) {
+      ids.push(ref.slice("personalized-page-version:".length));
+    }
+  }
+  return ids;
 }
 
 function runConclusionText(run: TeamRun | undefined, producedPage: boolean): string {
@@ -3513,12 +3514,16 @@ function RunDetailPage({
   }, [runId]);
 
   const run = control.kind === "ready" ? control.data.teamRuns.find((r) => r.id === runId) : undefined;
-  const pageRefs = pageRefsFromRun(run);
-  const producedPage = pageRefs.length > 0;
+  const pageVersionIds = pageVersionIdsFromRun(run);
+  const producedPage = pageVersionIds.length > 0;
 
   const catalogJourneys =
     journeys.kind === "ready"
-      ? journeys.data.journeys.filter((j) => j.personalized_page_version_id !== null)
+      ? journeys.data.journeys.filter(
+          (j) =>
+            j.personalized_page_version_id !== null &&
+            pageVersionIds.includes(j.personalized_page_version_id),
+        )
       : [];
 
   return (

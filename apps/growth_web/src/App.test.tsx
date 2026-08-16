@@ -349,7 +349,7 @@ function successfulApiFetch() {
           outcome: "PROGRESSED",
           usage: { external_side_effect_count: 0, initial_delivery_count: 6 },
           recovery_count: 1,
-          result_refs: {},
+          result_refs: [],
           error_code: null,
           deadline_at: "2026-08-06T04:00:00Z",
           started_at: "2026-08-06T01:00:00Z",
