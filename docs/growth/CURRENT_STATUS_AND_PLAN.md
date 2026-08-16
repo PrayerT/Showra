@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 18:15 CST（UTC+08:00）
+更新时间：2026-08-16 19:30 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,8 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：出页改为「产品图册」——甲方口径纠正）甲方指出此前出页产出的是「研究预览」（单产品 +「上传图纸」+ UNKNOWN 内部审核披露），而真正的外发落地页应是「经过筛选后的产品图册」（多产品目录 + 产品图/规格 +「浏览推荐产品」）。根因：Growth 出页接通的是 `create_direct_research_preview`（定位即候选企业研究预览），而「产品图册」是 Catalog 原生 `SharePage`（TARGETED + 多 `page_products`），两者此前未打通。本轮 1 个提交（commit `e0c18e6`）：(a) Catalog 新增 S2S `catalog/growth-product-catalogs`（`GrowthProductCatalogCreateView`，contract 3.0）：收 `recipient_name` + `product_snapshot_ids` 列表，校验 ACTIVE/非 demo，建 TARGETED `SharePage`（直接 PUBLISHED）+ N `SharePageProduct` + `ShareLink`，配置「产品选集/浏览推荐产品」；(b) Growth 新增 `ProductCatalogCreateRequest/ProductCatalogVersionResult` 契约 + `CatalogShowraPageProvider.create_product_catalog` + 命令 `run_candidate_product_catalog`（经 `fetch_portfolio_page` 取工厂 ACTIVE 最新快照，出成图册）。ECS 复验：海昌新材 `1488edee` 出页 → **`17340c87-be6a-4bdb-912f-736d67dba61f`（READY，54 个 ACTIVE 产品，受控链接 `/s/z7qP22RTUmmNZwfGBdDYB1YbR1Z2ecm6QBkwHHPUfSY`）**，页面正确渲染为「PRODUCT COLLECTION · 54 已审核产品」图册（滑动轴承/齿轮泵/传动齿轮等 + 产品示意图 + MOQ/交期 +「加入采购清单」），`provider_send=0 customer_side_effect=0`。修复部署链路：`podman load` 会把短名镜像落到 `localhost/` 而 `podman-compose` 解析 `docker.io/`，旧 tag 覆盖新镜像；需 `podman tag localhost/showra/X:pilot-arm64 docker.io/showra/X:pilot-arm64` 再 up。
 
 - 2026-08-16（续接：出页页面可访问修复——Showroom SSR 内网路由）出页的 READY 页在 `showra.yisuitec.com/s/<token>` 打开时显示「服务暂时不可用」，根因是 Showroom（Next.js SSR）服务端 fetch Catalog 公共 API 时：(a) `SHOWRA_API_BASE_URL` 未设，默认 `127.0.0.1:8000`（容器自身，无 Catalog）；(b) 即使指向 `catalog-api:8000`，Catalog 的 `SECURE_SSL_REDIRECT=True` 会把无 `X-Forwarded-Proto: https` 的内网请求 301 到 `https://catalog-api:8000`（内网无 TLS）→ SSR fetch 抛错 → 前端降级为 `unavailable`。修复（commit `cd8f043`）：(a) 4 处服务端 fetch（`public-api.ts` `fetchPublicPage`、`quote/[token]/page.tsx`、`sitemap.ts`、`api/share-unlock/route.ts`）统一加 `X-Forwarded-Proto: https` 头（与 growth-api 页 provider 同模式）；(b) compose `showroom-web` 加 `SHOWRA_API_BASE_URL: http://catalog-api:8000/api/v1`。重建 showroom-web ARM64、OSS 上传、云助手改 compose.yaml + `podman-compose up -d showroom-web`。复验：`/s/3nBXlsyuNtykBFfkvqhdGYCVfgA_SvqnQjhN312xVHY` 现返回 HTTP 200 + 完整落地页正文（标题「扬州海昌新材股份有限公司 · 粉末冶金内外转子组件」、CTA「上传图纸进行技术确认」、三项 UNKNOWN 披露），页面大小 11375→27735 bytes。
 
