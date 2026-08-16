@@ -131,10 +131,10 @@ const pageTitles: Record<MainPage, { eyebrow: string; title: string }> = {
 
 const statusLabels: Record<string, string> = {
   ACTIVE: "运行中",
-  ACCEPTED: "已接管",
+  ACCEPTED: "处理中",
   BLOCKED: "已阻断",
   CANCELLED: "已取消",
-  CHANNEL_READY: "渠道就绪",
+  CHANNEL_READY: "渠道已就绪",
   CLOSED_NOT_CONVERTED: "未成交关闭",
   CLOSED_NO_RESPONSE: "无响应关闭",
   COMPLETED: "已完成",
@@ -145,29 +145,29 @@ const statusLabels: Record<string, string> = {
   DISCOVERED: "已发现",
   DO_NOT_CONTACT: "禁止联系",
   DRAFT: "草案",
-  ELIGIBLE: "门槛通过",
+  ELIGIBLE: "已达标",
   ENGAGED: "已互动",
   ENRICHING: "正在补充信息",
   EVALUATING: "评估中",
   EXCLUDED: "已排除",
   FAILED: "失败",
   HANDOFF: "已转人工",
-  INCONCLUSIVE: "证据不足",
+  INCONCLUSIVE: "信息不足",
   INVALIDATED: "已失效",
-  ITERATE: "迭代",
-  ITERATING: "正在迭代",
+  ITERATE: "调整策略",
+  ITERATING: "调整策略中",
   NOT_READY: "未就绪",
-  OPEN: "待接管",
+  OPEN: "待处理",
   PAGE_READY: "页面就绪",
   PAUSED: "已暂停",
   PLANNED: "已规划",
-  PROMOTED: "已转正",
-  PROMOTE: "转正",
+  PROMOTED: "已推广",
+  PROMOTE: "开始推广",
   QUEUED: "排队中",
   READY: "就绪",
-  RAMPING: "受控爬坡",
+  RAMPING: "推广中",
   REVIEW: "待复核",
-  REVIEW_REQUIRED: "关键项待确认",
+  REVIEW_REQUIRED: "待补充",
   RESOLVED: "已解决",
   RUNNING: "执行中",
   SCREENING: "正在筛选",
@@ -175,7 +175,7 @@ const statusLabels: Record<string, string> = {
   STOPPED: "已停止",
   STOP: "停止",
   SUCCEEDED: "成功",
-  SUPPRESSED: "已抑制",
+  SUPPRESSED: "已停止联系",
   THROTTLED: "已节流",
   RETIRED: "已退休",
 };
@@ -185,29 +185,29 @@ const graduationDecisionKinds: Array<{
   title: string;
   explanation: string;
 }> = [
-  { kind: "PROMOTE", title: "转正", explanation: "门槛与有效业务结果均通过" },
-  { kind: "ITERATE", title: "迭代", explanation: "有深度行为，但不足以证明有效互动" },
-  { kind: "STOP", title: "停止", explanation: "风险越界或窗口结束且没有有效结果" },
-  { kind: "INCONCLUSIVE", title: "证据不足", explanation: "样本或评估窗口尚不满足最低门槛" },
-  { kind: "REVIEW", title: "人工复核", explanation: "范围外扩、关键未知或影响无法安全判断" },
+  { kind: "PROMOTE", title: "开始推广", explanation: "条件达标且有实际成交" },
+  { kind: "ITERATE", title: "调整策略", explanation: "有互动但还不足以证明有效" },
+  { kind: "STOP", title: "停止", explanation: "风险过高或时间窗口已结束" },
+  { kind: "INCONCLUSIVE", title: "信息不足", explanation: "数据还不足以判断" },
+  { kind: "REVIEW", title: "人工复核", explanation: "超出范围或信息不足，需人工判断" },
 ];
 
 const handoffTypeLabels: Record<string, string> = {
-  ACCOUNT_REVIEW: "企业主体复核",
-  DATA_REVIEW: "数据复核",
-  GRADUATION_REVIEW: "实验转正复核",
+  ACCOUNT_REVIEW: "企业信息核实",
+  DATA_REVIEW: "数据核实",
+  GRADUATION_REVIEW: "推广复核",
   INQUIRY: "客户询价",
-  POLICY_REVIEW: "策略复核",
+  POLICY_REVIEW: "策略核实",
   REPLY: "客户回复",
   SALES_OPPORTUNITY: "销售机会",
   SAMPLE_REQUEST: "索样请求",
-  TECHNICAL_REVIEW: "技术复核",
+  TECHNICAL_REVIEW: "技术核实",
 };
 
 const readinessLabels: Record<string, string> = {
-  READY: "可进入机会研究",
-  REVIEW_REQUIRED: "关键项待确认",
-  NOT_READY: "本轮不推广",
+  READY: "可以推广",
+  REVIEW_REQUIRED: "待补充信息",
+  NOT_READY: "暂不推广",
 };
 
 const salesHandoffTypes = new Set(["REPLY", "INQUIRY", "SAMPLE_REQUEST", "SALES_OPPORTUNITY"]);
@@ -299,14 +299,6 @@ function statusTone(value?: string | null): string {
     return "danger";
   }
   return "neutral";
-}
-
-function reasonCodes(hypothesis: ProductMarketHypothesis | null): string[] {
-  if (!hypothesis) return [];
-  const value = hypothesis.selection_rationale.reason_codes;
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
 }
 
 function stringFromRecord(record: Record<string, unknown>, keys: string[]): string | null {
@@ -1262,9 +1254,7 @@ function MandateWritePanel({
         </p>
       )}
       {command && (
-        <p className="command-receipt">
-          Command {compactRef(command.id, 12)} · {command.command_type} · {command.status}
-        </p>
+        <p className="command-receipt">启动命令已提交</p>
       )}
 
       <section
@@ -1383,11 +1373,7 @@ function MandateWritePanel({
           </p>
         )}
         {liveCommand && liveReceipt && (
-          <p className="command-receipt">
-            {liveReceipt.runtimeLane} · 运行任务 {compactRef(liveReceipt.bindingId, 12)} · 运行{" "}
-            {compactRef(liveReceipt.teamRunRef, 16)} · Command {compactRef(liveCommand.id, 12)} ·{" "}
-            {liveCommand.status}
-          </p>
+          <p className="command-receipt">研究启动命令已提交</p>
         )}
       </section>
     </section>
@@ -1535,7 +1521,7 @@ function InvestmentPage({
                   <MailCheck size={20} aria-hidden="true" />
                 </div>
                 <h3>渠道与频率</h3>
-                <p>评分不会覆盖渠道、频率、退订或 Claim 审计。</p>
+                <p>评分不会绕过渠道、频率、退订或卖点审核。</p>
                 <dl className="compact-definitions">
                   <div>
                     <dt>允许渠道</dt>
@@ -1567,15 +1553,15 @@ function InvestmentPage({
                     </dd>
                   </div>
                   <div>
-                    <dt>实验上限</dt>
+                    <dt>测试预算上限</dt>
                     <dd>{formatMoney(mandate.experiment_budget_cap)}</dd>
                   </div>
                   <div>
-                    <dt>自动创建实验</dt>
+                    <dt>自动开始测试</dt>
                     <dd>{mandate.allow_auto_create_experiment ? "允许" : "不允许"}</dd>
                   </div>
                   <div>
-                    <dt>同范围自动转正</dt>
+                    <dt>同范围自动开始推广</dt>
                     <dd>{mandate.allow_auto_promote ? "允许" : "需复核"}</dd>
                   </div>
                 </dl>
@@ -1604,12 +1590,6 @@ function InvestmentPage({
                     <dt>最后心跳</dt>
                     <dd>{formatTime(binding.last_heartbeat_at)}</dd>
                   </div>
-                  <div>
-                    <dt>激活代次</dt>
-                    <dd>
-                      epoch {binding.activation_epoch} · generation {binding.generation}
-                    </dd>
-                  </div>
                 </dl>
               ) : (
                 <p className="empty-copy">
@@ -1623,11 +1603,11 @@ function InvestmentPage({
               <ul className="guardrail-list">
                 <li>
                   <ShieldCheck size={18} aria-hidden="true" />
-                  <span>只使用批准 Claim；价格、认证、交期和复杂适配转人工</span>
+                  <span>只使用已审核的卖点；价格、认证、交期和复杂需求转人工</span>
                 </li>
                 <li>
                   <ShieldCheck size={18} aria-hidden="true" />
-                  <span>退订、拒绝或投诉立即停止，抑制优先于任何评分</span>
+                  <span>退订、拒绝或投诉立即停止，且优先于任何评分</span>
                 </li>
                 <li>
                   <ShieldCheck size={18} aria-hidden="true" />
@@ -1644,8 +1624,6 @@ function InvestmentPage({
       )}
 
       <footer className="data-footnote">
-        <span>团队版本：{team.version}</span>
-        <span>角色编制：{team.agent_roster_version}</span>
         <span>授权有效期：{formatTime(mandate?.expires_at)}</span>
       </footer>
     </div>
@@ -1715,7 +1693,7 @@ function ActivityPage({
       <StatePanel
         kind="loading"
         title="正在读取运行记录"
-        message="同步运行场景、产品组合、准备度、机会池和客户旅程。"
+        message="同步产品、推荐方向和客户。"
       />
     );
   }
@@ -1749,7 +1727,7 @@ function ActivityPage({
         <div>
           <p className="section-kicker">当前自主增长运行</p>
           <h2 id="run-title">{dashboard.scenario?.name ?? "自主增长运行"}</h2>
-          <p>AI 在授权范围内自主选择产品—市场组合；未知项和硬门槛不会被综合评分绕过。</p>
+          <p>AI 在授权范围内自主挑选主推方向；信息不足时不会被评分硬凑。</p>
         </div>
         <dl className="run-meta">
           <div>
@@ -1773,12 +1751,12 @@ function ActivityPage({
         <SectionHeading
           id="classification-title"
           kicker="产品组合"
-          title={`${dashboard.product_classification.product_count} 产品准备度`}
+          title={`${dashboard.product_classification.product_count} 个产品`}
           aside={
             <span className="completion-label">
               <CheckCircle2 size={16} aria-hidden="true" />
               {dashboard.product_classification.evaluated_product_count}/
-              {dashboard.product_classification.product_count} 已分类
+              {dashboard.product_classification.product_count} 已评估
             </span>
           }
         />
@@ -1787,25 +1765,25 @@ function ActivityPage({
             <Layers3 size={20} aria-hidden="true" />
             <span>组合产品</span>
             <strong>{dashboard.product_classification.product_count}</strong>
-            <small>冻结索引内唯一产品</small>
+            <small>已同步的产品</small>
           </article>
           <article className="metric-card ready">
             <CheckCircle2 size={20} aria-hidden="true" />
             <span>{readinessLabels.READY}</span>
             <strong>{readiness.get("READY") ?? 0}</strong>
-            <small>通过全部准备度门槛</small>
+            <small>全部条件达标</small>
           </article>
           <article className="metric-card review">
             <CircleAlert size={20} aria-hidden="true" />
             <span>{readinessLabels.REVIEW_REQUIRED}</span>
             <strong>{readiness.get("REVIEW_REQUIRED") ?? 0}</strong>
-            <small>不会自动进入选择</small>
+            <small>暂不自动推广</small>
           </article>
           <article className="metric-card blocked">
             <ShieldCheck size={20} aria-hidden="true" />
             <span>{readinessLabels.NOT_READY}</span>
             <strong>{readiness.get("NOT_READY") ?? 0}</strong>
-            <small>保留结构化排除原因</small>
+            <small>有明确原因</small>
           </article>
         </div>
         <div className="scan-efficiency">
@@ -1821,11 +1799,11 @@ function ActivityPage({
         </div>
       </section>
 
-      <section className="two-column" aria-label="机会选择与机会池">
+      <section className="two-column" aria-label="推荐方向与候选机会">
         <article className="surface-card selection-card">
           <SectionHeading
-            kicker="AI 当前选择"
-            title="产品—市场假设"
+            kicker="AI 当前推荐"
+            title="主推方向"
             aside={<Target size={22} aria-hidden="true" />}
           />
           {selected ? (
@@ -1857,16 +1835,9 @@ function ActivityPage({
               </dl>
               <div className="score-row">
                 <span>
-                  产品—市场评分 <small>仅用于排序，不是采购概率</small>
+                  排序分 <small>只用于排序，不是成交概率</small>
                 </span>
                 <strong>{selected.product_market_score}</strong>
-              </div>
-              <div className="reason-list" aria-label="AI 选择理由">
-                {reasonCodes(selected).length ? (
-                  reasonCodes(selected).map((code) => <span key={code}>{code}</span>)
-                ) : (
-                  <span>暂无机器可读理由码</span>
-                )}
               </div>
               <div className="epistemic-row">
                 <span>
@@ -1884,14 +1855,14 @@ function ActivityPage({
               </div>
             </>
           ) : (
-            <p className="empty-copy">尚无通过确定性服务校验的唯一选择。</p>
+            <p className="empty-copy">还没有确定的推荐方向。</p>
           )}
         </article>
 
         <article className="surface-card backlog-card">
           <SectionHeading
-            kicker="机会池"
-            title={`${dashboard.opportunity_backlog_count} 个可调度机会`}
+            kicker="候选机会"
+            title={`${dashboard.opportunity_backlog_count} 个候选方向`}
             aside={<Clock3 size={22} aria-hidden="true" />}
           />
           <div className="opportunity-list">
@@ -1909,7 +1880,7 @@ function ActivityPage({
                 </div>
               ))
             ) : (
-              <p className="empty-copy">机会池将在 AI 产物通过校验后出现。</p>
+              <p className="empty-copy">候选机会会在 AI 评估后出现。</p>
             )}
           </div>
         </article>
@@ -1919,7 +1890,7 @@ function ActivityPage({
         <SectionHeading
           id="journey-funnel-title"
           kicker="经营链路"
-          title="实验、转正与企业旅程"
+          title="测试、推广与客户"
           aside={
             journeys.kind === "ready" ? (
               <span className="subtle-label">状态投影，不是业务转化率</span>
@@ -1965,13 +1936,12 @@ function ActivityPage({
                 return (
                   <article className="experiment-card" key={experiment.id}>
                     <div>
-                      <span className="mono-label">实验 {experiment.id.slice(0, 8)}</span>
-                      <h3>{selected?.application_scenario ?? "产品—市场实验"}</h3>
+                      <h3>{selected?.application_scenario ?? "主推方向测试"}</h3>
                     </div>
                     <StatusBadge value={experiment.status} />
                     <dl>
                       <div>
-                        <dt>目标样本</dt>
+                        <dt>目标客户数</dt>
                         <dd>{experiment.target_sample_size}</dd>
                       </div>
                       <div>
@@ -1989,7 +1959,7 @@ function ActivityPage({
                     </dl>
                     <div className="graduation-summary">
                       <div>
-                        <span>转正决策</span>
+                        <span>推广决定</span>
                         {graduationDecision ? (
                           <StatusBadge value={graduationDecision.decision} />
                         ) : (
@@ -1998,24 +1968,18 @@ function ActivityPage({
                       </div>
                       {graduationDecision && (
                         <>
-                          <div className="reason-list" aria-label="转正决策原因">
-                            {graduationDecision.reason_codes.map((code) => (
-                              <span key={code}>{code}</span>
-                            ))}
-                          </div>
                           <small>
-                            已触达账户{" "}
+                            已触达{" "}
                             {numberFromRecord(
                               graduationDecision.evidence_summary,
                               "distinct_delivered_account_count",
                             ) ?? 0}
-                            ，有效业务结果{" "}
+                            家，有效结果{" "}
                             {numberFromRecord(
                               graduationDecision.evidence_summary,
                               "qualified_business_outcome_count",
                             ) ?? 0}
-                            ；策略 {graduationDecision.policy_version} · 决策 v
-                            {graduationDecision.decision_version}
+                            个
                           </small>
                         </>
                       )}
@@ -2051,51 +2015,23 @@ function ActivityPage({
             <div className="strategy-head">
               <StatusBadge value={journeys.data.latestStrategy.action} />
               <span className="mono-label">
-                ROUND {journeys.data.latestStrategy.round_number} · RUN{" "}
-                {journeys.data.latestStrategy.run_status}
+                第 {journeys.data.latestStrategy.round_number} 轮
               </span>
             </div>
             <dl className="strategy-meta">
               <div>
-                <dt>决策原因</dt>
-                <dd>
-                  {journeys.data.latestStrategy.reason_codes.length > 0 ? (
-                    <span className="reason-list">
-                      {journeys.data.latestStrategy.reason_codes.map((code) => (
-                        <span key={code}>{code}</span>
-                      ))}
-                    </span>
-                  ) : (
-                    <span className="muted-value">无</span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>换源策略固定</dt>
-                <dd>{compactRef(journeys.data.latestStrategy.next_query_strategy_hash)}</dd>
+                <dt>下一步</dt>
+                <dd>{labelStatus(journeys.data.latestStrategy.action)}</dd>
               </div>
               <div>
                 <dt>下一轮排程</dt>
                 <dd>{formatTime(journeys.data.latestStrategy.next_scheduled_for)}</dd>
               </div>
               <div>
-                <dt>结算时间</dt>
+                <dt>评估时间</dt>
                 <dd>{formatTime(journeys.data.latestStrategy.evaluated_at)}</dd>
               </div>
-              <div>
-                <dt>决策输入哈希</dt>
-                <dd>{compactRef(journeys.data.latestStrategy.decision_input_hash)}</dd>
-              </div>
-              <div>
-                <dt>决策哈希</dt>
-                <dd>{compactRef(journeys.data.latestStrategy.decision_hash)}</dd>
-              </div>
             </dl>
-            <p className="read-only-note">
-              <ShieldCheck size={15} aria-hidden="true" />
-              下一轮只有在策略线匹配该固定哈希与排程时才会触网（SEARCH_STRATEGY_LINEAGE_MISMATCH
-              否则 fail closed）；浏览器不能提交或更改该决策。
-            </p>
           </div>
         )}
       </section>
@@ -2103,8 +2039,8 @@ function ActivityPage({
       <section aria-labelledby="program-title">
         <SectionHeading
           id="program-title"
-          kicker="实验 → 持续项目"
-          title="转正与持续批次"
+          kicker="测试 → 持续推广"
+          title="推广与持续获客"
           aside={
             journeys.kind === "ready" ? (
               <span className="subtle-label">未授权的外发仍保持阻断</span>
@@ -2114,8 +2050,8 @@ function ActivityPage({
         {journeys.kind === "ready" && journeys.data.programs.length === 0 && (
           <StatePanel
             kind="empty"
-            title="尚未形成持续项目"
-            message="只有转正决策真实落库并创建爬坡项目后，才会显示持续经营能力。"
+            title="还没有持续推广的项目"
+            message="测试通过并转为正式推广后，这里会显示持续获客情况。"
           />
         )}
         {journeys.kind === "ready" && journeys.data.programs.length > 0 && (
@@ -2137,41 +2073,11 @@ function ActivityPage({
               const programJourneys = journeys.data.journeys.filter((item) =>
                 programCampaignIds.has(item.campaign_id),
               );
-              const pinnedCampaign = programCampaigns[0];
-              const programMemory =
-                control.kind === "ready"
-                  ? control.data.memories.find(
-                      (memory) =>
-                        memory.scope_type === "GROWTH_PROGRAM" && memory.scope_id === program.id,
-                    )
-                  : undefined;
-              const pinnedMemoryRef = pinnedCampaign
-                ? stringFromRecord(pinnedCampaign.statistics, ["program_memory_ref"])
-                : null;
-              const pinnedMemoryHash = pinnedCampaign
-                ? stringFromRecord(pinnedCampaign.statistics, ["program_memory_content_hash"])
-                : null;
-              const memoryHash = programMemory ? programMemory.content_hash : null;
-              const expectedMemoryRef = programMemory
-                ? `memory-record:${programMemory.id}:v${programMemory.version}`
-                : null;
-              const memoryPinMatches = Boolean(
-                expectedMemoryRef &&
-                pinnedMemoryRef === expectedMemoryRef &&
-                memoryHash &&
-                pinnedMemoryHash === memoryHash,
-              );
-
               return (
                 <article className="program-card" key={program.id}>
                   <header className="program-card-header">
                     <div>
-                      <span className="mono-label">持续项目 {program.id.slice(0, 8)}</span>
-                      <h3>{selected?.application_scenario ?? "已验证产品—市场项目"}</h3>
-                      <p>
-                        来源实验 {program.source_experiment_id.slice(0, 8)} · 方案 v
-                        {program.version}
-                      </p>
+                      <h3>{selected?.application_scenario ?? "已通过验证的主推方向"}</h3>
                     </div>
                     <div className="program-status-stack">
                       <StatusBadge value={program.status} />
@@ -2180,27 +2086,27 @@ function ActivityPage({
 
                   <div className="program-metrics">
                     <div>
-                      <span>转正决策</span>
+                      <span>推广决定</span>
                       <strong>{labelStatus(graduationDecision?.decision)}</strong>
                     </div>
                     <div>
-                      <span>项目预算上限</span>
+                      <span>预算上限</span>
                       <strong>{formatMoney(program.program_budget_cap)}</strong>
                     </div>
                     <div>
-                      <span>转正后批次</span>
+                      <span>推广批次</span>
                       <strong>{programCampaigns.length}</strong>
                     </div>
                     <div>
-                      <span>本批客户</span>
+                      <span>客户</span>
                       <strong>{programJourneys.length}</strong>
                     </div>
                   </div>
 
-                  <div className="campaign-sequence" aria-label="实验到项目批次进度">
+                  <div className="campaign-sequence" aria-label="测试到推广进度">
                     <div className="sequence-node complete">
                       <span>第 1 批</span>
-                      <strong>实验批次</strong>
+                      <strong>测试批次</strong>
                       <small>
                         {sourceCampaigns.length} 批 · {labelStatus(sourceExperiment?.status)}
                       </small>
@@ -2208,11 +2114,11 @@ function ActivityPage({
                     <ArrowRight size={20} aria-hidden="true" />
                     <div className="sequence-node current">
                       <span>第 2 批</span>
-                      <strong>转正后批次</strong>
+                      <strong>推广批次</strong>
                       <small>
                         {programCampaigns.length
                           ? `${programCampaigns.length} 批 · ${labelStatus(programCampaigns[0].status)}`
-                          : "尚未创建，持续运行未获证明"}
+                          : "尚未开始"}
                       </small>
                     </div>
                   </div>
@@ -2226,7 +2132,7 @@ function ActivityPage({
                         return (
                           <div key={campaign.id}>
                             <span>
-                              项目内批次 {campaign.batch_ordinal} · {campaign.id.slice(0, 8)}
+                              第 {campaign.batch_ordinal} 批
                             </span>
                             <strong>
                               {campaignJourneyCount}/{campaign.target_count} 客户 ·{" "}
@@ -2238,40 +2144,6 @@ function ActivityPage({
                     </div>
                   )}
 
-                  <div className="program-lineage-grid">
-                    <div>
-                      <span>转正证据链</span>
-                      <strong>
-                        {graduationDecision?.evidence_ref_count ?? 0} 个证据引用 ·{" "}
-                        {graduationDecision?.result_ref_count ?? 0} 个结果引用
-                      </strong>
-                      <small>
-                        策略输入 {compactRef(graduationDecision?.policy_input_hash)}
-                      </small>
-                    </div>
-                    <div>
-                      <span>冻结方案</span>
-                      <strong>{compactRef(program.validated_playbook_lineage.content_hash)}</strong>
-                      <small>
-                        来源批次{" "}
-                        {program.validated_playbook_lineage.source_campaign_refs.length} 个
-                      </small>
-                    </div>
-                    <div>
-                      <span>项目记忆</span>
-                      <strong>{compactRef(pinnedMemoryRef ?? expectedMemoryRef)}</strong>
-                      <small>
-                        {programMemory
-                          ? `v${programMemory.version} · ${memoryPinMatches ? "批次固定一致" : "固定待核验"}`
-                          : "尚未读取到同范围记忆记录"}
-                      </small>
-                    </div>
-                    <div>
-                      <span>记忆哈希 / 有效期</span>
-                      <strong>{compactRef(pinnedMemoryHash ?? memoryHash)}</strong>
-                      <small>{formatTime(programMemory?.expires_at)}</small>
-                    </div>
-                  </div>
                 </article>
               );
             })}
@@ -2279,21 +2151,18 @@ function ActivityPage({
         )}
 
         {journeys.kind === "ready" && (
-          <div className="decision-matrix" aria-label="五类转正决策观察">
+          <div className="decision-matrix" aria-label="推广决定">
             {graduationDecisionKinds.map(({ kind, title, explanation }) => {
               const matches = journeys.data.graduationDecisions.filter(
                 (decision) => decision.decision === kind,
               );
-              const codes = [...new Set(matches.flatMap((decision) => decision.reason_codes))];
               return (
                 <article key={kind} className={matches.length ? "observed" : undefined}>
                   <div>
-                    <span>{kind}</span>
                     <strong>{title}</strong>
                   </div>
                   <b>{matches.length}</b>
                   <p>{explanation}</p>
-                  <small>{codes.length ? codes.join(" · ") : "当前视图未触发"}</small>
                 </article>
               );
             })}
@@ -2302,133 +2171,45 @@ function ActivityPage({
       </section>
 
       <section aria-labelledby="team-run-title">
-        <SectionHeading
-          id="team-run-title"
-          kicker="公司级 AI 团队"
-          title="运行与产出记录"
-        />
+        <SectionHeading id="team-run-title" kicker="AI 团队" title="最近运行" />
         {control.kind === "loading" && (
           <StatePanel
             kind="loading"
-            title="正在读取团队运行"
-            message="同步运行任务、工作项、产物与记忆。"
+            title="正在读取运行状态"
+            message="同步最近一次运行记录。"
           />
         )}
         {control.kind === "error" && (
           <StatePanel
             kind="error"
-            title="团队运行暂不可确认"
+            title="运行状态暂不可确认"
             message={control.message}
             onRetry={onRetry}
           />
         )}
         {control.kind === "ready" && (
-          <div className="team-operations-grid">
-            <article className="surface-card run-summary-card">
-              <div className="card-title-row">
-                <div className="card-icon">
-                  <Workflow size={20} aria-hidden="true" />
-                </div>
-                <StatusBadge value={control.data.latestTeamRun?.status} />
+          <article className="surface-card run-summary-card">
+            <div className="card-title-row">
+              <div className="card-icon">
+                <Workflow size={20} aria-hidden="true" />
               </div>
-              <h3>当前 / 最近运行</h3>
-              {control.data.latestTeamRun ? (
-                <dl className="compact-definitions">
-                  <div>
-                    <dt>触发</dt>
-                    <dd>{control.data.latestTeamRun.trigger_type}</dd>
-                  </div>
-                  <div>
-                    <dt>结果</dt>
-                    <dd>{control.data.latestTeamRun.outcome || "未形成"}</dd>
-                  </div>
-                  <div>
-                    <dt>恢复计数</dt>
-                    <dd>{control.data.latestTeamRun.recovery_count}</dd>
-                  </div>
-                  <div>
-                    <dt>最后更新</dt>
-                    <dd>{formatTime(control.data.latestTeamRun.updated_at)}</dd>
-                  </div>
-                </dl>
-              ) : (
-                <p className="empty-copy">还没有运行记录；不会伪装为后台持续执行。</p>
-              )}
-            </article>
-            <article className="surface-card role-card">
-              <div className="card-title-row">
-                <div className="card-icon">
-                  <Bot size={20} aria-hidden="true" />
+              <StatusBadge value={control.data.latestTeamRun?.status} />
+            </div>
+            {control.data.latestTeamRun ? (
+              <dl className="compact-definitions">
+                <div>
+                  <dt>最近运行</dt>
+                  <dd>{labelStatus(control.data.latestTeamRun.status)}</dd>
                 </div>
-                <span className="count-label">
-                  {new Set(control.data.workItems.map((item) => item.assigned_role)).size}{" "}
-                  个实际角色
-                </span>
-              </div>
-              <h3>工作项与 AI 产物</h3>
-              {control.data.workItems.length ? (
-                <ul className="role-list">
-                  {control.data.workItems.slice(0, 8).map((item) => {
-                    const artifacts = control.data.artifacts.filter(
-                      (artifact) => artifact.work_item_id === item.id,
-                    );
-                    return (
-                      <li key={item.id}>
-                        <span>
-                          <strong>{item.assigned_role}</strong>
-                          <small>{item.work_type}</small>
-                        </span>
-                        <span>
-                          {artifacts.length} 份产物 · {labelStatus(item.status)}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="empty-copy">本次运行尚无可读取工作项。</p>
-              )}
-            </article>
-            <article className="surface-card memory-card">
-              <div className="card-title-row">
-                <div className="card-icon">
-                  <Database size={20} aria-hidden="true" />
+                <div>
+                  <dt>最后更新</dt>
+                  <dd>{formatTime(control.data.latestTeamRun.updated_at)}</dd>
                 </div>
-                <span className="count-label">{control.data.memories.length} 条记忆</span>
-              </div>
-              <h3>有来源的跨周期上下文</h3>
-              {control.data.memories.length ? (
-                <ul className="memory-list">
-                  {control.data.memories.slice(0, 4).map((memory) => (
-                    <li key={memory.id}>
-                      <span>
-                        <strong>
-                          {memory.memory_type} · v{memory.version}
-                        </strong>
-                        <small>
-                          {memory.scope_type} {memory.scope_id.slice(0, 8)} ·{" "}
-                          {memory.epistemic_classification}
-                        </small>
-                      </span>
-                      <span>
-                        <strong>{compactRef(memory.content_hash)}</strong>
-                        <small>
-                          {memory.source_refs.length} 个来源
-                          {memory.source_refs
-                            .map(sourceRefLabel)
-                            .filter((item): item is string => item !== null)
-                            .slice(0, 1)
-                            .map((item) => ` · ${compactRef(item, 14)}`)}
-                        </small>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="empty-copy">暂无持久记忆；AI 产物不会因此被当作事实。</p>
-              )}
-            </article>
-          </div>
+              </dl>
+            ) : (
+              <p className="empty-copy">还没有运行记录。</p>
+            )}
+          </article>
         )}
       </section>
 
@@ -2609,7 +2390,7 @@ function ResultsPage({
           kicker="验证通过客户"
           title="专属页面"
           aside={
-            <span className="subtle-label">企业硬门槛通过 · {verifiedJourneys.length} 个</span>
+            <span className="subtle-label">必备条件已达标 · {verifiedJourneys.length} 个</span>
           }
         />
         {verifiedJourneys.length === 0 && (
@@ -2627,14 +2408,14 @@ function ResultsPage({
                 <article className="verified-journey-card" key={journey.id}>
                   <div className="verified-journey-card-header">
                     <div>
-                      <p className="section-kicker">企业硬门槛通过</p>
+                      <p className="section-kicker">必备条件已达标</p>
                       <h3>{accountName(journey)}</h3>
                     </div>
                     <StatusBadge value={journey.status} />
                   </div>
                   <dl className="verified-journey-meta">
                     <div>
-                      <dt>发送准备度</dt>
+                      <dt>能否发送</dt>
                       <dd>{labelStatus(journey.delivery_readiness)}</dd>
                     </div>
                     <div>
@@ -2696,18 +2477,18 @@ function ResultsPage({
                 </span>
               )}
             </div>
-            <h3>触达渠道健康度</h3>
+            <h3>发送渠道状态</h3>
             {providerHealth.kind === "loading" && (
               <StatePanel
                 kind="loading"
-                title="正在读取触达渠道健康度"
-                message="同步发送尝试、渠道回执与运行时心跳。"
+                title="正在读取发送渠道状态"
+                message="同步发送情况。"
               />
             )}
             {providerHealth.kind === "error" && (
               <StatePanel
                 kind="error"
-                title="触达渠道健康度暂不可读"
+                title="发送渠道状态暂不可读"
                 message={providerHealth.message}
                 onRetry={onRetry}
               />
@@ -2716,14 +2497,7 @@ function ResultsPage({
               <>
                 <dl className="compact-definitions">
                   <div>
-                    <dt>运行状态</dt>
-                    <dd>
-                      {providerHealth.data.runtime.desired_state ?? "未确认"} /{" "}
-                      {providerHealth.data.runtime.observed_state ?? "未确认"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>最后心跳</dt>
+                    <dt>最近活动</dt>
                     <dd>{formatTime(providerHealth.data.runtime.last_heartbeat_at)}</dd>
                   </div>
                 </dl>
@@ -2759,7 +2533,7 @@ function ResultsPage({
                 )}
                 {providerHealth.data.recent_receipts.length > 0 && (
                   <details className="receipts-details">
-                    <summary>最近渠道回执（{providerHealth.data.recent_receipts.length}）</summary>
+                    <summary>最近发送记录（{providerHealth.data.recent_receipts.length}）</summary>
                     <ul className="receipt-list">
                       {providerHealth.data.recent_receipts.map((receipt) => (
                         <li key={`${receipt.journey_id}-${receipt.attempted_at}`}>
@@ -2889,29 +2663,29 @@ const reviewHandoffTypes = new Set([
 ]);
 
 const handoffResolutionLabels: Record<HandoffResolutionAction, string> = {
-  RESUME_SCREENING: "信息已确认，继续筛选",
-  EXCLUDE: "确认不适配，排除企业",
-  CONVERT: "标记为已转化",
-  CLOSE_NOT_CONVERTED: "关闭，未转化",
+  RESUME_SCREENING: "信息已确认，继续跟进",
+  EXCLUDE: "确认不适合，排除",
+  CONVERT: "标记为已成交",
+  CLOSE_NOT_CONVERTED: "关闭，未成交",
 };
 
 const timelineTypeLabels: Record<string, string> = {
-  AUDIT_EVENT: "审计记录",
-  BUDGET_RESERVATION: "预算预留",
-  CHANNEL_ENDPOINT: "企业渠道",
-  DELIVERY_ATTEMPT: "发送尝试",
-  ENGAGEMENT_EVENT: "客户行为",
-  EVIDENCE: "外部证据",
-  FOLLOWUP_SCHEDULE: "跟进计划",
-  FREQUENCY_RESERVATION: "频率预留",
-  GATE_RESULT: "硬门槛",
-  HANDOFF: "人工接管",
-  JOURNEY: "旅程状态",
-  MESSAGE_VERSION: "消息版本",
+  AUDIT_EVENT: "操作记录",
+  BUDGET_RESERVATION: "预算占用",
+  CHANNEL_ENDPOINT: "渠道",
+  DELIVERY_ATTEMPT: "发送",
+  ENGAGEMENT_EVENT: "客户动作",
+  EVIDENCE: "证据",
+  FOLLOWUP_SCHEDULE: "跟进",
+  FREQUENCY_RESERVATION: "频率限制",
+  GATE_RESULT: "必备条件",
+  HANDOFF: "人工处理",
+  JOURNEY: "客户状态",
+  MESSAGE_VERSION: "消息",
   PAGE_VERSION: "Showra 页面",
-  POLICY_DECISION: "策略决策",
-  SCORE_COMPONENT: "排序评分",
-  STOP_LATCH: "自动化停止锁",
+  POLICY_DECISION: "策略判断",
+  SCORE_COMPONENT: "排序分",
+  STOP_LATCH: "自动停止",
 };
 
 function handoffScope(handoff: Handoff): JourneyScope {
@@ -3010,7 +2784,7 @@ function EvidenceChainSection({ detail }: { detail: ProspectJourneyDetail }) {
             <h3>{chain.title}</h3>
           </div>
           {chain.gates.length > 0 && (
-            <div className="chain-gates" aria-label={`${chain.kicker}硬门槛结果`}>
+            <div className="chain-gates" aria-label={`${chain.kicker}必备条件结果`}>
               {chain.gates.map((gate) => (
                 <div className="gate-row" key={String(gate.id ?? gate.input_hash ?? "gate")}>
                   <div className="gate-row-head">
@@ -3237,7 +3011,7 @@ function JourneyInspectionPanel({
               </dd>
             </div>
             <div>
-              <dt>企业硬门槛</dt>
+              <dt>必备条件</dt>
               <dd>{state.data.detail.account_gate_status}</dd>
             </div>
             <div>
@@ -3247,7 +3021,7 @@ function JourneyInspectionPanel({
               </dd>
             </div>
             <div>
-              <dt>发送准备度</dt>
+              <dt>能否发送</dt>
               <dd>{labelStatus(state.data.detail.delivery_readiness)}</dd>
             </div>
             <div>
@@ -3283,7 +3057,7 @@ function JourneyInspectionPanel({
           <div className="journey-timeline-block">
             <div>
               <p className="section-kicker">持久时间线</p>
-              <h3>从发现到接管的服务端记录</h3>
+              <h3>从发现到处理的服务端记录</h3>
             </div>
             {state.data.timeline.length === 0 ? (
               <p className="empty-copy">当前客户没有可展示的时间线记录。</p>
@@ -3443,7 +3217,7 @@ function ActionsPage({
     setPendingHandoffId(handoff.id);
     setCommandNotice({
       kind: "busy",
-      message: action ? "正在提交解决命令…" : "正在接受接管任务…",
+      message: action ? "正在提交处理…" : "正在处理…",
     });
 
     void (async () => {
@@ -3473,8 +3247,8 @@ function ActionsPage({
           message: response.replayed
             ? `${account}：已恢复同一幂等命令的服务端结果。`
             : action
-              ? `${account}：接管任务已按“${handoffResolutionLabels[action]}”解决。`
-              : `${account}：接管任务已分配给当前成员。`,
+              ? `${account}：任务已按“${handoffResolutionLabels[action]}”处理。`
+              : `${account}：任务已分配给你。`,
         });
         if (selectedJourney && response.journey?.id === selectedJourney.journeyId) {
           void loadInspection(selectedJourney);
@@ -3492,7 +3266,7 @@ function ActionsPage({
     return (
       <StatePanel
         kind="loading"
-        title="正在读取接管任务"
+        title="正在读取待处理任务"
         message="只加载客户机会和可行动业务例外。"
       />
     );
@@ -3501,7 +3275,7 @@ function ActionsPage({
     return (
       <StatePanel
         kind="error"
-        title="接管中心暂不可用"
+        title="待处理列表暂不可用"
         message={journeys.message}
         onRetry={onRetry}
       />
@@ -3547,10 +3321,10 @@ function ActionsPage({
         <SectionHeading
           id="handoff-list-title"
           kicker="待我处理"
-          title="接管队列"
-          aside={<span className="subtle-label">读取真实接管状态</span>}
+          title="待处理列表"
+          aside={<span className="subtle-label">读取待处理状态</span>}
         />
-        <div className="filter-tabs" role="group" aria-label="筛选接管任务">
+        <div className="filter-tabs" role="group" aria-label="筛选待处理任务">
           {(
             [
               ["ACTIONABLE", "待处理"],
@@ -3594,7 +3368,7 @@ function ActionsPage({
         {filtered.length === 0 ? (
           <StatePanel
             kind="empty"
-            title="当前筛选下没有接管任务"
+            title="当前没有待处理的任务"
             message="这是 API 返回的空态，不表示系统已产生客户互动或完成处理。"
           />
         ) : (
@@ -3627,7 +3401,7 @@ function ActionsPage({
                       </div>
                       <StatusBadge value={handoff.status} />
                     </div>
-                    <div className="reason-list" aria-label="接管原因码">
+                    <div className="reason-list" aria-label="原因">
                       {handoff.reason_codes.length ? (
                         handoff.reason_codes.map((code) => <span key={code}>{code}</span>)
                       ) : (
@@ -3640,7 +3414,7 @@ function ActionsPage({
                         <dd>{handoff.priority}</dd>
                       </div>
                       <div>
-                        <dt>企业门槛</dt>
+                        <dt>验证情况</dt>
                         <dd>{journey?.account_gate_status ?? "未确认"}</dd>
                       </div>
                       <div>
@@ -3654,7 +3428,7 @@ function ActionsPage({
                     </dl>
                     <p className="read-only-note">
                       <ShieldCheck size={15} aria-hidden="true" />
-                      接管状态来自服务端；本页不会在没有成功命令回执时显示“已处理”。
+                      状态来自服务端；没有服务端确认不会显示已处理。
                     </p>
                     <div className="handoff-actions">
                       <button
@@ -3672,11 +3446,11 @@ function ActionsPage({
                       </button>
 
                       {!canHandle && (
-                        <span className="action-guidance">当前角色没有接管写权限。</span>
+                        <span className="action-guidance">当前账号没有处理权限。</span>
                       )}
                       {canHandle && handoff.handoff_type === "GRADUATION_REVIEW" && (
                         <span className="action-guidance warning">
-                          实验转正必须走专用 graduation-review 命令；当前后端尚未提供该路由。
+                          这类复核暂不支持在线处理。
                         </span>
                       )}
                       {canHandle &&
@@ -3691,14 +3465,14 @@ function ActionsPage({
                             {commandPending && (
                               <RefreshCw className="spinning" size={17} aria-hidden="true" />
                             )}
-                            {commandPending ? "正在接受" : "接受接管"}
+                            {commandPending ? "正在处理" : "我来处理"}
                           </button>
                         )}
                       {canHandle &&
                         handoff.status === "ACCEPTED" &&
                         handoff.handoff_type !== "GRADUATION_REVIEW" &&
                         !assignedToCurrentUser && (
-                          <span className="action-guidance">该任务已由其他组织成员接管。</span>
+                          <span className="action-guidance">该任务已由其他成员处理。</span>
                         )}
                       {canHandle &&
                         handoff.status === "ACCEPTED" &&
@@ -3733,7 +3507,7 @@ function ActionsPage({
                               {commandPending && (
                                 <RefreshCw className="spinning" size={17} aria-hidden="true" />
                               )}
-                              {commandPending ? "正在解决" : "确认解决"}
+                              {commandPending ? "正在处理" : "确认处理"}
                             </button>
                           </div>
                         )}
@@ -3765,7 +3539,7 @@ function ActionsPage({
           <PauseCircle size={21} aria-hidden="true" />
           <span>
             <strong>回复、询价和索样</strong>
-            <small>停止相关自动跟进并创建销售接管</small>
+            <small>停止自动跟进，转给人工</small>
           </span>
         </div>
         <ArrowRight size={18} aria-hidden="true" />
@@ -3773,7 +3547,7 @@ function ActionsPage({
           <XCircle size={21} aria-hidden="true" />
           <span>
             <strong>退订、拒绝和投诉</strong>
-            <small>立即停止并写入对应模式抑制名单</small>
+            <small>立即停止，并加入不再联系名单</small>
           </span>
         </div>
       </section>

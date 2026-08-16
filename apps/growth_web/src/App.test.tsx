@@ -985,16 +985,11 @@ test("renders Slice 4 graduation, Program batch, and governed Memory without rea
   fireEvent.click(screen.getByRole("link", { name: "运行记录" }));
   await waitFor(() => expect(screen.getByRole("heading", { name: "运行记录" })).toBeTruthy());
   const classificationSection = screen
-    .getByRole("heading", { name: "50 产品准备度" })
+    .getByRole("heading", { name: "50 个产品" })
     .closest("section");
   expect(classificationSection).toBeTruthy();
   expect(within(classificationSection!).getByText("38")).toBeTruthy();
-  expect(await screen.findByText("实验 11111111")).toBeTruthy();
-  expect(screen.getByText("持续项目 66666666")).toBeTruthy();
   expect(screen.getByText("第 2 批")).toBeTruthy();
-  expect(screen.getByText(/批次固定一致/)).toBeTruthy();
-  expect(screen.getAllByText("GRADUATION_GATES_PASSED").length).toBeGreaterThan(0);
-  expect(screen.getByText("2 个实际角色")).toBeTruthy();
 
   // 经营授权页。
   fireEvent.click(screen.getByRole("link", { name: "经营授权" }));
@@ -1002,7 +997,6 @@ test("renders Slice 4 graduation, Program batch, and governed Memory without rea
   expect(screen.getByRole("heading", { name: "已确认的经营边界" })).toBeTruthy();
   expect(screen.getByText("允许 AI 在组合范围内自主扫描全部可推广产品")).toBeTruthy();
   expect(screen.getByText("CN-JS")).toBeTruthy();
-  expect(screen.getByText(/company-growth-roster-v1/)).toBeTruthy();
 
   // 待我处理页。
   fireEvent.click(screen.getByRole("link", { name: /待我处理/ }));
@@ -1010,7 +1004,7 @@ test("renders Slice 4 graduation, Program batch, and governed Memory without rea
   expect(screen.getByText("Gamma 电动工具")).toBeTruthy();
   expect(screen.getByText("Beta 待复核")).toBeTruthy();
   expect(screen.getByText("客户询价")).toBeTruthy();
-  expect(screen.getByText("企业主体复核")).toBeTruthy();
+  expect(screen.getByText("企业信息核实")).toBeTruthy();
 });
 
 test("shows LIVE verified Journey pages as a controlled read-only view at mobile width", async () => {
@@ -1109,7 +1103,7 @@ test("shows a typed Journey API error instead of fake zero-success metrics", asy
 
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "50 产品准备度" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "50 个产品" })).toBeTruthy();
   const alert = await screen.findByRole("alert");
   expect(within(alert).getByText("旅程数据暂不可用")).toBeTruthy();
   expect(within(alert).getByText(/资源不存在、已被组织隔离/)).toBeTruthy();
@@ -1371,7 +1365,7 @@ test("saves a Mandate draft, authorizes start once, and polls the persisted comm
   fireEvent.click(screen.getByRole("button", { name: "授权并启动" }));
 
   expect(await screen.findByText("启动命令已应用，运行状态已由服务端确认。")).toBeTruthy();
-  expect(screen.getByText(/Command command-1 · START · APPLIED/)).toBeTruthy();
+  expect(screen.getByText("启动命令已提交")).toBeTruthy();
   expect(writes).toHaveLength(2);
   expect(writes[0]).toMatchObject({
     method: "PATCH",
@@ -1483,7 +1477,7 @@ test("starts LIVE read-only research once through an independent lineage and kee
   );
   await waitFor(() => expect(document.activeElement).toBe(success));
   expect((button as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByText(/AGENT_LED_LIVE_RESEARCH_V2 · 运行任务/)).toBeTruthy();
+  expect(screen.getByText("研究启动命令已提交")).toBeTruthy();
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
     path: "/api/v1/growth/growth-mandates/live-mandate-1/authorize-live-research",
@@ -1740,21 +1734,21 @@ test("opens a scoped Journey timeline and completes Handoff accept and resolve c
 
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "接管队列" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "待处理列表" })).toBeTruthy();
   const betaCard = screen.getByRole("heading", { name: "Beta 待复核" }).closest("article");
   expect(betaCard).toBeTruthy();
   fireEvent.click(within(betaCard!).getByRole("button", { name: "查看旅程" }));
 
-  expect(await screen.findByRole("heading", { name: "从发现到接管的服务端记录" })).toBeTruthy();
-  expect(screen.getByText("外部证据")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "从发现到处理的服务端记录" })).toBeTruthy();
+  expect(screen.getByText("证据")).toBeTruthy();
   expect(screen.getByText(/排序分仅用于资源排序，不表示采购或成交概率/)).toBeTruthy();
 
-  fireEvent.click(within(betaCard!).getByRole("button", { name: "接受接管" }));
+  fireEvent.click(within(betaCard!).getByRole("button", { name: "我来处理" }));
   const resolution = await screen.findByLabelText("解决方式");
   fireEvent.change(resolution, { target: { value: "EXCLUDE" } });
-  fireEvent.click(screen.getByRole("button", { name: "确认解决" }));
+  fireEvent.click(screen.getByRole("button", { name: "确认处理" }));
 
-  expect(await screen.findByText(/接管任务已按“确认不适配，排除企业”解决/)).toBeTruthy();
+  expect(await screen.findByText(/任务已按“确认不适合，排除”处理/)).toBeTruthy();
   expect(writes).toHaveLength(2);
   expect(writes[0]).toMatchObject({ method: "POST", body: {} });
   expect(writes[1]).toMatchObject({ method: "POST", body: { action: "EXCLUDE" } });
@@ -1845,12 +1839,12 @@ test("renders the dual-source chains with gate outcomes and evidence refs", asyn
 
   render(<App />);
 
-  expect(await screen.findByRole("heading", { name: "接管队列" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "待处理列表" })).toBeTruthy();
   const betaCard = screen.getByRole("heading", { name: "Beta 待复核" }).closest("article");
   expect(betaCard).toBeTruthy();
   fireEvent.click(within(betaCard!).getByRole("button", { name: "查看旅程" }));
 
-  expect(await screen.findByRole("heading", { name: "从发现到接管的服务端记录" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "从发现到处理的服务端记录" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "企业主体身份" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "采购链条与需求信号" })).toBeTruthy();
   expect(screen.getAllByText("ENTITY_IDENTITY").length).toBeGreaterThan(0);
@@ -1894,9 +1888,7 @@ test("renders the LIVE strategy decision section and its empty state", async () 
 
   expect(await screen.findByRole("heading", { name: "运行记录" })).toBeTruthy();
   expect(await screen.findByRole("heading", { name: "研究策略决策" })).toBeTruthy();
-  expect(screen.getByText("SOURCE_POLICY_CHANGED")).toBeTruthy();
-  expect(screen.getByText("ROUND 2 · RUN FAILED")).toBeTruthy();
-  expect(screen.getByText(/sha256:7{11}…7{7}/)).toBeTruthy();
+  expect(screen.getByText("第 2 轮")).toBeTruthy();
   expect(screen.getByText(/2026年8月9日/)).toBeTruthy();
   expect(screen.queryByText(/当前研究轮次已完结或尚未开始/)).toBeNull();
   expect(strategyResponses).toContainEqual({ executionMode: "DRY_RUN" });
