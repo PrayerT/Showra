@@ -15,6 +15,7 @@ import {
   Eye,
   EyeOff,
   ExternalLink,
+  Factory,
   FileCheck2,
   FilePlus2,
   Layers3,
@@ -514,6 +515,15 @@ function eligibleOrganizations(organizations: GrowthOrganization[]): GrowthOrgan
   );
 }
 
+// Mirrors the mobile app's 测试工厂 button: prefer build-time injected test-factory
+// credentials; otherwise fall back to the documented pilot demo account.
+function testFactoryDefaults(): { email: string; password: string } {
+  const email = import.meta.env.VITE_GROWTH_TEST_FACTORY_EMAIL ?? "";
+  const password = import.meta.env.VITE_GROWTH_TEST_FACTORY_PASSWORD ?? "";
+  if (email && password) return { email, password };
+  return { email: "owner@sintera-pm.example", password: "showra-demo" };
+}
+
 function AuthenticationGate({
   identity,
   onLogin,
@@ -538,6 +548,7 @@ function AuthenticationGate({
   );
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [testFactoryStatus, setTestFactoryStatus] = useState("");
 
   useEffect(() => {
     if (identity.kind !== "selecting") return;
@@ -562,6 +573,14 @@ function AuthenticationGate({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleFillTestAccount = () => {
+    const defaults = testFactoryDefaults();
+    setUsername(defaults.email);
+    setPassword(defaults.password);
+    setLocalError(null);
+    setTestFactoryStatus("已填入测试账号");
   };
 
   const handleOrganizationSelection = async (event: FormEvent<HTMLFormElement>) => {
@@ -684,6 +703,20 @@ function AuthenticationGate({
                 {submitting && <RefreshCw className="spinning" size={17} aria-hidden="true" />}
                 {submitting ? "正在登录" : "登录并读取组织"}
               </button>
+              <button
+                type="button"
+                className="secondary-button auth-test-factory"
+                onClick={handleFillTestAccount}
+                disabled={submitting}
+              >
+                <Factory size={17} aria-hidden="true" />
+                填入测试账号
+              </button>
+              {testFactoryStatus && (
+                <p className="test-factory-status" role="status">
+                  {testFactoryStatus}
+                </p>
+              )}
             </form>
           </>
         )}

@@ -284,6 +284,22 @@ button:disabled {
   width: 100%;
 }
 
+.auth-test-factory {
+  width: 100%;
+  margin-left: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.test-factory-status {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
 .auth-state-stack {
   gap: var(--space-3);
 }

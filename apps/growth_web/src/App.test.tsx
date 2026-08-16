@@ -1189,6 +1189,33 @@ test("logs in with JWT, binds the sole supplier organization, and renders its me
   ]);
 });
 
+test("fills the test factory account into the login form without logging in", async () => {
+  const baseFetch = successfulApiFetch();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input.toString(), "http://growth.test");
+      if (url.pathname.endsWith("/organizations") && !new Headers(init?.headers).has("Authorization")) {
+        return jsonResponse({ code: "not_authenticated" }, 401);
+      }
+      return baseFetch(input, init);
+    }),
+  );
+
+  render(<App />);
+
+  expect(await screen.findByRole("heading", { name: "登录 Showra Growth" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "填入测试账号" }));
+
+  expect((screen.getByLabelText("用户名") as HTMLInputElement).value).toBe(
+    "owner@sintera-pm.example",
+  );
+  expect((screen.getByLabelText("密码") as HTMLInputElement).value).toBe("showra-demo");
+  expect(screen.getByText("已填入测试账号")).toBeTruthy();
+  // Filling credentials must not trigger a login by itself.
+  expect(screen.getByRole("button", { name: "登录并读取组织" })).toBeTruthy();
+});
+
 test("requires an explicit organization choice when a user belongs to multiple suppliers", async () => {
   const organizations = [
     {
