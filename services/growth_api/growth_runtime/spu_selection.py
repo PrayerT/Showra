@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, UsageLimits
 from pydantic_ai.messages import (
     ModelMessage,
@@ -31,7 +31,7 @@ SPU_SELECTION_AGENT_V1 = "showra_growth_spu_selection_agent_v1"
 SPU_SELECTION_MODEL_V1 = "showra-spu-selection-regression-v1"
 
 _Ordinal = Annotated[int, Field(ge=1)]
-_BoundedRationale = Annotated[str, Field(min_length=1, max_length=240)]
+_BoundedRationale = Annotated[str, Field(min_length=1, max_length=500)]
 
 
 class SpuCandidateV1(BaseModel):
@@ -54,16 +54,8 @@ class SpuSelectionInputV1(BaseModel):
 class SpuSelectionDecisionV1(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    selected_ordinals: tuple[_Ordinal, ...]
+    selected_ordinals: tuple[int, ...]
     rationale: _BoundedRationale
-
-    @model_validator(mode="after")
-    def unique_and_bounded(self) -> SpuSelectionDecisionV1:
-        if len(self.selected_ordinals) != len(set(self.selected_ordinals)):
-            raise ValueError("selected_ordinals must be unique")
-        if len(self.selected_ordinals) > 60:
-            raise ValueError("selected_ordinals must not exceed 60 products")
-        return self
 
 
 SPU_SELECTION_INSTRUCTIONS_V1 = (
@@ -124,9 +116,9 @@ spu_selection_agent_v1 = Agent(
     output_type=SpuSelectionDecisionV1,
     name=SPU_SELECTION_AGENT_V1,
     instructions=SPU_SELECTION_INSTRUCTIONS_V1,
-    model_settings=ModelSettings(temperature=0.0, max_tokens=256),
+    model_settings=ModelSettings(temperature=0.0, max_tokens=512),
     tools=(),
-    retries=0,
+    retries=2,
 )
 
 
@@ -163,9 +155,16 @@ def generate_spu_selection(payload: dict) -> dict:
     )
     decision = result.output
     by_ordinal = {item.ordinal: item for item in candidates}
-    selected_ids = tuple(
-        by_ordinal[ordinal].snapshot_id for ordinal in decision.selected_ordinals
-    )
+    seen: set[int] = set()
+    ordered: list[str] = []
+    for ordinal in decision.selected_ordinals:
+        if ordinal in seen or ordinal not in by_ordinal:
+            continue
+        seen.add(ordinal)
+        ordered.append(by_ordinal[ordinal].snapshot_id)
+        if len(ordered) >= 60:
+            break
+    selected_ids = tuple(ordered)
     return {
         "selected_snapshot_ids": selected_ids,
         "rationale": decision.rationale,
