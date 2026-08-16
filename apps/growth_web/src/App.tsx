@@ -1727,556 +1727,6 @@ function journeyFunnel(journeys: ProspectJourney[]) {
   ];
 }
 
-function ActivityPage({
-  portfolio,
-  control,
-  journeys,
-  health,
-  onRetry,
-}: {
-  portfolio: ResourceState<GrowthPortfolioView>;
-  control: ResourceState<GrowthControlPlaneView>;
-  journeys: ResourceState<JourneyOperationsView>;
-  health: ResourceState<GrowthHealth>;
-  onRetry: () => void;
-}) {
-  if (portfolio.kind === "loading") {
-    return (
-      <StatePanel
-        kind="loading"
-        title="正在读取运行记录"
-        message="同步产品、推荐方向和客户。"
-      />
-    );
-  }
-  if (portfolio.kind === "error") {
-    return (
-      <StatePanel
-        kind="error"
-        title="产品组合数据暂不可用"
-        message={portfolio.message}
-        onRetry={onRetry}
-      />
-    );
-  }
-
-  const dashboard = portfolio.data.dashboard;
-  const selected = dashboard.selected_hypothesis;
-  const readiness = new Map(
-    dashboard.product_classification.by_readiness.map((item) => [item.status, item.count]),
-  );
-  const latestRun = control.kind === "ready" ? control.data.latestTeamRun : null;
-  const externalSideEffects = latestRun
-    ? numberFromRecord(latestRun.usage, "external_side_effect_count")
-    : null;
-  const isLive = dashboard.scope.execution_mode === "LIVE";
-
-  return (
-    <div className="page-stack">
-      <ServiceDegradedBanner control={control} />
-
-      <section className="hero-panel operations-hero" aria-labelledby="run-title">
-        <div>
-          <p className="section-kicker">当前自主增长运行</p>
-          <h2 id="run-title">{dashboard.scenario?.name ?? "自主增长运行"}</h2>
-          <p>AI 在授权范围内自主挑选主推方向；信息不足时不会被评分硬凑。</p>
-        </div>
-        <dl className="run-meta">
-          <div>
-            <dt>时间基准</dt>
-            <dd>{isLive ? "服务端时间" : formatTime(dashboard.scenario?.clock_origin)}</dd>
-          </div>
-          <div>
-            <dt>最近外部动作</dt>
-            <dd className={externalSideEffects === 0 ? "safe-value" : undefined}>
-              {externalSideEffects ?? "未报告"}
-            </dd>
-          </div>
-          <div>
-            <dt>产品目录同步</dt>
-            <dd>{dashboard.catalog_sync?.status ?? "未连接"}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section aria-labelledby="classification-title">
-        <SectionHeading
-          id="classification-title"
-          kicker="产品组合"
-          title={`${dashboard.product_classification.product_count} 个产品`}
-          aside={
-            <span className="completion-label">
-              <CheckCircle2 size={16} aria-hidden="true" />
-              {dashboard.product_classification.evaluated_product_count}/
-              {dashboard.product_classification.product_count} 已评估
-            </span>
-          }
-        />
-        <div className="metric-grid">
-          <article className="metric-card total">
-            <Layers3 size={20} aria-hidden="true" />
-            <span>组合产品</span>
-            <strong>{dashboard.product_classification.product_count}</strong>
-            <small>已同步的产品</small>
-          </article>
-          <article className="metric-card ready">
-            <CheckCircle2 size={20} aria-hidden="true" />
-            <span>{readinessLabels.READY}</span>
-            <strong>{readiness.get("READY") ?? 0}</strong>
-            <small>全部条件达标</small>
-          </article>
-          <article className="metric-card review">
-            <CircleAlert size={20} aria-hidden="true" />
-            <span>{readinessLabels.REVIEW_REQUIRED}</span>
-            <strong>{readiness.get("REVIEW_REQUIRED") ?? 0}</strong>
-            <small>暂不自动推广</small>
-          </article>
-          <article className="metric-card blocked">
-            <ShieldCheck size={20} aria-hidden="true" />
-            <span>{readinessLabels.NOT_READY}</span>
-            <strong>{readiness.get("NOT_READY") ?? 0}</strong>
-            <small>有明确原因</small>
-          </article>
-        </div>
-        <div className="scan-efficiency">
-          <div>
-            <Sparkles size={18} aria-hidden="true" />
-            <span>按需加载详情</span>
-          </div>
-          <strong>{dashboard.product_classification.detail_loaded_product_count}</strong>
-          <p>
-            先判断 {dashboard.product_classification.product_count}{" "}
-            份轻量索引，仅为候选产品读取完整快照。
-          </p>
-        </div>
-      </section>
-
-      <section className="two-column" aria-label="推荐方向与候选机会">
-        <article className="surface-card selection-card">
-          <SectionHeading
-            kicker="AI 当前推荐"
-            title="主推方向"
-            aside={<Target size={22} aria-hidden="true" />}
-          />
-          {selected ? (
-            <>
-              <div className="selection-route" aria-label="产品市场路径">
-                <span>{selected.application_scenario}</span>
-                <Route size={18} aria-hidden="true" />
-                <span>{selected.downstream_industry}</span>
-                <Route size={18} aria-hidden="true" />
-                <span>{selected.target_account_type}</span>
-              </div>
-              <dl className="selection-details">
-                <div>
-                  <dt>地区</dt>
-                  <dd>{selected.geographic_region}</dd>
-                </div>
-                <div>
-                  <dt>首选渠道</dt>
-                  <dd>{selected.preferred_channel}</dd>
-                </div>
-                <div>
-                  <dt>价值主张</dt>
-                  <dd>{selected.value_proposition}</dd>
-                </div>
-                <div>
-                  <dt>转化动作</dt>
-                  <dd>{selected.conversion_action}</dd>
-                </div>
-              </dl>
-              <div className="score-row">
-                <span>
-                  排序分 <small>只用于排序，不是成交概率</small>
-                </span>
-                <strong>{selected.product_market_score}</strong>
-              </div>
-              <div className="epistemic-row">
-                <span>
-                  <FileCheck2 size={16} aria-hidden="true" />
-                  证据 {selected.supporting_evidence?.length ?? 0}
-                </span>
-                <span>
-                  <AlertTriangle size={16} aria-hidden="true" />
-                  未知 {selected.unknowns?.length ?? 0}
-                </span>
-                <span>
-                  <ShieldCheck size={16} aria-hidden="true" />
-                  风险 {selected.risks?.length ?? 0}
-                </span>
-              </div>
-            </>
-          ) : (
-            <p className="empty-copy">还没有确定的推荐方向。</p>
-          )}
-        </article>
-
-        <article className="surface-card backlog-card">
-          <SectionHeading
-            kicker="候选机会"
-            title={`${dashboard.opportunity_backlog_count} 个候选方向`}
-            aside={<Clock3 size={22} aria-hidden="true" />}
-          />
-          <div className="opportunity-list">
-            {portfolio.data.opportunities.length ? (
-              portfolio.data.opportunities.slice(0, 5).map((item, index) => (
-                <div className="opportunity-row" key={item.id}>
-                  <span className="rank">{index + 1}</span>
-                  <div>
-                    <strong>{item.hypothesis.application_scenario}</strong>
-                    <small>
-                      {item.hypothesis.target_account_type} · {item.hypothesis.geographic_region}
-                    </small>
-                  </div>
-                  <StatusBadge value={item.hypothesis.status} />
-                </div>
-              ))
-            ) : (
-              <p className="empty-copy">候选机会会在 AI 评估后出现。</p>
-            )}
-          </div>
-        </article>
-      </section>
-
-      <section aria-labelledby="journey-funnel-title">
-        <SectionHeading
-          id="journey-funnel-title"
-          kicker="经营链路"
-          title="测试、推广与客户"
-          aside={
-            journeys.kind === "ready" ? (
-              <span className="subtle-label">状态投影，不是业务转化率</span>
-            ) : undefined
-          }
-        />
-        {journeys.kind === "loading" && (
-          <StatePanel
-            kind="loading"
-            title="正在读取旅程"
-            message="同步实验、批次、客户旅程与转人工。"
-          />
-        )}
-        {journeys.kind === "error" && (
-          <StatePanel
-            kind="error"
-            title="旅程数据暂不可用"
-            message={journeys.message}
-            onRetry={onRetry}
-          />
-        )}
-        {journeys.kind === "ready" && journeys.data.experiments.length === 0 && (
-          <StatePanel
-            kind="empty"
-            title="尚未创建实验"
-            message="当前为空态，不表示系统已经完成客户发现或发送。"
-          />
-        )}
-        {journeys.kind === "ready" && journeys.data.experiments.length > 0 && (
-          <div className="journey-layout">
-            <div className="experiment-list">
-              {journeys.data.experiments.map((experiment) => {
-                const graduationDecision = journeys.data.graduationDecisions.find(
-                  (item) => item.experiment_id === experiment.id,
-                );
-                const campaigns = journeys.data.campaigns.filter(
-                  (item) => item.experiment_id === experiment.id,
-                );
-                const campaignIds = new Set(campaigns.map((item) => item.id));
-                const experimentJourneys = journeys.data.journeys.filter((item) =>
-                  campaignIds.has(item.campaign_id),
-                );
-                return (
-                  <article className="experiment-card" key={experiment.id}>
-                    <div>
-                      <h3>{selected?.application_scenario ?? "主推方向测试"}</h3>
-                    </div>
-                    <StatusBadge value={experiment.status} />
-                    <dl>
-                      <div>
-                        <dt>目标客户数</dt>
-                        <dd>{experiment.target_sample_size}</dd>
-                      </div>
-                      <div>
-                        <dt>批次</dt>
-                        <dd>{campaigns.length}</dd>
-                      </div>
-                      <div>
-                        <dt>客户</dt>
-                        <dd>{experimentJourneys.length}</dd>
-                      </div>
-                      <div>
-                        <dt>预算上限</dt>
-                        <dd>{formatMoney(experiment.experiment_budget)}</dd>
-                      </div>
-                    </dl>
-                    <div className="graduation-summary">
-                      <div>
-                        <span>推广决定</span>
-                        {graduationDecision ? (
-                          <StatusBadge value={graduationDecision.decision} />
-                        ) : (
-                          <span className="muted-value">尚未形成</span>
-                        )}
-                      </div>
-                      {graduationDecision && (
-                        <>
-                          <small>
-                            已触达{" "}
-                            {numberFromRecord(
-                              graduationDecision.evidence_summary,
-                              "distinct_delivered_account_count",
-                            ) ?? 0}
-                            家，有效结果{" "}
-                            {numberFromRecord(
-                              graduationDecision.evidence_summary,
-                              "qualified_business_outcome_count",
-                            ) ?? 0}
-                            个
-                          </small>
-                        </>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section aria-labelledby="strategy-title">
-        <SectionHeading
-          id="strategy-title"
-          kicker="研究轮次"
-          title="研究策略决策"
-          aside={
-            <span className="subtle-label">
-              只读决策投影：唯一写入口是服务端确定性结算，浏览器不可写
-            </span>
-          }
-        />
-        {journeys.kind === "ready" && !journeys.data.latestStrategy && (
-          <StatePanel
-            kind="empty"
-            title="当前研究轮次已完结或尚未开始"
-            message="研究轮次结算出 INCONCLUSIVE / ITERATE / STOP 决策后才会显示。"
-          />
-        )}
-        {journeys.kind === "ready" && journeys.data.latestStrategy && (
-          <div className="strategy-panel">
-            <div className="strategy-head">
-              <StatusBadge value={journeys.data.latestStrategy.action} />
-              <span className="mono-label">
-                第 {journeys.data.latestStrategy.round_number} 轮
-              </span>
-            </div>
-            <dl className="strategy-meta">
-              <div>
-                <dt>下一步</dt>
-                <dd>{labelStatus(journeys.data.latestStrategy.action)}</dd>
-              </div>
-              <div>
-                <dt>下一轮排程</dt>
-                <dd>{formatTime(journeys.data.latestStrategy.next_scheduled_for)}</dd>
-              </div>
-              <div>
-                <dt>评估时间</dt>
-                <dd>{formatTime(journeys.data.latestStrategy.evaluated_at)}</dd>
-              </div>
-            </dl>
-          </div>
-        )}
-      </section>
-
-      <section aria-labelledby="program-title">
-        <SectionHeading
-          id="program-title"
-          kicker="测试 → 持续推广"
-          title="推广与持续获客"
-          aside={
-            journeys.kind === "ready" ? (
-              <span className="subtle-label">未授权的外发仍保持阻断</span>
-            ) : undefined
-          }
-        />
-        {journeys.kind === "ready" && journeys.data.programs.length === 0 && (
-          <StatePanel
-            kind="empty"
-            title="还没有持续推广的项目"
-            message="测试通过并转为正式推广后，这里会显示持续获客情况。"
-          />
-        )}
-        {journeys.kind === "ready" && journeys.data.programs.length > 0 && (
-          <div className="program-stack">
-            {journeys.data.programs.map((program) => {
-              const sourceExperiment = journeys.data.experiments.find(
-                (item) => item.id === program.source_experiment_id,
-              );
-              const graduationDecision = journeys.data.graduationDecisions.find(
-                (item) => item.experiment_id === program.source_experiment_id,
-              );
-              const sourceCampaigns = journeys.data.campaigns.filter(
-                (item) => item.experiment_id === program.source_experiment_id,
-              );
-              const programCampaigns = journeys.data.campaigns.filter(
-                (item) => item.growth_program_id === program.id,
-              );
-              const programCampaignIds = new Set(programCampaigns.map((item) => item.id));
-              const programJourneys = journeys.data.journeys.filter((item) =>
-                programCampaignIds.has(item.campaign_id),
-              );
-              return (
-                <article className="program-card" key={program.id}>
-                  <header className="program-card-header">
-                    <div>
-                      <h3>{selected?.application_scenario ?? "已通过验证的主推方向"}</h3>
-                    </div>
-                    <div className="program-status-stack">
-                      <StatusBadge value={program.status} />
-                    </div>
-                  </header>
-
-                  <div className="program-metrics">
-                    <div>
-                      <span>推广决定</span>
-                      <strong>{labelStatus(graduationDecision?.decision)}</strong>
-                    </div>
-                    <div>
-                      <span>预算上限</span>
-                      <strong>{formatMoney(program.program_budget_cap)}</strong>
-                    </div>
-                    <div>
-                      <span>推广批次</span>
-                      <strong>{programCampaigns.length}</strong>
-                    </div>
-                    <div>
-                      <span>客户</span>
-                      <strong>{programJourneys.length}</strong>
-                    </div>
-                  </div>
-
-                  <div className="campaign-sequence" aria-label="测试到推广进度">
-                    <div className="sequence-node complete">
-                      <span>第 1 批</span>
-                      <strong>测试批次</strong>
-                      <small>
-                        {sourceCampaigns.length} 批 · {labelStatus(sourceExperiment?.status)}
-                      </small>
-                    </div>
-                    <ArrowRight size={20} aria-hidden="true" />
-                    <div className="sequence-node current">
-                      <span>第 2 批</span>
-                      <strong>推广批次</strong>
-                      <small>
-                        {programCampaigns.length
-                          ? `${programCampaigns.length} 批 · ${labelStatus(programCampaigns[0].status)}`
-                          : "尚未开始"}
-                      </small>
-                    </div>
-                  </div>
-
-                  {programCampaigns.length > 0 && (
-                    <div className="program-campaign-list">
-                      {programCampaigns.map((campaign) => {
-                        const campaignJourneyCount = journeys.data.journeys.filter(
-                          (item) => item.campaign_id === campaign.id,
-                        ).length;
-                        return (
-                          <div key={campaign.id}>
-                            <span>
-                              第 {campaign.batch_ordinal} 批
-                            </span>
-                            <strong>
-                              {campaignJourneyCount}/{campaign.target_count} 客户 ·{" "}
-                              {labelStatus(campaign.status)}
-                            </strong>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                </article>
-              );
-            })}
-          </div>
-        )}
-
-        {journeys.kind === "ready" && (
-          <div className="decision-matrix" aria-label="推广决定">
-            {graduationDecisionKinds.map(({ kind, title, explanation }) => {
-              const matches = journeys.data.graduationDecisions.filter(
-                (decision) => decision.decision === kind,
-              );
-              return (
-                <article key={kind} className={matches.length ? "observed" : undefined}>
-                  <div>
-                    <strong>{title}</strong>
-                  </div>
-                  <b>{matches.length}</b>
-                  <p>{explanation}</p>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      <section aria-labelledby="team-run-title">
-        <SectionHeading id="team-run-title" kicker="AI 团队" title="最近运行" />
-        {control.kind === "loading" && (
-          <StatePanel
-            kind="loading"
-            title="正在读取运行状态"
-            message="同步最近一次运行记录。"
-          />
-        )}
-        {control.kind === "error" && (
-          <StatePanel
-            kind="error"
-            title="运行状态暂不可确认"
-            message={control.message}
-            onRetry={onRetry}
-          />
-        )}
-        {control.kind === "ready" && (
-          <article className="surface-card run-summary-card">
-            <div className="card-title-row">
-              <div className="card-icon">
-                <Workflow size={20} aria-hidden="true" />
-              </div>
-              <StatusBadge value={control.data.latestTeamRun?.status} />
-            </div>
-            {control.data.latestTeamRun ? (
-              <dl className="compact-definitions">
-                <div>
-                  <dt>最近运行</dt>
-                  <dd>{labelStatus(control.data.latestTeamRun.status)}</dd>
-                </div>
-                <div>
-                  <dt>最后更新</dt>
-                  <dd>{formatTime(control.data.latestTeamRun.updated_at)}</dd>
-                </div>
-              </dl>
-            ) : (
-              <p className="empty-copy">还没有运行记录。</p>
-            )}
-          </article>
-        )}
-      </section>
-
-      <footer className="data-footnote">
-        <span>最后组合快照：{formatTime(dashboard.latest_portfolio_snapshot?.created_at)}</span>
-        <span>
-          Growth API：
-          {health.kind === "ready" ? `${health.data.service} · ${health.data.phase}` : "状态未确认"}
-        </span>
-      </footer>
-    </div>
-  );
-}
-
-
 function ResultsPage({
   journeys,
   providerHealth,
@@ -3798,8 +3248,41 @@ function RunNewPage({
 }) {
   const productCount =
     portfolio.kind === "ready" ? portfolio.data.dashboard.product_classification.product_count : null;
-  const mandate =
-    control.kind === "ready" ? currentMandate(control.data.mandates, "DRY_RUN") : null;
+  const scenario = portfolio.kind === "ready" ? portfolio.data.dashboard.scenario : null;
+  const binding = control.kind === "ready" ? control.data.runtime.runtime_binding : null;
+  const mandates = control.kind === "ready" ? control.data.mandates : [];
+  const draft = latestMandate(mandates, "DRY_RUN", "DRAFT");
+  const authorized = currentMandate(mandates, "DRY_RUN");
+  const basis = draft ?? authorized;
+  const openBinding = binding !== null && binding.observed_state !== "STOPPED";
+  const startProfile =
+    scenario?.status === "ACTIVE" && scenario.execution_profile === "OFFLINE_REPLAY"
+      ? { execution_profile: "OFFLINE_REPLAY" as const, scenario_id: scenario.id }
+      : scenario === null
+        ? { execution_profile: "RUNTIME_PROBE" as const }
+        : null;
+  const startable = basis?.execution_mode === "DRY_RUN" && startProfile !== null && !openBinding;
+
+  const [startState, setStartState] = useState<{
+    kind: "idle" | "busy" | "success" | "error";
+    message?: string;
+  }>({ kind: "idle" });
+
+  const handleStart = () => {
+    if (!basis || !startProfile) return;
+    setStartState({ kind: "busy", message: "正在启动新一轮…" });
+    const key = idempotencyKey("run-new-start:" + basis.id);
+    void (async () => {
+      try {
+        const response = await authorizeAndStartGrowthMandate(basis.id, startProfile, key);
+        await pollGrowthRuntimeCommand(response.command.id);
+        setStartState({ kind: "success", message: "新一轮已启动，正在运行。" });
+        onRetry();
+      } catch (error) {
+        setStartState({ kind: "error", message: errorMessage(error) });
+      }
+    })();
+  };
 
   return (
     <div className="page-stack">
@@ -3816,16 +3299,52 @@ function RunNewPage({
           </div>
           <div>
             <dt>当前授权</dt>
-            <dd>{mandate ? labelStatus(mandate.status) : "尚未授权"}</dd>
+            <dd>{basis ? labelStatus(basis.status) : "尚未授权"}</dd>
           </div>
         </dl>
       </section>
       <section className="surface-card run-new-action">
-        <h3>开始新一轮前，请先确认授权范围</h3>
+        <h3>开始新一轮</h3>
         <p>新一轮会沿用当前授权里的产品范围、地区、预算和每日上限。</p>
-        <a className="primary-button" href="#invest">
-          去授权并启动
-        </a>
+        {basis ? (
+          <>
+            <button
+              type="button"
+              className="primary-button"
+              onClick={handleStart}
+              disabled={!startable || startState.kind === "busy"}
+            >
+              {startState.kind === "busy" && <RefreshCw className="spinning" size={17} aria-hidden="true" />}
+              {startState.kind === "busy" ? "正在启动…" : "开始新一轮"}
+            </button>
+            {openBinding && <p className="inline-note">已有运行在进行中，先到「运行中」查看。</p>}
+            {!startable && !openBinding && (
+              <p className="inline-note">当前没有可用的运行场景，请先到经营授权配置。</p>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="inline-note">还没有授权，先到经营授权配置并授权。</p>
+            <a className="primary-button" href="#invest">
+              去授权
+            </a>
+          </>
+        )}
+        {startState.kind !== "idle" && (
+          <p
+            className={
+              "form-message " +
+              (startState.kind === "error"
+                ? "error"
+                : startState.kind === "success"
+                  ? "success"
+                  : "pending")
+            }
+            role={startState.kind === "error" ? "alert" : "status"}
+          >
+            {startState.message}
+          </p>
+        )}
         <a className="text-button" href="#run/current">
           看看正在运行的那一轮
         </a>
@@ -3949,12 +3468,32 @@ function RunHistoryPage({
   );
 }
 
+function pageRefsFromRun(run: TeamRun | undefined): string[] {
+  if (!run) return [];
+  const refs = run.result_refs as unknown;
+  if (!Array.isArray(refs)) return [];
+  return refs.filter(
+    (r): r is string =>
+      typeof r === "string" && /page|preview|catalog|materialization|personalized/i.test(r),
+  );
+}
+
+function runConclusionText(run: TeamRun | undefined, producedPage: boolean): string {
+  if (!run) return "本轮没有记录。";
+  if (producedPage) return "本轮生成了专属图册，未产生任何外部发送。";
+  if (run.outcome === "PROGRESSED") return "本轮有实质进展，系统按确定性规则收口，未产生外部发送。";
+  if (run.outcome === "NOOP") return "本轮没有形成新的验证客户或页面，系统保持失败关闭。";
+  return "本轮按确定性规则收口，未产生外部发送。";
+}
+
 function RunDetailPage({
   runId,
+  control,
   journeys,
   onRetry,
 }: {
   runId: string;
+  control: ResourceState<GrowthControlPlaneView>;
   journeys: ResourceState<JourneyOperationsView>;
   onRetry: () => void;
 }) {
@@ -3972,6 +3511,10 @@ function RunDetailPage({
       });
     return () => controller.abort();
   }, [runId]);
+
+  const run = control.kind === "ready" ? control.data.teamRuns.find((r) => r.id === runId) : undefined;
+  const pageRefs = pageRefsFromRun(run);
+  const producedPage = pageRefs.length > 0;
 
   const catalogJourneys =
     journeys.kind === "ready"
@@ -3991,6 +3534,25 @@ function RunDetailPage({
       )}
       {detail.kind === "ready" && (
         <>
+          {run && (
+            <section className="surface-card run-detail-header">
+              <dl className="compact-definitions">
+                <div>
+                  <dt>状态</dt>
+                  <dd>{labelStatus(run.status)}</dd>
+                </div>
+                <div>
+                  <dt>结果</dt>
+                  <dd>{labelStatus(run.outcome) || "未记录"}</dd>
+                </div>
+                <div>
+                  <dt>时间</dt>
+                  <dd>{formatTime(run.completed_at ?? run.updated_at)}</dd>
+                </div>
+              </dl>
+            </section>
+          )}
+
           <section className="surface-card run-detail-agents">
             <h3>这一轮的 Agent</h3>
             {detail.data.workItems.length ? (
@@ -4020,26 +3582,26 @@ function RunDetailPage({
 
           <section className="surface-card run-detail-conclusion">
             <h3>得出的结论</h3>
-            <p>
-              {detail.data.workItems.some((i) => i.status === "SUCCEEDED")
-                ? "本轮有 Agent 完成了任务，系统按确定性规则收口，未产生任何外部发送。"
-                : "本轮没有 Agent 完成任务，系统保持失败关闭。"}
-            </p>
+            <p>{runConclusionText(run, producedPage)}</p>
           </section>
 
           <section className="surface-card run-detail-catalog">
             <h3>对应的专属图册</h3>
-            {catalogJourneys.length ? (
-              <ul className="catalog-list">
-                {catalogJourneys.map((j) => (
-                  <li key={j.id}>
-                    <span>{accountName(j)}</span>
-                    <a href="#results">查看图册</a>
-                  </li>
-                ))}
-              </ul>
+            {producedPage ? (
+              catalogJourneys.length ? (
+                <ul className="catalog-list">
+                  {catalogJourneys.map((j) => (
+                    <li key={j.id}>
+                      <span>{accountName(j)}</span>
+                      <a href="#results">查看图册</a>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>本轮生成了图册，可在「经营结果」页查看。</p>
+              )
             ) : (
-              <p className="empty-copy">本轮还没有生成专属图册。</p>
+              <p className="empty-copy">本轮没有生成专属图册。</p>
             )}
           </section>
         </>
@@ -4506,6 +4068,7 @@ export default function App() {
           {route.page === "run-detail" && route.runId && (
             <RunDetailPage
               runId={route.runId}
+              control={state.control}
               journeys={state.journeys}
               onRetry={() => void loadConsole()}
             />
