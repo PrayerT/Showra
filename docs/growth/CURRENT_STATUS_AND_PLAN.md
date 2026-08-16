@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 19:30 CST（UTC+08:00）
+更新时间：2026-08-16 19:55 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,8 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：SPU 由 agent 自动选择，不再整库 dump）甲方进一步明确：图册里的 SPU 应由 agent 自动选择（不是把工厂 54 个 ACTIVE 产品整库塞进去），再走图册流水线出「专属图册」。本轮 1 个提交（commit `fb8a93b`）：新增 `growth_runtime/spu_selection.py`（`SpuSelectionDecisionV1` 结构化输出：只返回候选序号 + rationale；`generate_spu_selection` 经真实模型选品），并把 `run_candidate_product_catalog` 改为「研究范围(product_terms/application_terms/scenario/target_account_type) + 候选产品列表 → agent 选品 → 出图册」。ECS 复验：海昌新材 `1488edee` 出页，1 次真实 `qwen-plus` 选品调用，**agent 从 54 个候选中只选了 `粉末冶金内外转子组件 PM-GEROTOR-001`（序号 46，唯一精确匹配「粉末冶金内外转子/油泵」），rationale 明确把「齿轮泵与转子样件 P-*」判为次相关、轴承/传动齿轮判为不相关**；产出 **`3a9bde8d-7052-41b7-9c95-adfed3b3561a`（READY，1 个产品，`/s/IyEkd25zEgismA971O0P5HNjLh35RXbSPDDERprA1Bc`）**，`provider_send=0 customer_side_effect=0`。选品粒度（仅精确匹配 vs 含应用相关）是 agent 指令可调参数。修复部署链路：`podman load` 短名镜像落 `<none>`，须按 config 哈希 `podman tag <id> docker.io/… localhost/…`。
 
 - 2026-08-16（续接：出页改为「产品图册」——甲方口径纠正）甲方指出此前出页产出的是「研究预览」（单产品 +「上传图纸」+ UNKNOWN 内部审核披露），而真正的外发落地页应是「经过筛选后的产品图册」（多产品目录 + 产品图/规格 +「浏览推荐产品」）。根因：Growth 出页接通的是 `create_direct_research_preview`（定位即候选企业研究预览），而「产品图册」是 Catalog 原生 `SharePage`（TARGETED + 多 `page_products`），两者此前未打通。本轮 1 个提交（commit `e0c18e6`）：(a) Catalog 新增 S2S `catalog/growth-product-catalogs`（`GrowthProductCatalogCreateView`，contract 3.0）：收 `recipient_name` + `product_snapshot_ids` 列表，校验 ACTIVE/非 demo，建 TARGETED `SharePage`（直接 PUBLISHED）+ N `SharePageProduct` + `ShareLink`，配置「产品选集/浏览推荐产品」；(b) Growth 新增 `ProductCatalogCreateRequest/ProductCatalogVersionResult` 契约 + `CatalogShowraPageProvider.create_product_catalog` + 命令 `run_candidate_product_catalog`（经 `fetch_portfolio_page` 取工厂 ACTIVE 最新快照，出成图册）。ECS 复验：海昌新材 `1488edee` 出页 → **`17340c87-be6a-4bdb-912f-736d67dba61f`（READY，54 个 ACTIVE 产品，受控链接 `/s/z7qP22RTUmmNZwfGBdDYB1YbR1Z2ecm6QBkwHHPUfSY`）**，页面正确渲染为「PRODUCT COLLECTION · 54 已审核产品」图册（滑动轴承/齿轮泵/传动齿轮等 + 产品示意图 + MOQ/交期 +「加入采购清单」），`provider_send=0 customer_side_effect=0`。修复部署链路：`podman load` 会把短名镜像落到 `localhost/` 而 `podman-compose` 解析 `docker.io/`，旧 tag 覆盖新镜像；需 `podman tag localhost/showra/X:pilot-arm64 docker.io/showra/X:pilot-arm64` 再 up。
 
