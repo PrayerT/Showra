@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 08:05 CST（UTC+08:00）
+更新时间：2026-08-16 18:15 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,8 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-16）：
+
+- 2026-08-16（续接：出页页面可访问修复——Showroom SSR 内网路由）出页的 READY 页在 `showra.yisuitec.com/s/<token>` 打开时显示「服务暂时不可用」，根因是 Showroom（Next.js SSR）服务端 fetch Catalog 公共 API 时：(a) `SHOWRA_API_BASE_URL` 未设，默认 `127.0.0.1:8000`（容器自身，无 Catalog）；(b) 即使指向 `catalog-api:8000`，Catalog 的 `SECURE_SSL_REDIRECT=True` 会把无 `X-Forwarded-Proto: https` 的内网请求 301 到 `https://catalog-api:8000`（内网无 TLS）→ SSR fetch 抛错 → 前端降级为 `unavailable`。修复（commit `cd8f043`）：(a) 4 处服务端 fetch（`public-api.ts` `fetchPublicPage`、`quote/[token]/page.tsx`、`sitemap.ts`、`api/share-unlock/route.ts`）统一加 `X-Forwarded-Proto: https` 头（与 growth-api 页 provider 同模式）；(b) compose `showroom-web` 加 `SHOWRA_API_BASE_URL: http://catalog-api:8000/api/v1`。重建 showroom-web ARM64、OSS 上传、云助手改 compose.yaml + `podman-compose up -d showroom-web`。复验：`/s/3nBXlsyuNtykBFfkvqhdGYCVfgA_SvqnQjhN312xVHY` 现返回 HTTP 200 + 完整落地页正文（标题「扬州海昌新材股份有限公司 · 粉末冶金内外转子组件」、CTA「上传图纸进行技术确认」、三项 UNKNOWN 披露），页面大小 11375→27735 bytes。
 
 - 2026-08-16（续接：出页闭环——X-Forwarded-Proto 传输门修复 + 真实 READY 页面落地）本轮把最后一段「SPU→出页」真实跑通，1 个提交：
   ① **X-Forwarded-Proto 传输门（commit `1ed43b8`）**：`catalog_showra_page.py::_post` 增加 `X-Forwarded-Proto: https` 头，标记 podman 内网 hop 为安全（Catalog API `SECURE_SSL_REDIRECT=True` + `SECURE_PROXY_SSL_HEADER` 之前导致 301 重定向被 fail-closed 拒绝为 `CATALOG_PAGE_REDIRECT_FORBIDDEN`）；Ruff + 39 项 page-provider 测试通过。已构建 ARM64、上传 OSS、云助手 podman load/up/migrate 部署。
