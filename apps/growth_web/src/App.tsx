@@ -3939,13 +3939,6 @@ export default function App() {
             经营授权
           </a>
         </nav>
-        <div className={`run-status-card ${runStatus.tone}`} aria-label="运行状态">
-          <span className="run-status-dot" aria-hidden="true" />
-          <div>
-            <strong>{runStatus.label}</strong>
-            <small>运行状态</small>
-          </div>
-        </div>
       </aside>
 
       <main id="main-content" tabIndex={-1}>

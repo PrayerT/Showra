@@ -2937,48 +2937,12 @@ main {
   padding-left: var(--space-5);
 }
 
-.run-status-card {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-top: auto;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.run-status-card strong {
-  display: block;
-  color: #e2e8f0;
-  font-size: 0.78rem;
-}
-
-.run-status-card small {
-  color: #cbd5e1;
-  font-size: 0.65rem;
-}
-
 .run-status-dot {
   width: 9px;
   height: 9px;
   border-radius: 999px;
   background: #94a3b8;
   flex: none;
-}
-
-.run-status-card.running .run-status-dot {
-  background: #4ade80;
-  animation: run-pulse 1.6s ease-in-out infinite;
-}
-
-.run-status-card.attention .run-status-dot {
-  background: #facc15;
-}
-
-@keyframes run-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.5); }
-  50% { box-shadow: 0 0 0 6px rgba(74, 222, 128, 0); }
 }
 
 .dashboard-hero .dash-status-line {
