@@ -45,3 +45,33 @@ def test_fetch_returns_text():
     client = httpx.Client(transport=httpx.MockTransport(handler))
     text = fetch_b2b_gongchang_search(client, "齿轮泵")
     assert text == "<html>找到633结果</html>"
+
+
+def test_provider_fetch_search_returns_redacted_snapshot():
+    from datetime import UTC, datetime
+
+    from providers.b2b_directory import B2bDirectoryProvider
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            text=(
+                "<html>济南元懿液压设备有限公司 主营产品：液压泵 "
+                "电话：0151-54196819 手机：15169082723 QQ：2412127800 邮箱：a@qq.com</html>"
+            ),
+        )
+
+    provider = B2bDirectoryProvider(transport=httpx.MockTransport(handler))
+    snapshot = provider.fetch_search("齿轮泵", now=datetime(2026, 8, 17, tzinfo=UTC))
+
+    assert (
+        snapshot.source_uri
+        == "https://chanpin.gongchang.com/search.php?kw=%E9%BD%BF%E8%BD%AE%E6%B3%B5"
+    )
+    assert snapshot.source_host == "chanpin.gongchang.com"
+    assert "15169082723" not in snapshot.sanitized_text
+    assert "2412127800" not in snapshot.sanitized_text
+    assert "a@qq.com" not in snapshot.sanitized_text
+    assert snapshot.removed_personal_data_count >= 3
+    assert snapshot.persisted_personal_data is False
+    provider.close()
