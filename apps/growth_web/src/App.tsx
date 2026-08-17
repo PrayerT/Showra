@@ -3293,9 +3293,11 @@ function RunNewPage({
 
 function RunCurrentPage({
   control,
+  journeys,
   onRetry,
 }: {
   control: ResourceState<GrowthControlPlaneView>;
+  journeys: ResourceState<JourneyOperationsView>;
   onRetry: () => void;
 }) {
   if (control.kind === "loading") {
@@ -3306,6 +3308,7 @@ function RunCurrentPage({
   }
   const latest = control.data.latestTeamRun;
   const running = latest !== null && (latest.status === "RUNNING" || latest.status === "ACTIVE");
+  const funnel = journeys.kind === "ready" ? journeyFunnel(journeys.data.journeys) : [];
 
   return (
     <div className="page-stack">
@@ -3334,7 +3337,20 @@ function RunCurrentPage({
       {latest === null ? (
         <StatePanel kind="empty" title="还没有运行记录" message="先到「新运行」或「经营授权」启动一轮。" />
       ) : (
-        <section className="surface-card agent-timeline">
+        <>
+          <section className="surface-card run-progress">
+            <h3>这一轮的进度</h3>
+            <div className="progress-track">
+              {funnel.slice(0, 5).map((step, index) => (
+                <div className="progress-step" key={step.label}>
+                  <span className="progress-index">{index + 1}</span>
+                  <strong>{step.value}</strong>
+                  <small>{step.label}</small>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="surface-card agent-timeline">
           <h3>这一轮的 Agent</h3>
           {control.data.workItems.length ? (
             <ul className="agent-list">
@@ -3352,6 +3368,7 @@ function RunCurrentPage({
             <p className="empty-copy">这一轮还没有可读取的 Agent 记录。</p>
           )}
         </section>
+        </>
       )}
     </div>
   );
@@ -3829,6 +3846,10 @@ export default function App() {
     state.journeys.kind === "ready"
       ? state.journeys.data.handoffs.filter((item) => item.status === "OPEN").length
       : 0;
+  const runFunnel =
+    state.journeys.kind === "ready" ? journeyFunnel(state.journeys.data.journeys) : [];
+  const runSent = runFunnel[4]?.value ?? 0;
+  const runEngaged = runFunnel[5]?.value ?? 0;
 
   return (
     <div className="app-shell">
@@ -3976,6 +3997,20 @@ export default function App() {
           </div>
         </header>
 
+        <div className={`run-status-bar ${runStatus.tone}`} aria-live="polite">
+          <span className="run-status-dot" aria-hidden="true" />
+          <div className="run-status-bar-main">
+            <strong>{runStatus.label}</strong>
+            {runStatus.tone === "running" && (
+              <span>已触达 {runSent} 家 · 回复 {runEngaged} 家</span>
+            )}
+            {runStatus.tone === "attention" && openHandoffCount > 0 && (
+              <span>{openHandoffCount} 件待你处理</span>
+            )}
+          </div>
+          <a href="#run/current">查看运行中</a>
+        </div>
+
         <div className="content">
           {route.page === "dashboard" && (
             <DashboardPage
@@ -4003,7 +4038,11 @@ export default function App() {
             />
           )}
           {route.page === "run-current" && (
-            <RunCurrentPage control={state.control} onRetry={() => void loadConsole()} />
+            <RunCurrentPage
+              control={state.control}
+              journeys={state.journeys}
+              onRetry={() => void loadConsole()}
+            />
           )}
           {route.page === "run-history" && (
             <RunHistoryPage control={state.control} onRetry={() => void loadConsole()} />
