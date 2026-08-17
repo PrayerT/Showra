@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-17 08:22 CST（UTC+08:00）
+更新时间：2026-08-17 15:29 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,17 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-17）：
+
+- 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
+  目标客户不要求「公开招标」，只要真实下游厂商且可触达即为目标客户。据此纠正三处：
+  ① **弃用「窄桥」**：whole-web(Doubao)→CNInfo 官方披露→canonical 账本的桥只覆盖上市/挂牌公司，无法覆盖
+    民营下游厂商，停止该方向，不再把 CNInfo 官方披露当作唯一/主要验证源。
+  ② **资格门重定义**：目标客户 = 真实主体 + 下游匹配 + 可触达公开渠道 三层确定性判断；「公开招标 /
+    ACTIVE buyer signal」降级为**资源排序信号**（AccountMatchScore 定位），不再作为资格硬门槛。
+  ③ **验证源换轨**：民营下游的验证路径 = 官网归属 + 公开企业渠道为主、工商登记为辅；真正缺的是通用
+    Network/canonical SourceFetch（官网归属复取，Slice 7B 仍 HARD-BLOCK），不是窄桥。
+  待定（需甲方/数据许可确认）：(a) 民营验证源选型（官网归属 / 企业信用登记 / B2B 黄页）；(b) 下游匹配
+  判定依据（官网产品线/经营范围的确定性规则 vs 模型判断+receipt）。本轮无代码改动、无外部副作用。
 
 - 2026-08-17（续接：Growth Web 控制面重构）本轮把 Growth Web 从三页重构为多页控制面（6 个提交
   `fbb95b0`/`fb48904`/`da902b9`/`7b4978a`/`614f516`/`c9d8e0a`）：
@@ -1595,6 +1606,9 @@ Provider 数据许可和甲方 Campaign 授权阻断，不能因为下游组件�
   确定性门要求 Mandate `total_budget > 0`（有界正成本），零预算 Mandate 仍走 zero-cost CNInfo official 分支；
   egress 冻结于 `mercury.volcengineapi.com`，候选永久 UNVERIFIED、零外发。这是控制面+网络执行合一的
   Demo 形态，Slice 7B broker/Network Worker 3-RPC 分派仍 HARD-BLOCK。
+- 2026-08-17 口径纠正（弃用窄桥）：目标客户 = 真实主体 + 下游匹配 + 可触达渠道；「公开招标/ACTIVE buyer
+  signal」仅作资源排序信号，不作资格硬门槛。据此停止 CNInfo 官方披露窄桥（只覆盖上市公司），验证源改为
+  官网归属 + 公开企业渠道（覆盖民营下游）；通用 Network/SourceFetch（官网归属复取）仍 HARD-BLOCK。
 - 完整修复范围、迁移策略、测试矩阵和 DoD 见 `docs/growth/agent-led-live-research-plan.md`。
 
 ### P3：真实页面与企业渠道达到 DELIVERY_READY
@@ -1631,12 +1645,13 @@ Provider 数据许可和甲方 Campaign 授权阻断，不能因为下游组件�
 
 ### P6：甲方 Web 与试点验收
 
-状态：`Web 控制面已重构（Dashboard + 运行三段）/ 甲方真实 Pilot 未验收`。
+状态：`Web 控制面已重编排（5 顶级导航 + 1 详情钻取）/ 甲方真实 Pilot 未验收`。
 
-- Web 控制面重构为「经营总览（默认首页）+ 经营授权 + 运行（新运行/运行中/运行结果 + 运行详情）+
-  经营结果 + 待我处理」多页结构；运行详情按 `result_refs` 精确绑定每轮生成的专属图册；文案已通俗化
-  （去除测试期字眼与领域黑话）；待我处理按优先级排序；登录页提供「填入测试账号」。Journey 详情可
-  查看私有页状态并在所有可变门有效时打开受控预览；甲方页面严格排除 DRY_RUN/SANDBOX 对象。
+- Web 控制面重编排为「经营总览（默认首页）+ 经营结果 + 待我处理 + 运行记录（合并新运行/运行中/运行结果）
+  + 经营授权 + 运行详情（钻取）」5 顶级导航；总览四问卡片式（投入/干了/结果/待办）+ 最近动态时间线；
+  运行详情按 `result_refs` 精确绑定每轮生成的专属图册；Agent 列表按阶段排序标注；文案已通俗化（去除
+  测试期字眼与领域黑话，服务降级→运行受限等）；登录页提供「填入测试账号」。Journey 详情可查看私有页
+  状态并在所有可变门有效时打开受控预览；甲方页面严格排除 DRY_RUN/SANDBOX 对象。
   当前无 LIVE Journey/page 供端到端验收。
 
 ## 7. 开发计划与预估
@@ -1672,13 +1687,14 @@ evidence、通用多 Provider 研究和下游 Canary 尚未重新估算；在契
 控制面、ProductTruth、六个研究 proposal Agent、official bridge 与 SourceVerifier proposal 已由真实
 只读、`simulation=false`、客户侧副作用为 0 的 lineage 验收。下一步顺序如下：
 
-1. 为 official candidate 增加独立主体与地域验证，补 ACTIVE buyer signal/新供应商开放性来源；无法验证
-   时保持 `UNVERIFIED/UNKNOWN`，不得把当前 evidence proposal 直接升级为 qualification。
-   代码基线复核（2026-08-14）：主体/地域 `apply_jiangsu_registry_identity_from_receipt_v1`、确定性
-   qualification `derive_shadow_qualification`/`evaluate_shadow_qualification` 与买方信号落账
-   `record_buyer_signal` 均已实现并有测试；剩余缺口仅是"供应商开放性来源"的 exact-operation 网络
-   复取（需先确定并授权具体招标/采购公告平台，仍 HARD-BLOCK），以及对已有原语做一次获准窄桥
-   真实运行。
+1. 为 candidate 增加独立「真实主体 + 下游匹配 + 可触达渠道」验证；无法验证时保持
+   `UNVERIFIED/UNKNOWN`，不得把 evidence proposal 直接升级为 qualification。2026-08-17 口径纠正：
+   公开招标/ACTIVE buyer signal 不再作资格门槛、仅作资源排序信号；验证源从 CNInfo 官方披露（上市-only）
+   改为官网归属 + 公开企业渠道（覆盖民营下游），弃用窄桥。主体/地域原语
+   `apply_jiangsu_registry_identity_from_receipt_v1`、确定性 qualification
+   `derive_shadow_qualification`/`evaluate_shadow_qualification` 与 buyer-signal 落账
+   `record_buyer_signal` 均已实现并有测试；剩余缺口是通用 exact-operation Network/SourceFetch
+   （官网归属复取，Slice 7B 仍 HARD-BLOCK）与一次获准真实运行。
 2. 把 TeamRun official evidence 收敛到 canonical、可跨进程复验的 SourceFetch/evidence persistence；
    同时完成通用 exact-operation Network Worker 与 locator 路径，不能把窄 bridge 冒充通用能力。
 3. 保留已验收的 official max3 Supervisor/Temporal 自动调度，把轮次指标收敛到真实
