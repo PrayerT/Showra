@@ -181,12 +181,14 @@ const statusLabels: Record<string, string> = {
   ITERATE: "调整策略",
   ITERATING: "调整策略中",
   NOT_READY: "未就绪",
+  NOOP: "无进展",
   OPEN: "待处理",
   PAGE_READY: "页面就绪",
   PAUSED: "已暂停",
   PLANNED: "已规划",
   PROMOTED: "已推广",
   PROMOTE: "开始推广",
+  PROGRESSED: "有进展",
   QUEUED: "排队中",
   READY: "就绪",
   RAMPING: "推广中",
@@ -196,6 +198,7 @@ const statusLabels: Record<string, string> = {
   RUNNING: "执行中",
   SCREENING: "正在筛选",
   SENT: "已发送",
+  SKIPPED: "已跳过",
   STOPPED: "已停止",
   STOP: "停止",
   SUCCEEDED: "成功",
@@ -271,7 +274,7 @@ function routeFromHash(): Route {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Growth API 暂时不可用。";
+  return error instanceof Error ? error.message : "服务暂时不可用，请稍后再试。";
 }
 
 function formatTime(value?: string | null): string {
@@ -291,6 +294,17 @@ function formatMoney(value?: string | null): string {
   return Number.isFinite(amount)
     ? new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(amount)
     : value;
+}
+
+const budgetPeriodLabels: Record<string, string> = {
+  RESEARCH_ONLY: "仅研究阶段",
+  LIVE_SHADOW_RESEARCH: "仅研究阶段",
+  MANDATE: "授权周期",
+};
+
+function budgetPeriodLabel(value?: string | null): string {
+  if (!value) return "未配置";
+  return budgetPeriodLabels[value] ?? value;
 }
 
 function labelStatus(value?: string | null): string {
@@ -832,7 +846,7 @@ function ServiceDegradedBanner({ control }: { control: ResourceState<GrowthContr
   return (
     <div className="degraded-banner" role="status">
       <AlertTriangle size={18} aria-hidden="true" />
-      <span>服务处于受控降级或状态收敛中；新外部动作保持失败关闭，详细诊断仅对平台运维开放。</span>
+      <span>系统正在维护，暂时不会发起新的外部动作；恢复后会自动继续。</span>
     </div>
   );
 }
@@ -1275,15 +1289,9 @@ function MandateWritePanel({
         </div>
       )}
 
-      {basis && (
+      {basis && openBinding && (
         <div className="mandate-command-context">
-          <span>
-            运行场景：
-            {startProfile && "scenario_id" in startProfile
-              ? compactRef(startProfile.scenario_id)
-              : "无"}
-          </span>
-          {openBinding && <span>当前已有运行任务，启动入口保持关闭</span>}
+          <span>当前已有运行任务，启动入口保持关闭</span>
         </div>
       )}
       {writeState.kind !== "idle" && (
@@ -1530,7 +1538,6 @@ function InvestmentPage({
                     ? "允许 AI 在组合范围内自主扫描全部可推广产品"
                     : `明确允许 ${mandate.allowed_product_ids.length} 个产品`}
                 </p>
-                <ChipList items={mandate.allowed_product_ids} empty="组合范围内全部可推广产品" />
                 {mandate.excluded_product_ids.length > 0 && (
                   <small>另有 {mandate.excluded_product_ids.length} 个产品被显式排除</small>
                 )}
@@ -1601,15 +1608,15 @@ function InvestmentPage({
                   <div>
                     <dt>总预算</dt>
                     <dd>
-                      {formatMoney(mandate.total_budget)} / {mandate.budget_period}
+                      {formatMoney(mandate.total_budget)} / {budgetPeriodLabel(mandate.budget_period)}
                     </dd>
                   </div>
                   <div>
-                    <dt>测试预算上限</dt>
+                    <dt>试验预算上限</dt>
                     <dd>{formatMoney(mandate.experiment_budget_cap)}</dd>
                   </div>
                   <div>
-                    <dt>自动开始测试</dt>
+                    <dt>自动开始试验</dt>
                     <dd>{mandate.allow_auto_create_experiment ? "允许" : "不允许"}</dd>
                   </div>
                   <div>
@@ -2055,7 +2062,7 @@ function ResultsPage({
                   <dl className="compact-definitions">
                     <div>
                       <dt>授权</dt>
-                      <dd>{compactRef(budgetStatus.data.mandate_id)}</dd>
+                      <dd>已激活</dd>
                     </div>
                     <div>
                       <dt>总预算</dt>
@@ -2072,7 +2079,7 @@ function ResultsPage({
                     </div>
                     <div>
                       <dt>预算周期</dt>
-                      <dd>{budgetStatus.data.budget_period ?? "未配置"}</dd>
+                      <dd>{budgetPeriodLabel(budgetStatus.data.budget_period)}</dd>
                     </div>
                     <div>
                       <dt>更新时间</dt>
@@ -2531,7 +2538,7 @@ function JourneyInspectionPanel({
           </div>
           <p className="read-only-note">
             <ShieldCheck size={15} aria-hidden="true" />
-            排序分仅用于资源排序，不表示采购或成交概率；详情与时间线均按运行场景
+            排序分仅用于资源排序，不表示采购或成交概率；详情与时间线按运行批次
             精确读取。
           </p>
         </div>
@@ -2811,7 +2818,7 @@ function ActionsPage({
           <StatePanel
             kind="empty"
             title="当前没有待处理的任务"
-            message="这是 API 返回的空态，不表示系统已产生客户互动或完成处理。"
+            message="暂时没有需要您处理的事项；出现新的客户动作时会在这里提示您。"
           />
         ) : (
           <div className="handoff-list">
@@ -2998,12 +3005,14 @@ function ActionsPage({
 }
 
 const agentRoleLabels: Record<string, string> = {
-  AccountResearcher: "客户研究",
-  SourceVerifier: "来源核实",
-  ExperimentManager: "实验管理",
-  ContentSpecialist: "内容策划",
-  EngagementAgent: "互动跟进",
-  RiskReviewer: "风险审核",
+  ACCOUNT_RESEARCHER: "客户研究",
+  SOURCE_VERIFIER: "来源核实",
+  EXPERIMENT_MANAGER: "实验管理",
+  CONTENT_SPECIALIST: "内容策划",
+  ENGAGEMENT_AGENT: "互动跟进",
+  RISK_REVIEWER: "风险审核",
+  PORTFOLIO_STRATEGIST: "组合策略",
+  MARKET_RESEARCHER: "市场研究",
 };
 
 function agentRoleLabel(role: string): string {
@@ -3257,7 +3266,7 @@ function RunNewPage({
             </button>
             {openBinding && <p className="inline-note">已有运行在进行中，先到「运行中」查看。</p>}
             {!startable && !openBinding && (
-              <p className="inline-note">当前没有可用的运行场景，请先到经营授权配置。</p>
+              <p className="inline-note">当前没有可用的运行任务，请先到经营授权配置。</p>
             )}
           </>
         ) : (
@@ -3437,9 +3446,9 @@ function pageVersionIdsFromRun(run: TeamRun | undefined): string[] {
 function runConclusionText(run: TeamRun | undefined, producedPage: boolean): string {
   if (!run) return "本轮没有记录。";
   if (producedPage) return "本轮生成了专属图册，未产生任何外部发送。";
-  if (run.outcome === "PROGRESSED") return "本轮有实质进展，系统按确定性规则收口，未产生外部发送。";
-  if (run.outcome === "NOOP") return "本轮没有形成新的验证客户或页面，系统保持失败关闭。";
-  return "本轮按确定性规则收口，未产生外部发送。";
+  if (run.outcome === "PROGRESSED") return "本轮有实质进展，未对外发送。";
+  if (run.outcome === "NOOP") return "本轮没有形成新的验证客户或页面，未对外发送。";
+  return "本轮已处理完毕，未对外发送。";
 }
 
 function RunDetailPage({
