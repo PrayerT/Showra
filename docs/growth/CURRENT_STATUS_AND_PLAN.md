@@ -39,8 +39,8 @@ AccountResearcher 自主搜索
     ACTIVE buyer signal」降级为**资源排序信号**（AccountMatchScore 定位），不再作为资格硬门槛。
   ③ **验证源换轨**：民营下游的验证路径 = 官网归属 + 公开企业渠道为主、工商登记为辅；真正缺的是通用
     Network/canonical SourceFetch（官网归属复取，Slice 7B 仍 HARD-BLOCK），不是窄桥。
-  待定（需甲方/数据许可确认）：(a) 民营验证源选型（官网归属 / 企业信用登记 / B2B 黄页）；(b) 下游匹配
-  判定依据（官网产品线/经营范围的确定性规则 vs 模型判断+receipt）。本轮无代码改动、无外部副作用。
+  已定（2026-08-17）：(a) 民营验证源 = 官网归属 + B2B 黄页（不做企业信用登记）；(b) 下游匹配 =
+  模型判断 + receipt（可解释、可追溯、落账）。本轮无代码改动、无外部副作用。
 
 - 2026-08-17（续接：Growth Web 控制面重构）本轮把 Growth Web 从三页重构为多页控制面（6 个提交
   `fbb95b0`/`fb48904`/`da902b9`/`7b4978a`/`614f516`/`c9d8e0a`）：
@@ -1690,11 +1690,11 @@ evidence、通用多 Provider 研究和下游 Canary 尚未重新估算；在契
 1. 为 candidate 增加独立「真实主体 + 下游匹配 + 可触达渠道」验证；无法验证时保持
    `UNVERIFIED/UNKNOWN`，不得把 evidence proposal 直接升级为 qualification。2026-08-17 口径纠正：
    公开招标/ACTIVE buyer signal 不再作资格门槛、仅作资源排序信号；验证源从 CNInfo 官方披露（上市-only）
-   改为官网归属 + 公开企业渠道（覆盖民营下游），弃用窄桥。主体/地域原语
+   改为官网归属 + B2B 黄页（覆盖民营下游），下游匹配用模型判断 + receipt，弃用窄桥。主体/地域原语
    `apply_jiangsu_registry_identity_from_receipt_v1`、确定性 qualification
    `derive_shadow_qualification`/`evaluate_shadow_qualification` 与 buyer-signal 落账
    `record_buyer_signal` 均已实现并有测试；剩余缺口是通用 exact-operation Network/SourceFetch
-   （官网归属复取，Slice 7B 仍 HARD-BLOCK）与一次获准真实运行。
+   （官网归属 + B2B 黄页复取，Slice 7B 仍 HARD-BLOCK）与一次获准真实运行。
 2. 把 TeamRun official evidence 收敛到 canonical、可跨进程复验的 SourceFetch/evidence persistence；
    同时完成通用 exact-operation Network Worker 与 locator 路径，不能把窄 bridge 冒充通用能力。
 3. 保留已验收的 official max3 Supervisor/Temporal 自动调度，把轮次指标收敛到真实
