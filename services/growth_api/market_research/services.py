@@ -87,6 +87,8 @@ from .models import (
     LIVE_SHADOW_TENANT_SCOPE_PURPOSE,
     PREDICATE_EVIDENCE_LEVELS,
     PREDICATE_FIELD_NAMES,
+    B2bDirectoryEvidence,
+    B2bDirectoryPlatform,
     BuyerSignalObservation,
     BuyerSignalType,
     DownstreamMatchReceipt,
@@ -127,6 +129,8 @@ from .models import (
     SourceAccessMethod,
     SourceEvidenceSnapshot,
     SourceFetchAttempt,
+    WebsiteAttributionBasis,
+    WebsiteAttributionEvidence,
     canonical_sha256,
     derive_qualification,
     live_shadow_assessment_gates_pass,
@@ -7149,3 +7153,88 @@ def evaluate_downstream_target_account(
         reachable=reachable_outcome,
     )
     return receipt, decision, reason_codes
+
+
+@transaction.atomic
+def record_b2b_directory_evidence(
+    *,
+    organization_id: UUID | str,
+    candidate_observation_id: UUID | str,
+    platform: str,
+    company_name: str,
+    industry_tags: Sequence[str],
+    public_contact: Sequence[dict],
+    profile_url: str,
+    fetched_at: datetime,
+    source_hash: str,
+    removed_contact_count: int = 0,
+) -> B2bDirectoryEvidence:
+    """Persist a redacted public B2B directory evidence snapshot.
+
+    personal_data_present is always False (fail-closed): only public corporate
+    channels (company landline / address / website) are retained; any removed
+    personal contact counts are recorded in removed_contact_count.
+    """
+    if fetched_at.tzinfo is None:
+        raise MarketResearchQualificationError("B2B_EVIDENCE_TIME_MUST_BE_AWARE")
+    if platform not in B2bDirectoryPlatform.values:
+        raise MarketResearchQualificationError("INVALID_B2B_DIRECTORY_PLATFORM")
+    candidate = _get_scoped(
+        SearchCandidateObservation,
+        organization_id=organization_id,
+        object_id=candidate_observation_id,
+    )
+    evidence = B2bDirectoryEvidence(
+        organization_id=organization_id,
+        candidate_observation=candidate,
+        platform=platform,
+        company_name=company_name,
+        industry_tags=list(industry_tags),
+        public_contact=list(public_contact),
+        profile_url=profile_url,
+        fetched_at=fetched_at.astimezone(UTC),
+        source_hash=source_hash,
+        removed_contact_count=removed_contact_count,
+    )
+    evidence.full_clean()
+    evidence.save()
+    return evidence
+
+
+@transaction.atomic
+def record_website_attribution_evidence(
+    *,
+    organization_id: UUID | str,
+    candidate_observation_id: UUID | str,
+    official_domain: str,
+    attribution_basis: str,
+    product_lines: Sequence[str],
+    public_channels: Sequence[dict],
+    fetched_at: datetime,
+    source_hash: str,
+    removed_contact_count: int = 0,
+) -> WebsiteAttributionEvidence:
+    """Persist a website-attribution evidence snapshot (official-domain + corporate channels)."""
+    if fetched_at.tzinfo is None:
+        raise MarketResearchQualificationError("WEBSITE_EVIDENCE_TIME_MUST_BE_AWARE")
+    if attribution_basis not in WebsiteAttributionBasis.values:
+        raise MarketResearchQualificationError("INVALID_WEBSITE_ATTRIBUTION_BASIS")
+    candidate = _get_scoped(
+        SearchCandidateObservation,
+        organization_id=organization_id,
+        object_id=candidate_observation_id,
+    )
+    evidence = WebsiteAttributionEvidence(
+        organization_id=organization_id,
+        candidate_observation=candidate,
+        official_domain=official_domain,
+        attribution_basis=attribution_basis,
+        product_lines=list(product_lines),
+        public_channels=list(public_channels),
+        fetched_at=fetched_at.astimezone(UTC),
+        source_hash=source_hash,
+        removed_contact_count=removed_contact_count,
+    )
+    evidence.full_clean()
+    evidence.save()
+    return evidence

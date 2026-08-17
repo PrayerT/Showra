@@ -43,8 +43,10 @@ AccountResearcher 自主搜索
   ④ 编排 + 列表 services.evaluate_downstream_target_account（落 receipt→推导三 AND）+
   selectors.list_downstream_targets（只读目标短列表，3 测试）。合计 24 项测试 + Ruff + 迁移漂移 +
   Django system check 全绿；全程 provider_send=0 customer_side_effect=0。
-  唯一未落地的是「官网归属 + B2B 黄页复取」（通用 Network/SourceFetch，Slice 7B HARD-BLOCK，需 Provider
-  数据许可 + 甲方授权逐项解除，代码不可单方面绕过）。契约草案见
+  唯一未落地的是「官网归属 + B2B 黄页复取」（通用 Network/SourceFetch，Slice 7B HARD-BLOCK）。
+  2026-08-17 甲方确认：世界工厂网/中国制造网/候选官网的公开页只读复取数据许可已成立并授权推进，
+  不再逐项征询；仍保持 fail-closed：只读、零发送、不绕过验证码/登录墙、不采集受限制个人信息（脱敏
+  手机/QQ/个人邮箱，只留企业座机/地址/官网）。契约草案见
   docs/growth/downstream-target-verification-draft.md。
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：

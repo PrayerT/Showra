@@ -9026,3 +9026,92 @@ class DownstreamMatchReceipt(LiveShadowLedgerModel):
             errors["customer_side_effects"] = "Downstream match is read-only."
         if errors:
             raise ValidationError(errors)
+
+
+class B2bDirectoryPlatform(models.TextChoices):
+    GONGCHANG = "GONGCHANG", "世界工厂网"
+    MADE_IN_CHINA = "MADE_IN_CHINA", "中国制造网"
+
+
+class WebsiteAttributionBasis(models.TextChoices):
+    ICP_ENTITY = "ICP_ENTITY", "ICP 备案主体"
+    SITE_SELF_DECLARATION = "SITE_SELF_DECLARATION", "官网主体声明"
+
+
+class B2bDirectoryEvidence(LiveShadowLedgerModel):
+    """公开 B2B 黄页复取证据（世界工厂网 / 中国制造网）。
+
+    只保留公开企业渠道（企业座机/地址/官网）；手机/QQ/个人邮箱等受限制个人信息必须脱敏，
+    以 removed_contact_count 记录，personal_data_present 恒为 False（fail-closed）。
+    """
+
+    candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="b2b_directory_evidence",
+    )
+    platform = models.CharField(max_length=32, choices=B2bDirectoryPlatform)
+    company_name = models.CharField(max_length=500)
+    industry_tags = models.JSONField(default=list)
+    public_contact = models.JSONField(default=list)
+    profile_url = models.CharField(max_length=2048, validators=[validate_https_uri])
+    fetched_at = models.DateTimeField()
+    source_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    personal_data_present = models.BooleanField(default=False, editable=False)
+    removed_contact_count = models.PositiveIntegerField(default=0)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(platform__in=B2bDirectoryPlatform.values),
+                name="market_research_b2b_platform_valid",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        if self.platform not in B2bDirectoryPlatform.values:
+            errors["platform"] = "Invalid B2B directory platform."
+        if self.personal_data_present:
+            errors["personal_data_present"] = "B2B evidence must be redacted of personal data."
+        if errors:
+            raise ValidationError(errors)
+
+
+class WebsiteAttributionEvidence(LiveShadowLedgerModel):
+    """官网归属复取证据：官网正文含企业全称 + 公开企业渠道（脱敏后）。"""
+
+    candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="website_attribution_evidence",
+    )
+    official_domain = models.CharField(max_length=253)
+    attribution_basis = models.CharField(max_length=40, choices=WebsiteAttributionBasis)
+    product_lines = models.JSONField(default=list)
+    public_channels = models.JSONField(default=list)
+    fetched_at = models.DateTimeField()
+    source_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    personal_data_present = models.BooleanField(default=False, editable=False)
+    removed_contact_count = models.PositiveIntegerField(default=0)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(attribution_basis__in=WebsiteAttributionBasis.values),
+                name="market_research_website_attribution_basis_valid",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        if self.attribution_basis not in WebsiteAttributionBasis.values:
+            errors["attribution_basis"] = "Invalid website attribution basis."
+        if self.personal_data_present:
+            errors["personal_data_present"] = "Website evidence must be redacted of personal data."
+        if errors:
+            raise ValidationError(errors)
