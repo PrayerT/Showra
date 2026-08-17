@@ -103,8 +103,18 @@ AccountResearcher 自主搜索
   ③ Celery discover_downstream_targets_task（GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY 注入
   候选账本回调，默认 fail-closed）+ 对账 reconcile_downstream_target_dispatches 的 Beat 调度（30s）。
   合计 82 项测试 + Ruff + 迁移漂移 + Django system check 全绿。提交 b31944f…
-  （仍待：候选→SearchCandidateObservation 的 AccountResearcher 账本接线 + 搜索页正则真实数据校准，
-  二者受 live-research 账本/网络 HARD-BLOCK 限制）。
+
+- 2026-08-18（续接：B2B 公开页真实数据校准 + 端到端验证）按 Demo 口径（甲方已授权世界工厂网/中国
+  制造网公开页只读复取，非通用 Network HARD-BLOCK 范围）用真实浏览器抓取校准：
+  ① 搜索页 chanpin.gongchang.com 有 JS challenge（需 Playwright 执行 JS，httpx 直连只拿到验证页）；
+  真实搜索「齿轮泵」60 个候选，候选 anchor = <a target href=qiye.gongchang.com/{slug}>企业名</a>
+  （target 在 href 前、文本含换行+vip span、同名多商铺）→ parse 正则已验证正确；
+  ② 详情页 qiye.gongchang.com 字段为「主　营：」「地　址：」（NBSP 分隔，非「主营产品/公司地址」）→
+  校准 b2b_directory_parse 正则；真实「济南元懿液压」parse 出 主营(液压维修/液压泵/液压马达/液压配件)
+  +座机 0151-54196819+地址（手机 15169082723 脱敏 removed=1）；
+  ③ 真实 qwen-plus 下游判断：带 industry_tags 时「济南元懿/上海航欧/徐州博力乐」均判 DOWNSTREAM 且
+  rationale 可解释；空标签时 Top10 仅 2 DOWNSTREAM/8 UNKNOWN——证明 match 必须用 fetch 到的主营
+  （workflow 的 fetch→parse→match 顺序正确）。提交 0a04af5。
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
   目标客户不要求「公开招标」，只要真实下游厂商且可触达即为目标客户。据此纠正三处：
