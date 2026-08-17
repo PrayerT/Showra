@@ -65,10 +65,7 @@ class TestDeriveTargetDecision:
                         downstream=downstream,
                         reachable=reachable,
                     )
-                    if any(
-                        o is GateOutcome.UNKNOWN
-                        for o in (entity, downstream, reachable)
-                    ):
+                    if any(o is GateOutcome.UNKNOWN for o in (entity, downstream, reachable)):
                         assert decision is not TargetAccountDecision.QUALIFIED
 
 

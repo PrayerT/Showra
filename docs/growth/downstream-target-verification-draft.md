@@ -141,9 +141,15 @@ decision 规则（确定性服务端，模型不可覆盖）：
 > `GateOutcome`、`TargetAccountDecision` + `derive_target_decision` 三 AND 门 +
 > `parse_downstream_verdict` 关闭式校验 + `downstream_outcome_from_verdict`；15 项测试 + Ruff 通过。
 > 该模块纯 Python/Pydantic，不导入 Django/Temporal/SDK，后续由 Django 模型/服务包装落账。
+>
+> 已完成（2026-08-17 续）：契约落账——`market_research.models.DownstreamMatchReceipt`
+> （LiveShadowLedgerModel，LIVE-only，verdict + rationale + model/prompt_version + input_refs +
+> receipt_hash，CheckConstraint 零副作用）+ 迁移 `0043` + 服务 `record_downstream_match`
+> （关闭式 verdict 校验 + 组织 scope + 落账）；4 项服务测试 + 15 项纯逻辑测试 + Ruff + 迁移漂移 +
+> Django system check 全绿。
 
-1. 契约落账：`market_research` 新增 `WebsiteAttributionEvidence` / `B2bDirectoryEvidence` /
-   `DownstreamMatchReceipt` / `TargetAccountQualification` 模型 + 迁移 + trigger 校验。
+1. 契约落账（部分完成）：已落 `DownstreamMatchReceipt` 模型 + 迁移 + 服务；剩余
+   `WebsiteAttributionEvidence` / `B2bDirectoryEvidence` 证据模型（依赖官网+B2B 复取，HARD-BLOCK）。
 2. SourceFetch 通用执行器：官网归属复取（精确域名白名单）+ B2B 黄页复取（世界工厂网/中国制造网）。
 3. 下游匹配 Agent：获准模型 + 结构化输出 `verdict + rationale`，落 receipt。
 4. 资格门服务：三 AND 确定性判定 + reason_codes，落账可回放。

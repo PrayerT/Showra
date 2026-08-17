@@ -8967,3 +8967,62 @@ class QualificationRelatedEntityEvidenceLink(LiveShadowLedgerModel):
             )
         if errors:
             raise ValidationError(errors)
+
+
+class DownstreamVerdict(models.TextChoices):
+    DOWNSTREAM = "DOWNSTREAM", "Downstream"
+    UPSTREAM = "UPSTREAM", "Upstream"
+    PEER = "PEER", "Peer"
+    UNRELATED = "UNRELATED", "Unrelated"
+    UNKNOWN = "UNKNOWN", "Unknown"
+
+
+class DownstreamMatchReceipt(LiveShadowLedgerModel):
+    """Model-judged downstream classification for one candidate.
+
+    The verdict is evidence (a receipt), never a fact: the deterministic
+    target-account gate derives from it.  Read-only discovery, zero customer
+    side effects.
+    """
+
+    candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="downstream_match_receipts",
+    )
+    verdict = models.CharField(max_length=16, choices=DownstreamVerdict)
+    rationale = models.TextField()
+    model = models.CharField(max_length=128)
+    model_version = models.CharField(max_length=128)
+    prompt_version = models.CharField(max_length=128)
+    input_refs = models.JSONField(default=list)
+    produced_at = models.DateTimeField()
+    receipt_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(verdict__in=DownstreamVerdict.values),
+                name="market_research_downstream_verdict_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(customer_side_effects=False),
+                name="market_research_downstream_zero_side_effects",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "candidate_observation"],
+                name="market_research_unique_downstream_match",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        if self.verdict not in DownstreamVerdict.values:
+            errors["verdict"] = "Invalid downstream verdict."
+        if self.customer_side_effects:
+            errors["customer_side_effects"] = "Downstream match is read-only."
+        if errors:
+            raise ValidationError(errors)

@@ -126,9 +126,7 @@ def derive_target_decision(
     elif reachable is GateOutcome.UNKNOWN:
         reasons.append("REACHABILITY_UNKNOWN")
 
-    if any(
-        outcome is GateOutcome.FAIL for outcome in (entity, downstream, reachable)
-    ):
+    if any(outcome is GateOutcome.FAIL for outcome in (entity, downstream, reachable)):
         return TargetAccountDecision.UNQUALIFIED, tuple(reasons)
     return TargetAccountDecision.UNKNOWN, tuple(reasons)
 

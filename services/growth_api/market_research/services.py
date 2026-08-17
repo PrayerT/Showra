@@ -75,6 +75,7 @@ from providers.registry import (
 )
 from teams.models import ExecutionMode
 
+from .downstream_target_qualification import parse_downstream_verdict
 from .models import (
     LIVE_SHADOW_LEDGER_DB_ROLE,
     LIVE_SHADOW_TENANT_SCOPE_PURPOSE,
@@ -82,6 +83,7 @@ from .models import (
     PREDICATE_FIELD_NAMES,
     BuyerSignalObservation,
     BuyerSignalType,
+    DownstreamMatchReceipt,
     EvidenceAuthorizationBasis,
     EvidenceLevel,
     EvidenceReceiptLineageKind,
@@ -7047,3 +7049,50 @@ __all__ = [
     "start_production_search_run",
     "start_search_run",
 ]
+
+
+@transaction.atomic
+def record_downstream_match(
+    *,
+    organization_id: UUID | str,
+    candidate_observation_id: UUID | str,
+    verdict: str,
+    rationale: str,
+    model: str,
+    model_version: str,
+    prompt_version: str,
+    input_refs: Sequence[str],
+    produced_at: datetime,
+    receipt_hash: str,
+) -> DownstreamMatchReceipt:
+    """Persist a model-judged downstream classification receipt.
+
+    The verdict is closed-validated via the pure deterministic module (a model
+    judgment is evidence, never a fact); the candidate is organization-scoped;
+    the receipt is read-only with zero customer side effects.  The target-account
+    decision is derived later by the deterministic three-AND gate, never by the
+    model itself.
+    """
+    verdict_value = parse_downstream_verdict(verdict).value
+    if produced_at.tzinfo is None:
+        raise MarketResearchQualificationError("DOWNSTREAM_MATCH_TIME_MUST_BE_AWARE")
+    candidate = _get_scoped(
+        SearchCandidateObservation,
+        organization_id=organization_id,
+        object_id=candidate_observation_id,
+    )
+    receipt = DownstreamMatchReceipt(
+        organization_id=organization_id,
+        candidate_observation=candidate,
+        verdict=verdict_value,
+        rationale=rationale,
+        model=model,
+        model_version=model_version,
+        prompt_version=prompt_version,
+        input_refs=list(input_refs),
+        produced_at=produced_at.astimezone(UTC),
+        receipt_hash=receipt_hash,
+    )
+    receipt.full_clean()
+    receipt.save()
+    return receipt
