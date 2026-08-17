@@ -975,7 +975,7 @@ test("renders Slice 4 graduation, Program batch, and governed Memory without rea
   expect(screen.getByRole("heading", { name: "发送链路与预算" })).toBeTruthy();
   expect(screen.getByText("运行健康")).toBeTruthy();
   expect(screen.getAllByText("simulation-channel-v1").length).toBeGreaterThan(0);
-  expect(screen.getByText("1", { selector: "td" })).toBeTruthy();
+  expect(screen.getByText(/已送达/)).toBeTruthy();
   expect(screen.getByText("预算充足")).toBeTruthy();
   expect(screen.getByText("100 CNY")).toBeTruthy();
   expect(screen.getByText(/0.1 CNY/)).toBeTruthy();

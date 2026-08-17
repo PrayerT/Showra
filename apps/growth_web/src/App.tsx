@@ -1621,57 +1621,27 @@ function InvestmentPage({
             </div>
           </section>
 
-          <section className="two-column" aria-label="运行与风险边界">
-            <article className="surface-card runtime-card">
-              <SectionHeading kicker="运行状态" title="当前运行状态" />
-              {binding ? (
-                <dl className="definition-grid">
-                  <div>
-                    <dt>运行状态</dt>
-                    <dd>
-                      {binding.desired_state} / {binding.observed_state}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>运行场景</dt>
-                    <dd>
-                      {scenario ? `${scenario.name} · v${scenario.version}` : "未从组合视图确认"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>最后心跳</dt>
-                    <dd>{formatTime(binding.last_heartbeat_at)}</dd>
-                  </div>
-                </dl>
-              ) : (
-                <p className="empty-copy">
-                  当前没有运行中的任务；这不表示团队已在后台运行。
-                </p>
-              )}
-            </article>
-
-            <article className="surface-card guardrail-card">
-              <SectionHeading kicker="不可覆盖" title="平台安全护栏" />
-              <ul className="guardrail-list">
-                <li>
-                  <ShieldCheck size={18} aria-hidden="true" />
-                  <span>只使用已审核的卖点；价格、认证、交期和复杂需求转人工</span>
-                </li>
-                <li>
-                  <ShieldCheck size={18} aria-hidden="true" />
-                  <span>退订、拒绝或投诉立即停止，且优先于任何评分</span>
-                </li>
-                <li>
-                  <ShieldCheck size={18} aria-hidden="true" />
-                  <span>生产凭据与运行环境严格隔离，不可原地切换</span>
-                </li>
-                <li>
-                  <ShieldCheck size={18} aria-hidden="true" />
-                  <span>新国家、新渠道和预算上调必须创建新授权版本</span>
-                </li>
-              </ul>
-            </article>
-          </section>
+          <article className="surface-card guardrail-card" aria-label="平台安全护栏">
+            <SectionHeading kicker="不可覆盖" title="平台安全护栏" />
+            <ul className="guardrail-list">
+              <li>
+                <ShieldCheck size={18} aria-hidden="true" />
+                <span>只使用已审核的卖点；价格、认证、交期和复杂需求转人工</span>
+              </li>
+              <li>
+                <ShieldCheck size={18} aria-hidden="true" />
+                <span>退订、拒绝或投诉立即停止，且优先于任何评分</span>
+              </li>
+              <li>
+                <ShieldCheck size={18} aria-hidden="true" />
+                <span>生产凭据与运行环境严格隔离，不可原地切换</span>
+              </li>
+              <li>
+                <ShieldCheck size={18} aria-hidden="true" />
+                <span>新国家、新渠道和预算上调必须创建新授权版本</span>
+              </li>
+            </ul>
+          </article>
         </>
       )}
 
@@ -2004,32 +1974,11 @@ function ResultsPage({
                   </div>
                 </dl>
                 {providerHealth.data.providers.length ? (
-                  <table className="provider-table">
-                    <thead>
-                      <tr>
-                        <th>渠道</th>
-                        <th>已送达</th>
-                        <th>已发送</th>
-                        <th>失败</th>
-                        <th>事件</th>
-                        <th>最后活动</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {providerHealth.data.providers.map((provider) => (
-                        <tr key={provider.provider_id}>
-                          <td>
-                            <strong>{provider.provider_id}</strong>
-                          </td>
-                          <td>{provider.delivered}</td>
-                          <td>{provider.sent}</td>
-                          <td>{provider.failed}</td>
-                          <td>{provider.event_count}</td>
-                          <td>{formatTime(provider.last_activity_at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <p className="channel-summary">
+                    已送达 {providerHealth.data.providers.reduce((sum, p) => sum + p.delivered, 0)} ·
+                    已发送 {providerHealth.data.providers.reduce((sum, p) => sum + p.sent, 0)} · 失败{" "}
+                    {providerHealth.data.providers.reduce((sum, p) => sum + p.failed, 0)}
+                  </p>
                 ) : (
                   <p className="empty-copy">当前尚无触达记录。</p>
                 )}
@@ -2149,7 +2098,7 @@ function ResultsPage({
   );
 }
 
-type HandoffFilter = "ACTIONABLE" | "SALES" | "EXCEPTION" | "RESOLVED";
+type HandoffFilter = "ACTIONABLE" | "RESOLVED";
 
 type JourneyScope = GrowthPortfolioView["dashboard"]["scope"];
 type JourneyInspection = {
@@ -2653,8 +2602,6 @@ function ActionsPage({
       .filter((handoff) => {
         if (filter === "ACTIONABLE")
           return handoff.status === "OPEN" || handoff.status === "ACCEPTED";
-        if (filter === "SALES") return salesHandoffTypes.has(handoff.handoff_type);
-        if (filter === "EXCEPTION") return !salesHandoffTypes.has(handoff.handoff_type);
         return handoff.status === "RESOLVED" || handoff.status === "CANCELLED";
       })
       .sort((a, b) => b.priority - a.priority);
@@ -2790,11 +2737,8 @@ function ActionsPage({
   const actionableCount = displayedHandoffs.filter(
     (item) => item.status === "OPEN" || item.status === "ACCEPTED",
   ).length;
-  const salesCount = displayedHandoffs.filter((item) =>
-    salesHandoffTypes.has(item.handoff_type),
-  ).length;
-  const exceptionCount = displayedHandoffs.filter(
-    (item) => !salesHandoffTypes.has(item.handoff_type),
+  const resolvedCount = displayedHandoffs.filter(
+    (item) => item.status === "RESOLVED" || item.status === "CANCELLED",
   ).length;
 
   return (
@@ -2811,12 +2755,8 @@ function ActionsPage({
             <span>待处理</span>
           </div>
           <div>
-            <strong>{salesCount}</strong>
-            <span>热机会</span>
-          </div>
-          <div>
-            <strong>{exceptionCount}</strong>
-            <span>业务例外</span>
+            <strong>{resolvedCount}</strong>
+            <span>已处理</span>
           </div>
         </div>
       </section>
@@ -2832,9 +2772,7 @@ function ActionsPage({
           {(
             [
               ["ACTIONABLE", "待处理"],
-              ["SALES", "热机会"],
-              ["EXCEPTION", "业务例外"],
-              ["RESOLVED", "已结束"],
+              ["RESOLVED", "已处理"],
             ] as const
           ).map(([value, label]) => (
             <button

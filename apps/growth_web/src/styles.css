@@ -3229,3 +3229,10 @@ main {
   border-radius: var(--radius-sm);
 }
 
+
+.channel-summary {
+  margin: var(--space-3) 0 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
