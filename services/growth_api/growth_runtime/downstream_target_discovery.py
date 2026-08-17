@@ -16,7 +16,8 @@ from market_research.b2b_directory_search_parse import (
     parse_b2b_gongchang_search_results,
 )
 from market_research.models import DownstreamTargetDispatchIntent
-from providers.b2b_directory import B2bDirectoryProvider
+from providers.b2b_directory import build_b2b_gongchang_search_url
+from providers.browser_fetch import fetch_rendered_html
 
 from .downstream_target_dispatch_operation import dispatch_downstream_target_v1
 
@@ -31,23 +32,20 @@ def discover_downstream_targets_v1(
     candidate_factory: CandidateFactory,
     enqueue: Enqueue,
     platform: str = "GONGCHANG",
-    provider: B2bDirectoryProvider | None = None,
+    search_html: str | None = None,
     now: datetime | None = None,
 ) -> tuple[DownstreamTargetDispatchIntent, ...]:
     """Search the B2B directory, parse candidates, and enqueue downstream evaluation.
 
     Returns the staged outbox intents (one per parsed, non-peer candidate).  The
     Workflow then fetches the profile page, judges it, and applies the gate in
-    Temporal.  This function performs only the read-only B2B search + outbox write.
+    Temporal.  The search page is browser-rendered (JS challenge); ``search_html``
+    is injectable for tests.
     """
-    owns_provider = provider is None
-    provider = provider or B2bDirectoryProvider()
-    try:
-        snapshot = provider.fetch_search(search_term, now=now)
-    finally:
-        if owns_provider:
-            provider.close()
-    candidates = parse_b2b_gongchang_search_results(snapshot.sanitized_text)
+    if search_html is None:
+        url = build_b2b_gongchang_search_url(search_term)
+        search_html = fetch_rendered_html(url)
+    candidates = parse_b2b_gongchang_search_results(search_html)
     produced_at = now or datetime.now(UTC)
     intents: list[DownstreamTargetDispatchIntent] = []
     for candidate in candidates:

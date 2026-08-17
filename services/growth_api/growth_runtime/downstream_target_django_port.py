@@ -17,7 +17,8 @@ from market_research.services import (
     read_committed_downstream_target_result,
     run_downstream_target_chain_from_fetched,
 )
-from providers.b2b_directory import B2bDirectoryProvider
+from providers.b2b_directory import assert_b2b_profile_url
+from providers.browser_fetch import fetch_rendered_text
 
 from .downstream_target_contracts import (
     DownstreamTargetEvaluateInputV1,
@@ -50,25 +51,27 @@ def _result_from_committed(
 def fetch_downstream_target_sync(
     request: DownstreamTargetRunInputV1,
 ) -> DownstreamTargetFetchResultV1:
-    """Fetch, redact, and parse the allowlisted B2B profile page (read-only)."""
-    provider = B2bDirectoryProvider()
-    try:
-        snapshot = provider.fetch_profile(request.profile_url, now=request.produced_at)
-    finally:
-        provider.close()
+    """Fetch (browser-rendered), redact, and parse the allowlisted B2B profile page.
+
+    世界工厂网/中国制造网 详情页带 JS challenge，httpx 直连拿不到真实内容，故走
+    headless 浏览器执行页面 JS 后取回渲染正文；URL 仍先过 allowlist 校验。
+    """
+    url = assert_b2b_profile_url(request.profile_url)
+    rendered_text = fetch_rendered_text(url)
     parsed = parse_b2b_directory_page(
-        snapshot.sanitized_text,
+        rendered_text,
         company_name=request.company_name,
     )
+    source_hash = "sha256:" + hashlib.sha256(rendered_text.encode()).hexdigest()
     return DownstreamTargetFetchResultV1(
-        source_hash=snapshot.content_hash,
+        source_hash=source_hash,
         industry_tags=parsed.industry_tags,
         public_contact=tuple(
             PublicContactChannelV1(kind=channel["kind"], value=channel["value"])
             for channel in parsed.public_contact
         ),
         removed_contact_count=parsed.removed_contact_count,
-        fetched_at=snapshot.fetched_at,
+        fetched_at=request.produced_at,
     )
 
 

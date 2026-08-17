@@ -65,3 +65,12 @@ def test_parse_handles_real_profile_field_names() -> None:
     # 手机被脱敏，座机/地址保留
     assert all("15169082723" not in v for v in values)
     assert parsed.removed_contact_count == 1
+
+
+def test_parse_deduplicates_repeated_landline() -> None:
+    text = "电话：0151-54196819 电话：0151-54196819 电话：0151-54196819 地址：北徐花园18号楼"
+    parsed = parse_b2b_directory_page(text, company_name="济南元懿液压设备有限公司")
+
+    landlines = [c for c in parsed.public_contact if c["kind"] == "LANDLINE"]
+    assert len(landlines) == 1
+    assert landlines[0]["value"] == "0151-54196819"

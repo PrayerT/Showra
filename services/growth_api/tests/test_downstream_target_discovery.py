@@ -17,27 +17,6 @@ _SEARCH_HTML = (
 )
 
 
-class _FakeProvider:
-    def __init__(self, html):
-        self.html = html
-
-    def fetch_search(self, search_term, *, now=None):
-        from providers.b2b_directory import B2bDirectorySnapshot
-
-        return B2bDirectorySnapshot(
-            provider_id="b2b-directory-public-page-v1",
-            source_uri="https://chanpin.gongchang.com/search.php?kw=x",
-            source_host="chanpin.gongchang.com",
-            fetched_at=now or datetime.now(UTC),
-            content_hash="sha256:" + "0" * 64,
-            sanitized_text=self.html,
-            removed_personal_data_count=0,
-        )
-
-    def close(self):
-        pass
-
-
 def test_discover_parses_candidates_and_enqueues_intents():
     org, _run, cand, _evidence, _entity, _now = _search_graph("discover-batch")
     enqueued = []
@@ -55,7 +34,7 @@ def test_discover_parses_candidates_and_enqueues_intents():
         organization_id=str(org.id),
         candidate_factory=candidate_factory,
         enqueue=enqueue,
-        provider=_FakeProvider(_SEARCH_HTML),
+        search_html=_SEARCH_HTML,
         now=datetime.now(UTC),
     )
 

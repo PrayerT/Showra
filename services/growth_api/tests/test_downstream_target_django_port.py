@@ -62,32 +62,13 @@ def _evaluate_input(run_input, *, verdict="DOWNSTREAM"):
     )
 
 
-class _FakeProvider:
-    def __init__(self):
-        pass
-
-    def fetch_profile(self, profile_url, *, now=None):
-        from providers.b2b_directory import B2bDirectorySnapshot
-
-        return B2bDirectorySnapshot(
-            provider_id="b2b-directory-public-page-v1",
-            source_uri=profile_url,
-            source_host="qiye.gongchang.com",
-            fetched_at=now,
-            content_hash="sha256:" + "0" * 64,
-            sanitized_text=_SAMPLE,
-            removed_personal_data_count=0,
-        )
-
-    def close(self):
-        pass
-
-
 def test_fetch_parses_and_redacts_profile(monkeypatch):
+    import hashlib
+
     org, _run, cand, _evidence, _entity, now = _search_graph("ds-port-fetch")
     monkeypatch.setattr(
-        "growth_runtime.downstream_target_django_port.B2bDirectoryProvider",
-        _FakeProvider,
+        "growth_runtime.downstream_target_django_port.fetch_rendered_text",
+        lambda url, **kwargs: _SAMPLE,
     )
     run_input = _run_input(org.id, cand.id, now)
 
@@ -95,7 +76,7 @@ def test_fetch_parses_and_redacts_profile(monkeypatch):
 
     assert fetch_result.industry_tags == ("液压维修", "液压泵", "液压马达", "液压配件")
     assert fetch_result.removed_contact_count == 3
-    assert fetch_result.source_hash == "sha256:" + "0" * 64
+    assert fetch_result.source_hash == "sha256:" + hashlib.sha256(_SAMPLE.encode()).hexdigest()
 
 
 def test_django_port_qualifies_downstream_candidate():

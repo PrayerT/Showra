@@ -39,27 +39,6 @@ def _request(org_id, cand_id, now):
     )
 
 
-class _FakeProvider:
-    def __init__(self):
-        pass
-
-    def fetch_profile(self, profile_url, *, now=None):
-        from providers.b2b_directory import B2bDirectorySnapshot
-
-        return B2bDirectorySnapshot(
-            provider_id="b2b-directory-public-page-v1",
-            source_uri=profile_url,
-            source_host="qiye.gongchang.com",
-            fetched_at=now,
-            content_hash="sha256:" + "0" * 64,
-            sanitized_text=_SAMPLE,
-            removed_personal_data_count=0,
-        )
-
-    def close(self):
-        pass
-
-
 async def _run_once(run_input):
     port = DjangoDownstreamTargetRuntimePortV1()
     plugin = PydanticAIPlugin()
@@ -86,8 +65,8 @@ async def _run_once(run_input):
 
 def test_workflow_with_django_port_writes_ledger_and_replays(monkeypatch) -> None:
     monkeypatch.setattr(
-        "growth_runtime.downstream_target_django_port.B2bDirectoryProvider",
-        _FakeProvider,
+        "growth_runtime.downstream_target_django_port.fetch_rendered_text",
+        lambda url, **kwargs: _SAMPLE,
     )
     with transaction.atomic():
         org, _run, cand, _evidence, _entity, now = _search_graph("ds-e2e")
@@ -104,8 +83,8 @@ def test_workflow_with_django_port_writes_ledger_and_replays(monkeypatch) -> Non
 
 def test_workflow_with_django_port_is_idempotent_on_redelivery(monkeypatch) -> None:
     monkeypatch.setattr(
-        "growth_runtime.downstream_target_django_port.B2bDirectoryProvider",
-        _FakeProvider,
+        "growth_runtime.downstream_target_django_port.fetch_rendered_text",
+        lambda url, **kwargs: _SAMPLE,
     )
     with transaction.atomic():
         org, _run, cand, _evidence, _entity, now = _search_graph("ds-e2e-idem")

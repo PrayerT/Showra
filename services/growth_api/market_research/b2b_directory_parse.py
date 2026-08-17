@@ -47,7 +47,9 @@ def _industry_tags(text: str) -> tuple[str, ...]:
 
 
 def _landlines(text: str) -> tuple[dict, ...]:
-    return tuple({"kind": "LANDLINE", "value": number} for number in _LANDLINE_RE.findall(text))
+    # 同一座机在页面多处出现时去重（保持首次出现顺序）。
+    unique = dict.fromkeys(_LANDLINE_RE.findall(text))
+    return tuple({"kind": "LANDLINE", "value": number} for number in unique)
 
 
 def _address(text: str) -> tuple[dict, ...]:
