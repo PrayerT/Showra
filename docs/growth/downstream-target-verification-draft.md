@@ -147,10 +147,15 @@ decision 规则（确定性服务端，模型不可覆盖）：
 > receipt_hash，CheckConstraint 零副作用）+ 迁移 `0043` + 服务 `record_downstream_match`
 > （关闭式 verdict 校验 + 组织 scope + 落账）；4 项服务测试 + 15 项纯逻辑测试 + Ruff + 迁移漂移 +
 > Django system check 全绿。
+>
+> 已完成（2026-08-17 续）：下游匹配模型适配器——`growth_runtime/downstream_match.py`
+> （`DownstreamMatchInputV1` + `DownstreamMatchDecisionV1`（verdict 五选一 Literal）+ Agent
+> output_type 结构化输出 + 确定性回归模型 + `generate_downstream_match` 入口）；2 项测试 + Ruff 通过。
+> 真实模型判定已在 §6 原型用 qwen-plus 验证（齿轮泵 Top10 全 DOWNSTREAM）。
 
 1. 契约落账（部分完成）：已落 `DownstreamMatchReceipt` 模型 + 迁移 + 服务；剩余
    `WebsiteAttributionEvidence` / `B2bDirectoryEvidence` 证据模型（依赖官网+B2B 复取，HARD-BLOCK）。
 2. SourceFetch 通用执行器：官网归属复取（精确域名白名单）+ B2B 黄页复取（世界工厂网/中国制造网）。
-3. 下游匹配 Agent：获准模型 + 结构化输出 `verdict + rationale`，落 receipt。
+3. 下游匹配 Agent（已完成）：`growth_runtime/downstream_match.py` 结构化输出 + receipt 落账。
 4. 资格门服务：三 AND 确定性判定 + reason_codes，落账可回放。
 5. 验收：历史 V1 Replay、跨版本负向、双消费、post-commit crash、租户隔离、零 Journey/零发送。
