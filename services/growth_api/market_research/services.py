@@ -75,6 +75,7 @@ from providers.registry import (
 )
 from teams.models import ExecutionMode
 
+from .b2b_directory_parse import parse_b2b_directory_page
 from .downstream_target_qualification import (
     GateOutcome,
     TargetAccountDecision,
@@ -7238,3 +7239,36 @@ def record_website_attribution_evidence(
     evidence.full_clean()
     evidence.save()
     return evidence
+
+
+@transaction.atomic
+def record_b2b_directory_evidence_from_page(
+    *,
+    organization_id: UUID | str,
+    candidate_observation_id: UUID | str,
+    platform: str,
+    company_name: str,
+    page_text: str,
+    profile_url: str,
+    fetched_at: datetime,
+    source_hash: str,
+) -> B2bDirectoryEvidence:
+    """Parse a fetched public B2B page and persist redacted canonical evidence.
+
+    Ties parse (industry tags + corporate channels) -> personal-data redaction ->
+    record_b2b_directory_evidence.  The HTTP GET itself lives in the fetch
+    adapter (b2b_directory_fetch.fetch_public_page) behind the Network gate.
+    """
+    parsed = parse_b2b_directory_page(page_text, company_name=company_name)
+    return record_b2b_directory_evidence(
+        organization_id=organization_id,
+        candidate_observation_id=candidate_observation_id,
+        platform=platform,
+        company_name=company_name,
+        industry_tags=parsed.industry_tags,
+        public_contact=parsed.public_contact,
+        profile_url=profile_url,
+        fetched_at=fetched_at,
+        source_hash=source_hash,
+        removed_contact_count=parsed.removed_contact_count,
+    )
