@@ -116,6 +116,15 @@ AccountResearcher 自主搜索
   rationale 可解释；空标签时 Top10 仅 2 DOWNSTREAM/8 UNKNOWN——证明 match 必须用 fetch 到的主营
   （workflow 的 fetch→parse→match 顺序正确）。提交 0a04af5。
 
+- 2026-08-18（续接：headless 浏览器渲染抓取接进 fetch，真实端到端跑通）把 JS challenge 的解法固化成
+  生产代码：
+  ① 新增 providers/browser_fetch.py（Playwright headless：fetch_rendered_html 返回 HTML 供搜索页
+  anchor 提取、fetch_rendered_text 返回 body.innerText 供详情页字段解析；只读、零副作用）；
+  ② fetch activity + 发现 batch 由 httpx 换成浏览器渲染抓取，URL 仍先过 allowlist 校验；详情页座机去重；
+  ③ 真实端到端（simulation=false）：搜「齿轮泵」→ 28 个候选 → 前 3 个真实详情页 + qwen 判断全
+  DOWNSTREAM 且可触达（济南元懿液压 座机1/地址1、上海航欧 座机1/地址1、河南合信 地址1），个人手机/QQ
+  脱敏 2/2/5 条。提交 c541423。
+
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
   目标客户不要求「公开招标」，只要真实下游厂商且可触达即为目标客户。据此纠正三处：
   ① **弃用「窄桥」**：whole-web(Doubao)→CNInfo 官方披露→canonical 账本的桥只覆盖上市/挂牌公司，无法覆盖
