@@ -51,7 +51,42 @@ def load_downstream_target_run_input_v1(document: dict) -> DownstreamTargetRunIn
     return DownstreamTargetRunInputV1.model_validate(prepared)
 
 
+def dispatch_downstream_target_v1(
+    *,
+    organization_id: str,
+    candidate_observation_id: str,
+    platform: str,
+    company_name: str,
+    profile_url: str,
+    produced_at: datetime,
+    enqueue=None,
+) -> DownstreamTargetDispatchIntent:
+    """Stage the outbox intent and enqueue the Celery dispatch task.
+
+    The upstream discovery chain calls this once per candidate; the Workflow
+    then fetches, matches, and evaluates it in Temporal.  This function performs
+    no network or model I/O.  ``enqueue`` is injectable for tests and defaults
+    to the Celery task's ``delay``.
+    """
+    run_input = DownstreamTargetRunInputV1(
+        organization_id=organization_id,
+        candidate_observation_id=candidate_observation_id,
+        platform=platform,
+        company_name=company_name,
+        profile_url=profile_url,
+        produced_at=produced_at,
+    )
+    intent = stage_downstream_target_dispatch_v1(run_input)
+    if enqueue is None:
+        from growth_runtime.tasks import dispatch_downstream_target_task
+
+        enqueue = dispatch_downstream_target_task.delay
+    enqueue(str(intent.id))
+    return intent
+
+
 __all__ = [
+    "dispatch_downstream_target_v1",
     "load_downstream_target_run_input_v1",
     "stage_downstream_target_dispatch_v1",
 ]

@@ -6,6 +6,9 @@ import pytest
 from django.utils import timezone
 
 from growth_runtime import tasks as runtime_tasks
+from growth_runtime.downstream_target_dispatch_operation import (
+    dispatch_downstream_target_v1,
+)
 from growth_runtime.downstream_target_dispatcher import downstream_target_workflow_id
 from market_research.downstream_target_dispatch_services import (
     stage_downstream_target_dispatch,
@@ -167,3 +170,41 @@ def test_reconcile_is_fail_closed_when_disabled(settings, monkeypatch):
 
     assert result["enqueued_dispatch_count"] == 0
     assert enqueued == []
+
+
+def test_dispatch_operation_stages_and_enqueues_idempotently():
+    org, _run, cand, _evidence, _entity, now = _search_graph("op-dispatch")
+    enqueued = []
+
+    def _enqueue(intent_id):
+        enqueued.append(intent_id)
+
+    first = dispatch_downstream_target_v1(
+        organization_id=str(org.id),
+        candidate_observation_id=str(cand.id),
+        platform="GONGCHANG",
+        company_name="济南元懿液压设备有限公司",
+        profile_url="https://qiye.gongchang.com/jinanyy/",
+        produced_at=now,
+        enqueue=_enqueue,
+    )
+
+    assert first.workflow_id == f"downstream-target:{org.id}:{cand.id}"
+    assert enqueued == [str(first.id)]
+    assert DownstreamTargetDispatchIntent.objects.count() == 1
+
+    # Re-dispatch the same candidate: the outbox row is idempotent, the enqueue
+    # repeats (safe — the dispatcher follows the existing Workflow ID).
+    second = dispatch_downstream_target_v1(
+        organization_id=str(org.id),
+        candidate_observation_id=str(cand.id),
+        platform="GONGCHANG",
+        company_name="济南元懿液压设备有限公司",
+        profile_url="https://qiye.gongchang.com/jinanyy/",
+        produced_at=now,
+        enqueue=_enqueue,
+    )
+
+    assert second.id == first.id
+    assert DownstreamTargetDispatchIntent.objects.count() == 1
+    assert enqueued == [str(first.id), str(first.id)]
