@@ -22,6 +22,7 @@ env = environ.Env(
     GROWTH_CATALOG_ALLOWED_PLAIN_HTTP_HOSTS=(list, []),
     GROWTH_LIVE_PAGE_CONTENT_ENABLED=(bool, False),
     GROWTH_DOWNSTREAM_TARGET_ENABLED=(bool, False),
+    GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY=(str, ""),
     GROWTH_CANONICAL_QUALIFICATION_JOURNEY_ENABLED=(bool, False),
     GROWTH_CANONICAL_QUALIFICATION_COMMIT_BATCH_SIZE=(int, 25),
     GROWTH_OFFICIAL_CANONICAL_SINK_READINESS_ENABLED=(bool, False),
@@ -224,6 +225,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "growth.runtime.reconcile_official_canonical_sink_readiness",
         "schedule": 60.0,
     },
+    "growth-runtime-reconcile-downstream-target-dispatches": {
+        "task": "growth.runtime.reconcile_downstream_target_dispatches",
+        "schedule": 30.0,
+    },
     "growth-journeys-reconcile-canonical-qualifications": {
         "task": "growth.journeys.reconcile_canonical_qualifications",
         "schedule": 60.0,
@@ -284,6 +289,7 @@ GROWTH_SHOWROOM_PUBLIC_ORIGIN = env(
 )
 GROWTH_LIVE_PAGE_CONTENT_ENABLED = env("GROWTH_LIVE_PAGE_CONTENT_ENABLED")
 GROWTH_DOWNSTREAM_TARGET_ENABLED = env("GROWTH_DOWNSTREAM_TARGET_ENABLED")
+GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY = env("GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY")
 
 # Corporate SMTP ChannelProvider deployment binding.  The adapter factory must
 # still validate the complete immutable binding with ``SmtpChannelConfig``;

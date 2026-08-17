@@ -416,6 +416,60 @@ def dispatch_downstream_target_task(intent_id: str) -> dict[str, object]:
     }
 
 
+def _load_callable(path: str):
+    """Resolve a "module.attr" string into a callable (fail-closed on any error)."""
+    module_name, _, attr_name = path.partition(".")
+    if not module_name or not attr_name:
+        raise RuntimeError("DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY_INVALID")
+    import importlib
+
+    module = importlib.import_module(module_name)
+    return getattr(module, attr_name)
+
+
+@shared_task(name="growth.runtime.discover_downstream_targets")
+def discover_downstream_targets_task(
+    search_term: str,
+    organization_id: str,
+    platform: str = "GONGCHANG",
+) -> dict[str, int]:
+    """Search the B2B directory and enqueue downstream evaluation per candidate.
+
+    The B2B candidate -> SearchCandidateObservation ledger step belongs to
+    AccountResearcher; it is injected via
+    GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY ("module.attr").  Until that
+    module is wired the task fails closed rather than fabricating candidates.
+    """
+
+    if not settings.GROWTH_DOWNSTREAM_TARGET_ENABLED:
+        raise RuntimeError(
+            "DOWNSTREAM_TARGET_DISABLED: deployment has not enabled the downstream-target lane"
+        )
+
+    from .downstream_target_discovery import discover_downstream_targets_v1
+
+    factory_path = settings.GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY
+    if not factory_path:
+        raise RuntimeError("DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY_NOT_CONFIGURED")
+    candidate_factory = _load_callable(factory_path)
+
+    intents = discover_downstream_targets_v1(
+        search_term,
+        organization_id=organization_id,
+        candidate_factory=candidate_factory,
+        enqueue=dispatch_downstream_target_task.delay,
+        platform=platform,
+    )
+    return {
+        "candidate_count": len(intents),
+        "enqueued_count": len(intents),
+        "agent_execution_count": 0,
+        "provider_call_count": 1,
+        "provider_send_count": 0,
+        "customer_side_effect_count": 0,
+    }
+
+
 @shared_task(name="growth.runtime.reconcile_downstream_target_dispatches")
 def reconcile_downstream_target_dispatches_task(limit: int = 50) -> dict[str, int]:
     """Repair lost dispatch publishes; never execute the chain in Celery."""
@@ -447,6 +501,7 @@ def reconcile_downstream_target_dispatches_task(limit: int = 50) -> dict[str, in
 
 
 __all__ = [
+    "discover_downstream_targets_task",
     "dispatch_downstream_target_task",
     "drain_controlled_private_page_disable_outbox_task",
     "dispatch_controlled_private_page_content_task",
