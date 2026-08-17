@@ -7272,3 +7272,60 @@ def record_b2b_directory_evidence_from_page(
         source_hash=source_hash,
         removed_contact_count=parsed.removed_contact_count,
     )
+
+
+@transaction.atomic
+def run_downstream_target_chain(
+    *,
+    organization_id: UUID | str,
+    candidate_observation_id: UUID | str,
+    platform: str,
+    company_name: str,
+    page_text: str,
+    profile_url: str,
+    fetched_at: datetime,
+    source_hash: str,
+    verdict: str,
+    rationale: str,
+    model: str,
+    model_version: str,
+    prompt_version: str,
+    receipt_hash: str,
+) -> tuple[B2bDirectoryEvidence, DownstreamMatchReceipt, TargetAccountDecision, tuple[str, ...]]:
+    """Run the full downstream-target chain for one candidate.
+
+    page_text is fetched by the network adapter (fetch_public_page) and injected;
+    verdict is produced by the agent adapter (generate_downstream_match) and
+    injected.  entity / reachable outcomes are derived deterministically from the
+    committed B2B evidence: a directory record = entity PASS, non-empty corporate
+    channels = reachable PASS.  Then the three-AND gate runs.
+    """
+    evidence = record_b2b_directory_evidence_from_page(
+        organization_id=organization_id,
+        candidate_observation_id=candidate_observation_id,
+        platform=platform,
+        company_name=company_name,
+        page_text=page_text,
+        profile_url=profile_url,
+        fetched_at=fetched_at,
+        source_hash=source_hash,
+    )
+    entity_outcome = GateOutcome.PASS if evidence.company_name else GateOutcome.UNKNOWN
+    reachable_outcome = (
+        GateOutcome.PASS if evidence.public_contact else GateOutcome.FAIL
+    )
+    receipt, decision, reason_codes = evaluate_downstream_target_account(
+        organization_id=organization_id,
+        candidate_observation_id=candidate_observation_id,
+        verdict=verdict,
+        rationale=rationale,
+        model=model,
+        model_version=model_version,
+        prompt_version=prompt_version,
+        input_refs=[evidence.profile_url],
+        produced_at=fetched_at,
+        receipt_hash=receipt_hash,
+        entity_outcome=entity_outcome,
+        reachable_outcome=reachable_outcome,
+    )
+    return evidence, receipt, decision, reason_codes
