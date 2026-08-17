@@ -28,11 +28,6 @@ def _run_input(
         platform="GONGCHANG",
         company_name="济南元懿液压设备有限公司",
         profile_url="https://qiye.gongchang.com/jinanyy/",
-        page_text="主营产品：液压泵",
-        verdict="DOWNSTREAM",
-        rationale="齿轮泵是粉末冶金件的典型下游应用。",
-        model="qwen-plus",
-        prompt_version="downstream-match.v1",
         produced_at=datetime(2026, 8, 17, tzinfo=UTC),
     )
 
@@ -71,11 +66,13 @@ async def test_start_run_starts_and_follows_idempotently() -> None:
         assert first_result.decision == "QUALIFIED"
         assert first_result.customer_side_effect_count == 0
         assert first_result.provider_send_count == 0
-        assert len(port.calls) == 1
+        assert len(port.fetch_calls) == 1
+        assert len(port.evaluate_calls) == 1
 
         # The workflow is already closed; a second start_run must follow, not restart.
         second_handle = await dispatcher.start_run(run_input)
         second_result = await second_handle.result()
 
         assert second_result.decision == "QUALIFIED"
-        assert len(port.calls) == 1
+        assert len(port.fetch_calls) == 1
+        assert len(port.evaluate_calls) == 1

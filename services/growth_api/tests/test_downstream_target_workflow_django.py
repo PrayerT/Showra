@@ -35,13 +35,29 @@ def _request(org_id, cand_id, now):
         platform="GONGCHANG",
         company_name="济南元懿液压设备有限公司",
         profile_url="https://qiye.gongchang.com/jinanyy/",
-        page_text=_SAMPLE,
-        verdict="DOWNSTREAM",
-        rationale="齿轮泵是粉末冶金件的典型下游应用。",
-        model="qwen-plus",
-        prompt_version="downstream-match.v1",
         produced_at=now,
     )
+
+
+class _FakeProvider:
+    def __init__(self):
+        pass
+
+    def fetch_profile(self, profile_url, *, now=None):
+        from providers.b2b_directory import B2bDirectorySnapshot
+
+        return B2bDirectorySnapshot(
+            provider_id="b2b-directory-public-page-v1",
+            source_uri=profile_url,
+            source_host="qiye.gongchang.com",
+            fetched_at=now,
+            content_hash="sha256:" + "0" * 64,
+            sanitized_text=_SAMPLE,
+            removed_personal_data_count=0,
+        )
+
+    def close(self):
+        pass
 
 
 async def _run_once(run_input):
@@ -68,7 +84,11 @@ async def _run_once(run_input):
     return result
 
 
-def test_workflow_with_django_port_writes_ledger_and_replays() -> None:
+def test_workflow_with_django_port_writes_ledger_and_replays(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "growth_runtime.downstream_target_django_port.B2bDirectoryProvider",
+        _FakeProvider,
+    )
     with transaction.atomic():
         org, _run, cand, _evidence, _entity, now = _search_graph("ds-e2e")
     run_input = _request(org.id, cand.id, now)
@@ -82,7 +102,11 @@ def test_workflow_with_django_port_writes_ledger_and_replays() -> None:
     assert DownstreamMatchReceipt.objects.count() == 1
 
 
-def test_workflow_with_django_port_is_idempotent_on_redelivery() -> None:
+def test_workflow_with_django_port_is_idempotent_on_redelivery(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "growth_runtime.downstream_target_django_port.B2bDirectoryProvider",
+        _FakeProvider,
+    )
     with transaction.atomic():
         org, _run, cand, _evidence, _entity, now = _search_graph("ds-e2e-idem")
     run_input = _request(org.id, cand.id, now)

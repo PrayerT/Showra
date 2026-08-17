@@ -35,6 +35,7 @@ from .downstream_target_names import (
     DOWNSTREAM_TARGET_TASK_QUEUE_V1,
     DOWNSTREAM_TARGET_WORKFLOW_V1,
     EVALUATE_DOWNSTREAM_TARGET_ACTIVITY_V1,
+    FETCH_DOWNSTREAM_TARGET_ACTIVITY_V1,
 )
 from .downstream_target_workflows import DownstreamTargetWorkflowV1
 from .llm import LLM_PROVIDER_OFFLINE, llm_provider
@@ -47,7 +48,10 @@ class DownstreamTargetRuntimeProfileV1:
     workflow_name: str = DOWNSTREAM_TARGET_WORKFLOW_V1
     task_queue: str = DOWNSTREAM_TARGET_TASK_QUEUE_V1
     agent_names: tuple[str, ...] = (DOWNSTREAM_MATCH_AGENT_V1,)
-    activity_names: tuple[str, ...] = (EVALUATE_DOWNSTREAM_TARGET_ACTIVITY_V1,)
+    activity_names: tuple[str, ...] = (
+        FETCH_DOWNSTREAM_TARGET_ACTIVITY_V1,
+        EVALUATE_DOWNSTREAM_TARGET_ACTIVITY_V1,
+    )
     search_provider_names: tuple[str, ...] = ()
     source_fetch_provider_names: tuple[str, ...] = ()
     channel_provider_names: tuple[str, ...] = ()
@@ -66,7 +70,11 @@ _BUILD_SOURCE_NAMES = (
     "growth_runtime/downstream_target_activities.py",
     "growth_runtime/downstream_target_workflows.py",
     "growth_runtime/downstream_target_runtime.py",
+    "market_research/b2b_directory_parse.py",
     "providers/contracts.py",
+    "providers/b2b_directory.py",
+    "providers/pii_safety.py",
+    "providers/network_egress.py",
     "growth_runtime/llm.py",
     "pyproject.toml",
     "uv.lock",
@@ -86,7 +94,8 @@ def assert_downstream_target_runtime_registry_v1() -> None:
         or profile.workflow_name != DOWNSTREAM_TARGET_WORKFLOW_V1
         or profile.task_queue != DOWNSTREAM_TARGET_TASK_QUEUE_V1
         or actual_agent_names != profile.agent_names
-        or profile.activity_names != (EVALUATE_DOWNSTREAM_TARGET_ACTIVITY_V1,)
+        or profile.activity_names
+        != (FETCH_DOWNSTREAM_TARGET_ACTIVITY_V1, EVALUATE_DOWNSTREAM_TARGET_ACTIVITY_V1)
         or profile.search_provider_names
         or profile.source_fetch_provider_names
         or profile.channel_provider_names

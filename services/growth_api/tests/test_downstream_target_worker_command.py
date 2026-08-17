@@ -6,6 +6,7 @@ from django.core.management.base import CommandError
 from growth_runtime.downstream_target_names import (
     DOWNSTREAM_TARGET_TASK_QUEUE_V1,
     EVALUATE_DOWNSTREAM_TARGET_ACTIVITY_V1,
+    FETCH_DOWNSTREAM_TARGET_ACTIVITY_V1,
 )
 from growth_runtime.downstream_target_runtime import (
     DOWNSTREAM_TARGET_RUNTIME_PROFILE_V1,
@@ -13,12 +14,15 @@ from growth_runtime.downstream_target_runtime import (
 from growth_runtime.management.commands import run_growth_downstream_target_worker as command
 
 
-def test_worker_registry_has_one_evaluate_lane_and_no_send_capability() -> None:
+def test_worker_registry_has_fetch_and_evaluate_lanes_and_no_send_capability() -> None:
     profile = DOWNSTREAM_TARGET_RUNTIME_PROFILE_V1
 
     assert profile.workflow_name == "showra.growth.downstream-target-workflow.v1"
     assert profile.task_queue == DOWNSTREAM_TARGET_TASK_QUEUE_V1
-    assert profile.activity_names == (EVALUATE_DOWNSTREAM_TARGET_ACTIVITY_V1,)
+    assert profile.activity_names == (
+        FETCH_DOWNSTREAM_TARGET_ACTIVITY_V1,
+        EVALUATE_DOWNSTREAM_TARGET_ACTIVITY_V1,
+    )
     assert len(profile.agent_names) == 1
     assert profile.search_provider_names == ()
     assert profile.source_fetch_provider_names == ()

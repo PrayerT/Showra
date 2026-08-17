@@ -5,7 +5,9 @@ import pytest
 
 from providers.b2b_directory import (
     assert_b2b_gongchang_search_url,
+    assert_b2b_profile_url,
     build_b2b_gongchang_search_url,
+    fetch_b2b_directory_profile,
     fetch_b2b_gongchang_search,
     validate_b2b_search_term,
 )
@@ -45,6 +47,36 @@ def test_fetch_returns_text():
     client = httpx.Client(transport=httpx.MockTransport(handler))
     text = fetch_b2b_gongchang_search(client, "齿轮泵")
     assert text == "<html>找到633结果</html>"
+
+
+def test_assert_profile_url_accepts_allowlisted_hosts():
+    assert (
+        assert_b2b_profile_url("https://qiye.gongchang.com/jinanyy/")
+        == "https://qiye.gongchang.com/jinanyy/"
+    )
+    assert (
+        assert_b2b_profile_url("https://cn.made-in-china.com/showroom/x")
+        == "https://cn.made-in-china.com/showroom/x"
+    )
+
+
+def test_assert_profile_url_rejects_wrong_host():
+    with pytest.raises(LiveProviderError):
+        assert_b2b_profile_url("https://evil.example.com/profile")
+
+
+def test_assert_profile_url_rejects_search_page_host():
+    with pytest.raises(LiveProviderError):
+        assert_b2b_profile_url("https://chanpin.gongchang.com/search.php?kw=x")
+
+
+def test_fetch_profile_returns_text():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html>主营产品：液压泵</html>")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    text = fetch_b2b_directory_profile(client, "https://qiye.gongchang.com/jinanyy/")
+    assert text == "<html>主营产品：液压泵</html>"
 
 
 def test_provider_fetch_search_returns_redacted_snapshot():

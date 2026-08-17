@@ -29,11 +29,6 @@ def _run_input(org_id, cand_id, **overrides):
         "platform": "GONGCHANG",
         "company_name": "济南元懿液压设备有限公司",
         "profile_url": "https://qiye.gongchang.com/jinanyy/",
-        "page_text": "主营产品：液压泵",
-        "verdict": "DOWNSTREAM",
-        "rationale": "齿轮泵是粉末冶金件的典型下游应用。",
-        "model": "qwen-plus",
-        "prompt_version": "downstream-match.v1",
         "produced_at": "2026-08-17T00:00:00Z",
     }
     base.update(overrides)

@@ -24,7 +24,9 @@ from .pii_safety import redact_personal_data
 
 B2B_GONGCHANG_HOST = "chanpin.gongchang.com"
 B2B_GONGCHANG_SEARCH_PATH = "/search.php"
+B2B_GONGCHANG_PROFILE_HOST = "qiye.gongchang.com"
 B2B_MADE_IN_CHINA_HOST = "cn.made-in-china.com"
+_B2B_PROFILE_HOSTS = frozenset({B2B_GONGCHANG_PROFILE_HOST, B2B_MADE_IN_CHINA_HOST})
 
 _SEARCH_TERM = re.compile(r"^[\u4e00-\u9fa5A-Za-z0-9\-]{1,64}$")
 
@@ -85,12 +87,48 @@ def fetch_b2b_gongchang_search(client: httpx.Client, search_term: str) -> str:
     return response.text
 
 
+def assert_b2b_profile_url(url: str) -> str:
+    """Return the canonical allowlisted B2B profile page URL, fail-closed on deviation."""
+    if not isinstance(url, str) or not url or len(url) > 2048:
+        raise safety_error("B2B_PROFILE_URL_INVALID", "profile URL is invalid")
+    if not url.startswith("https://") or any(ord(c) <= 32 for c in url):
+        raise safety_error("B2B_PROFILE_URL_INVALID", "profile URL is not canonical HTTPS")
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError as exc:
+        raise safety_error("B2B_PROFILE_URL_INVALID", "profile URL authority is invalid") from exc
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname not in _B2B_PROFILE_HOSTS
+        or parsed.netloc != parsed.hostname
+        or port is not None
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+        or not parsed.path
+    ):
+        raise safety_error("B2B_PROFILE_URL_NOT_ALLOWLISTED", "profile URL is not allowlisted")
+    return url
+
+
+def fetch_b2b_directory_profile(client: httpx.Client, profile_url: str) -> str:
+    """GET an allowlisted B2B directory profile page and return its text (read-only)."""
+    url = assert_b2b_profile_url(profile_url)
+    response = client.get(url)
+    response.raise_for_status()
+    return response.text
+
+
 __all__ = [
     "B2B_GONGCHANG_HOST",
+    "B2B_GONGCHANG_PROFILE_HOST",
     "B2B_GONGCHANG_SEARCH_PATH",
     "B2B_MADE_IN_CHINA_HOST",
     "assert_b2b_gongchang_search_url",
+    "assert_b2b_profile_url",
     "build_b2b_gongchang_search_url",
+    "fetch_b2b_directory_profile",
     "fetch_b2b_gongchang_search",
     "validate_b2b_search_term",
 ]
@@ -138,6 +176,26 @@ class B2bDirectoryProvider:
             provider_id=B2B_DIRECTORY_PROVIDER_ID,
             source_uri=url,
             source_host=B2B_GONGCHANG_HOST,
+            fetched_at=fetched_at,
+            content_hash="sha256:" + hashlib.sha256(text.encode()).hexdigest(),
+            sanitized_text=redacted.value,
+            removed_personal_data_count=redacted.removed_count,
+        )
+
+    def fetch_profile(
+        self, profile_url: str, *, now: datetime | None = None
+    ) -> B2bDirectorySnapshot:
+        """GET an allowlisted profile page and return a redacted snapshot."""
+        url = assert_b2b_profile_url(profile_url)
+        response = self._client.get(url)
+        response.raise_for_status()
+        text = response.text
+        redacted = redact_personal_data(text)
+        fetched_at = now or datetime.now(UTC)
+        return B2bDirectorySnapshot(
+            provider_id=B2B_DIRECTORY_PROVIDER_ID,
+            source_uri=url,
+            source_host=urlsplit(url).hostname or "",
             fetched_at=fetched_at,
             content_hash="sha256:" + hashlib.sha256(text.encode()).hexdigest(),
             sanitized_text=redacted.value,
