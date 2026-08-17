@@ -47,7 +47,8 @@ def _assert_approved_model() -> None:
     ):
         raise RuntimeError(
             "DOWNSTREAM_TARGET_APPROVED_MODEL_REQUIRED: production downstream-target "
-            "discovery requires an approved real model; offline FunctionModel/TestModel is forbidden"
+            "discovery requires an approved real model; offline FunctionModel/TestModel "
+            "is forbidden"
         )
 
 
