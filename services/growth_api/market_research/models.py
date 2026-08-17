@@ -9115,3 +9115,88 @@ class WebsiteAttributionEvidence(LiveShadowLedgerModel):
             errors["personal_data_present"] = "Website evidence must be redacted of personal data."
         if errors:
             raise ValidationError(errors)
+
+
+class DownstreamTargetDispatchStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending dispatch"
+    DISPATCHED = "DISPATCHED", "Dispatched to Temporal"
+    FAILED = "FAILED", "Dispatch failed"
+
+
+class DownstreamTargetDispatchIntent(LiveShadowLedgerModel):
+    """Durable outbox for one deterministic downstream-target evaluation.
+
+    The upstream discovery chain (fetch + match) stages a fully-frozen
+    ``DownstreamTargetRunInputV1`` here before Temporal owns the deterministic
+    evaluate Activity.  Celery only drains this outbox into Temporal and
+    reconciles lost publishes; it never runs the Agent or the chain itself.
+    One stable Workflow ID is frozen per candidate; the run input is write-once.
+    """
+
+    candidate_observation = models.ForeignKey(
+        SearchCandidateObservation,
+        on_delete=models.PROTECT,
+        related_name="downstream_target_dispatch_intents",
+    )
+    workflow_id = models.CharField(max_length=255, unique=True)
+    run_input = models.JSONField(default=dict)
+    status = models.CharField(
+        max_length=16,
+        choices=DownstreamTargetDispatchStatus,
+        default=DownstreamTargetDispatchStatus.PENDING,
+    )
+    first_execution_run_id = models.CharField(max_length=255, blank=True, default="")
+    attempt_count = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField()
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+    last_error_code = models.CharField(max_length=120, blank=True, default="")
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.CheckConstraint(
+                condition=Q(status__in=DownstreamTargetDispatchStatus.values),
+                name="market_research_downstream_dispatch_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(attempt_count__lte=100),
+                name="market_research_downstream_dispatch_attempts",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "status", "next_attempt_at"],
+                name="mrk_dstrm_dispatch_due_idx",
+            )
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        errors.update(
+            _related_scope_errors(self, "candidate_observation", self.candidate_observation)
+        )
+        if not self.workflow_id or self.workflow_id != self.workflow_id.strip():
+            errors["workflow_id"] = "Dispatch workflow ID must be non-empty and canonical."
+        if self.status not in DownstreamTargetDispatchStatus.values:
+            errors["status"] = "Invalid downstream-target dispatch status."
+        if not isinstance(self.run_input, dict) or not self.run_input:
+            errors["run_input"] = "Dispatch run input must be a non-empty JSON object."
+        if (
+            self.status == DownstreamTargetDispatchStatus.DISPATCHED
+            and self.dispatched_at is None
+        ):
+            errors["dispatched_at"] = "Dispatched intent must record its dispatch time."
+        if (
+            self.status != DownstreamTargetDispatchStatus.DISPATCHED
+            and self.dispatched_at is not None
+        ):
+            errors["dispatched_at"] = "Only dispatched intents may record a dispatch time."
+        errors.update(
+            _immutable_errors(
+                self,
+                ("candidate_observation_id", "workflow_id", "run_input"),
+            )
+        )
+        if errors:
+            raise ValidationError(errors)
