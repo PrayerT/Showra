@@ -80,6 +80,21 @@ AccountResearcher 自主搜索
   下游/派发测试 + Ruff + 迁移漂移 + Django system check 全绿，provider_send=0
   customer_side_effect=0。提交 db222d5…b805b7f。
 
+- 2026-08-18（续接：下游目标 24/7 无人值守闭环完成）把 fetch→match→evaluate 全程收敛进一个
+  Temporal Workflow，并接上游触发入口：
+  ① 契约重构：DownstreamTargetRunInputV1 去掉预取 page_text/verdict（只留候选 scope），新增
+  FetchResult/MatchResult/EvaluateInput DTO；fetch 结果只回传结构化脱敏证据 + content_hash，原始
+  page_text 不进 Temporal history；
+  ② 详情页复取 provider：assert_b2b_profile_url + fetch_b2b_directory_profile +
+  B2bDirectoryProvider.fetch_profile（allowlist qiye.gongchang.com / cn.made-in-china.com，pinned
+  transport，fail-closed）；
+  ③ fetch activity + evaluate activity + workflow 三步（fetch → match agent → evaluate），
+  run_downstream_target_chain_from_fetched 只落账不重复 parse；
+  ④ 上游触发：dispatch_downstream_target_v1（写 outbox + 触发 Celery 派发）+
+  run_downstream_target_discovery 命令从同步跑链改为冻结候选触发 Temporal。
+  合计 75 项下游/派发测试 + Ruff + 迁移漂移 + Django system check 全绿，provider_send=0
+  customer_side_effect=0。提交 b31944f…4bf1a3d。
+
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
   目标客户不要求「公开招标」，只要真实下游厂商且可触达即为目标客户。据此纠正三处：
   ① **弃用「窄桥」**：whole-web(Doubao)→CNInfo 官方披露→canonical 账本的桥只覆盖上市/挂牌公司，无法覆盖
