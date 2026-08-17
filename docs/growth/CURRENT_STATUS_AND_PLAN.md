@@ -31,6 +31,22 @@ AccountResearcher 自主搜索
 
 截至本次记录（2026-08-17）：
 
+- 2026-08-17（续接：下游目标客户发现与验证链——纯代码部分全部落地，复取仍 HARD-BLOCK）按「真实主体 +
+  下游匹配 + 可触达渠道」口径把发现链的后四段（除复取）实现并验证（4 个提交 8287b6c / ecc9f92 /
+  8783cdb / 86633a2）：
+  ① 确定性资格门纯逻辑 market_research/downstream_target_qualification.py（DownstreamVerdict 五态 +
+  derive_target_decision 三 AND 门 + parse_downstream_verdict 关闭式校验，15 测试）；
+  ② 契约落账 market_research.models.DownstreamMatchReceipt（LiveShadowLedgerModel、LIVE-only、
+  CheckConstraint 零副作用）+ 迁移 0043 + 服务 record_downstream_match（4 测试）；
+  ③ 模型适配器 growth_runtime/downstream_match.py（DownstreamMatchDecisionV1 verdict 五选一 Literal
+  output_type + 回归模型 + generate_downstream_match，2 测试，真实模型已在 §6 原型用 qwen-plus 验证）；
+  ④ 编排 + 列表 services.evaluate_downstream_target_account（落 receipt→推导三 AND）+
+  selectors.list_downstream_targets（只读目标短列表，3 测试）。合计 24 项测试 + Ruff + 迁移漂移 +
+  Django system check 全绿；全程 provider_send=0 customer_side_effect=0。
+  唯一未落地的是「官网归属 + B2B 黄页复取」（通用 Network/SourceFetch，Slice 7B HARD-BLOCK，需 Provider
+  数据许可 + 甲方授权逐项解除，代码不可单方面绕过）。契约草案见
+  docs/growth/downstream-target-verification-draft.md。
+
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
   目标客户不要求「公开招标」，只要真实下游厂商且可触达即为目标客户。据此纠正三处：
   ① **弃用「窄桥」**：whole-web(Doubao)→CNInfo 官方披露→canonical 账本的桥只覆盖上市/挂牌公司，无法覆盖
