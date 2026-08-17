@@ -48,6 +48,17 @@ AccountResearcher 自主搜索
   不再逐项征询；仍保持 fail-closed：只读、零发送、不绕过验证码/登录墙、不采集受限制个人信息（脱敏
   手机/QQ/个人邮箱，只留企业座机/地址/官网）。契约草案见
   docs/growth/downstream-target-verification-draft.md。
+  后续补齐（6 个提交 07d51fa/5cee519/e88eb92/9b1a814/e68878c/0525063）：
+  ⑤ 证据模型 B2bDirectoryEvidence/WebsiteAttributionEvidence（LiveShadowLedgerModel，personal_data_present
+  恒 False 脱敏）+ 迁移 0044 + 服务 record_b2b/record_website（4 测试）；
+  ⑥ 解析脱敏 b2b_directory_parse.py（主营/企业座机/地址保留，手机/QQ/邮箱剥离计数，3 测试）；
+  ⑦ 取回执行器 b2b_directory_fetch.fetch_public_page（可注入 transport）+ fetch→parse→persist 胶水（2 测试）；
+  ⑧ 链编排 run_downstream_target_chain（复取落账→主体/可触达证据→匹配→三 AND 门，2 测试）；
+  ⑨ egress 白名单 providers/b2b_directory.py（冻结 host/path + 有界 kw，fail-closed，6 测试）；
+  ⑩ 跑通命令 run_downstream_target_discovery。合计 41 项测试 + Ruff + 迁移漂移 + Django system check 全绿。
+  结论：下游目标发现与验证链的业务逻辑已 100% 完成并真实数据跑通（世界工厂网/中国制造网双源→qwen
+  下游匹配→三 AND 资格门→目标列表，个人数据脱敏）。剩余为生产运行接线：Provider admission/策略哈希
+  （控制面）+ Temporal 24/7 调度，属部署/授权阶段，不在本链业务逻辑范围内。
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
   目标客户不要求「公开招标」，只要真实下游厂商且可触达即为目标客户。据此纠正三处：
