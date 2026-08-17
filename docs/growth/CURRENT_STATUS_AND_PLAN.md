@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-16 20:05 CST（UTC+08:00）
+更新时间：2026-08-17 08:22 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -13,7 +13,7 @@
 Showra Catalog 的粉末冶金主演示企业、54 个活跃产品、1 个归档产品、自动分类、图片生成/审核和发布链
 已经可用。Showra Growth 已完成生产等价 DRY_RUN 的产品组合
 扫描、实验、转正、持续 GrowthProgram、Journey、模拟送达、行为、跟进、抑制和 Handoff 闭环，也已
-完成 PostgreSQL、Temporal、模式隔离、Replay、Worker 恢复及三页面 Web 控制面的主要基础。
+完成 PostgreSQL、Temporal、模式隔离、Replay、Worker 恢复及多页 Web 控制面（经营总览 Dashboard + 经营授权 + 运行三段 + 经营结果 + 待我处理）的主要基础。
 
 当前距离甲方真实 Pilot 的核心断点不是“再造一套 Demo 数据”，而是把真实只读获客链接通：
 
@@ -29,7 +29,23 @@ AccountResearcher 自主搜索
 → 低频真实发送、事件、一次跟进和 Handoff
 ```
 
-截至本次记录（2026-08-16）：
+截至本次记录（2026-08-17）：
+
+- 2026-08-17（续接：Growth Web 控制面重构）本轮把 Growth Web 从三页重构为多页控制面（6 个提交
+  `fbb95b0`/`fb48904`/`da902b9`/`7b4978a`/`614f516`/`c9d8e0a`）：
+  ① **页面结构**：新增「经营总览」Dashboard 设为默认首页（运行状态灯 + 4 KPI + 预算条 + 迷你漏斗 +
+  待办 Top3 + 最近运行）；「运行」重构为三段子菜单——新运行（接真实 authorize-and-start）、运行中
+  （当前轮 Agent 进度）、运行结果（按轮次排序的历史运行）；点进某轮进入「运行详情」（Agent 记录 + 结论
+  + 专属图册）。运行详情按 `result_refs` 里的 `personalized-page-version:{page.id}` 精确匹配 journey
+  `personalized_page_version_id`，把图册归到生成它的那一轮（纯前端，无需后端迁移）。
+  ② **文案通俗化**：移除测试期字眼（DRY_RUN/模拟/Pilot/验收/Scenario）与领域黑话（门槛→必备条件、
+  转正→推广、接管→处理、抑制→停止联系、准备度/机会池/回执），并删除原始 reason code/hash/
+  epoch/generation/ROUND/RUN/lineage 等技术显示；登录页新增「填入测试账号」按钮。
+  ③ **部署与治理**：只重建并替换 `growth-web` 单容器（其余 15 个容器不动），
+  `showra-growth.yisuitec.com` 线上确认最新；OSS 两个历史泄露密钥文件（`inject-keys.env`、
+  `shadow-passwords.env`）已全版本清除。全程 `provider_send=0 customer_side_effect=0`，未触碰任何
+  后端业务/授权/发送边界。
+
 
 - 2026-08-16（续接：选品口径改为「应用驱动」）把 agent 选品从「只精确匹配产品词」改为「锚定产品词精确匹配 + 纳入应用词相关 + 排除无关」（commit `dea6631`），并加固输出鲁棒性（`retries=2`、max_tokens=512、确定性序号去重/越界过滤，commit `c387b3a`）。ECS 复验：海昌新材出页，agent 从 54 个候选中选出 **16 个**（`粉末冶金内外转子组件`（锚定，序号 46）+ 15 个 `齿轮泵与转子样件`，全部 `sintered-pump-rotors` 类别），rationale 明确排除滑动轴承/传动齿轮（与产品词、应用词均无关）；产出 **`e67112d7-7c12-4ec3-a43b-c243197457a5`（READY，16 产品，`/s/NvRUkNgmLaA2p3o6tdZ-bYNkQdnviEW_3YnpWnVdaH0`）**，`provider_send=0 customer_side_effect=0`。选品粒度=应用词维度的产品族，正是「专属图册」正确口径。
 
@@ -753,7 +769,7 @@ account。
 | Showra 页面 | `商品研究 Agent/私有页生产链 CODE_GO / RUNTIME_NO_GO` | Catalog 页面 Provider、固定 Growth variant、Showroom renderer、标准六门 page application、专用 ContentSpecialist Temporal/Worker、自动 dispatch/reconcile 和 disable lifecycle 已接线；canonical qualification→六门 bridge 与 coordinator 已通过代码门 | 本次未调用真实 Catalog HTTP；当前候选仍 `UNVERIFIED/UNKNOWN`、page=0，且缺事前 canonical exact-operation、官方主体/地域、ACTIVE buyer signal 和账户级补充事实；feature 默认关闭且尚无正式 Worker/Catalog LIVE 运行验收 |
 | SMTP Channel | SANDBOX 能力已实现、默认关闭 | TLS、企业身份、白名单、持久账本、CAS at-most-once、UNKNOWN 禁止盲重试 | 只能消费已存在的 DELIVERY_READY Journey；没有服务端准备链、真实服务商/域名或 LIVE 发信；SMTP `SENT` 不等于最终送达 |
 | Webhook/跟进 | DRY_RUN 规则已实现 | HMAC、幂等、停止/抑制/Handoff 与一次跟进规则 | 入口拒绝 SANDBOX/LIVE；普通事件无 Inbox→Temporal 消费链；没有 LIVE timer/发送接线 |
-| Growth Web | 主要控制面已实现 | 登录、组织选择、Mandate 编辑/授权启动、经营看板、Journey 详情/时间线、Handoff 接受/解决；新增私有页版本的只读状态与受控 HTTPS 预览 | 预览只在页面当前、私有、READY 且 Campaign/binding 等可变门仍有效时显示；还未以完整 LIVE Pilot 数据完成甲方端到端验收 |
+| Growth Web | 控制面已重构为多页（Dashboard + 运行三段） | 经营总览（默认首页：状态灯 + KPI + 预算条 + 漏斗 + 待办）、经营授权、运行（新运行/运行中/运行结果 + 运行详情，图册按 `result_refs` 精确绑定）、经营结果、待我处理；文案已通俗化；登录提供「填入测试账号」 | 仍无 LIVE Journey/page 供甲方端到端验收 |
 
 ### 4.1 正式 DRY_RUN 里程碑
 
@@ -1615,11 +1631,13 @@ Provider 数据许可和甲方 Campaign 授权阻断，不能因为下游组件�
 
 ### P6：甲方 Web 与试点验收
 
-状态：`Web 专属页只读预览已完成 / 甲方真实 Pilot 未验收`。
+状态：`Web 控制面已重构（Dashboard + 运行三段）/ 甲方真实 Pilot 未验收`。
 
-- 看板（来源/选择理由/漏斗/预算/Provider 健康度）、双来源链、Campaign 授权 UI、停止开关与五分钟
-  试用说明齐备；Journey 详情可查看私有页状态并在所有可变门有效时打开受控预览；
-  甲方页面严格排除 DRY_RUN/SANDBOX 对象。当前无 LIVE Journey/page 供端到端验收。
+- Web 控制面重构为「经营总览（默认首页）+ 经营授权 + 运行（新运行/运行中/运行结果 + 运行详情）+
+  经营结果 + 待我处理」多页结构；运行详情按 `result_refs` 精确绑定每轮生成的专属图册；文案已通俗化
+  （去除测试期字眼与领域黑话）；待我处理按优先级排序；登录页提供「填入测试账号」。Journey 详情可
+  查看私有页状态并在所有可变门有效时打开受控预览；甲方页面严格排除 DRY_RUN/SANDBOX 对象。
+  当前无 LIVE Journey/page 供端到端验收。
 
 ## 7. 开发计划与预估
 
