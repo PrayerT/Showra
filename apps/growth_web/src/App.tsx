@@ -163,7 +163,7 @@ const statusLabels: Record<string, string> = {
   CLOSED_NO_RESPONSE: "无响应关闭",
   COMPLETED: "已完成",
   CONVERTED: "已转化",
-  DEGRADED: "服务降级",
+  DEGRADED: "运行受限",
   DELIVERY_FAILED: "发送失败",
   DELIVERY_READY: "可以发送",
   DISCOVERED: "已发现",

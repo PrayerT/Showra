@@ -728,7 +728,7 @@ async function getAllCursorPages<T>(path: string, signal?: AbortSignal): Promise
 
 function modeScopeQuery(scope: PortfolioDashboard["scope"]): string {
   if (scope.execution_mode !== "LIVE" && !scope.scenario_id) {
-    throw new Error("缺少运行场景，无法安全读取旅程数据。");
+    throw new Error("缺少运行上下文，暂时无法读取旅程数据。");
   }
   const query = new URLSearchParams({ execution_mode: scope.execution_mode });
   if (scope.scenario_id) query.set("scenario_id", scope.scenario_id);
@@ -753,7 +753,7 @@ function assertExactScope<T extends ModeScopedResource>(
       item.scenario_id !== scope.scenario_id,
   );
   if (mismatched) {
-    throw new Error(`${resource} 返回了不属于当前运行场景的数据，已停止展示。`);
+    throw new Error(`${resource} 返回的数据不属于当前运行上下文，已停止展示。`);
   }
   return items;
 }
@@ -786,7 +786,7 @@ export async function getGrowthPortfolioView(
       scenarios.find((item) => item.status === "VALIDATED") ??
       scenarios[0];
     if (!scenario) {
-      throw new Error("当前组织没有可读取的运行场景。");
+      throw new Error("当前组织没有可读取的运行上下文。");
     }
     scope = {
       execution_mode: scenario.execution_mode,
