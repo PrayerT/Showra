@@ -321,10 +321,137 @@ def reconcile_pending_live_page_content_dispatches_task(limit: int = 50) -> dict
     )
 
 
+@shared_task(name="growth.runtime.dispatch_downstream_target")
+def dispatch_downstream_target_task(intent_id: str) -> dict[str, object]:
+    """Drain one staged downstream-target intent into Temporal.
+
+    The workflow only runs the deterministic evaluate Activity; Celery never
+    fetches a page, runs the match model, or writes the Growth ledger here.
+    """
+
+    if not settings.GROWTH_DOWNSTREAM_TARGET_ENABLED:
+        raise RuntimeError(
+            "DOWNSTREAM_TARGET_DISABLED: deployment has not enabled the downstream-target lane"
+        )
+
+    from market_research.downstream_target_dispatch_services import (
+        mark_downstream_target_dispatch_dispatched,
+        mark_downstream_target_dispatch_failed,
+    )
+    from market_research.models import (
+        DownstreamTargetDispatchIntent,
+        DownstreamTargetDispatchStatus,
+    )
+
+    from .config import RuntimeConnectionSettings
+    from .downstream_target_dispatch_operation import (
+        load_downstream_target_run_input_v1,
+    )
+    from .downstream_target_dispatcher import (
+        DownstreamTargetDispatcherV1,
+        downstream_target_workflow_id,
+    )
+    from .downstream_target_runtime import connect_downstream_target_runtime_client_v1
+    from .live_shadow_names import LIVE_SHADOW_NAMESPACE_V1
+
+    intent = DownstreamTargetDispatchIntent.objects.get(id=UUID(intent_id))
+    if intent.status == DownstreamTargetDispatchStatus.DISPATCHED:
+        return {
+            "intent_id": str(intent.id),
+            "organization_id": str(intent.organization_id),
+            "workflow_id": intent.workflow_id,
+            "first_execution_run_id": intent.first_execution_run_id,
+            "temporal_dispatch_call_count": 0,
+            "agent_executed_in_dispatcher": False,
+            "provider_call_count": 0,
+            "provider_send_count": 0,
+            "customer_side_effect_count": 0,
+        }
+
+    run_input = load_downstream_target_run_input_v1(intent.run_input)
+    expected_workflow_id = downstream_target_workflow_id(run_input)
+    if expected_workflow_id != intent.workflow_id:
+        raise RuntimeError("DOWNSTREAM_TARGET_DISPATCH_WORKFLOW_ID_MISMATCH")
+
+    async def dispatch() -> str:
+        configured = RuntimeConnectionSettings.from_environment()
+        client = await connect_downstream_target_runtime_client_v1(
+            address=configured.address,
+            namespace=LIVE_SHADOW_NAMESPACE_V1,
+        )
+        try:
+            dispatcher = DownstreamTargetDispatcherV1(client)
+            handle = await dispatcher.start_run(run_input)
+            return await dispatcher.resolve_first_execution_run_id(
+                handle,
+                expected_workflow_id=expected_workflow_id,
+            )
+        finally:
+            await client.close()
+
+    try:
+        first_run_id = asyncio.run(dispatch())
+    except Exception as exc:
+        mark_downstream_target_dispatch_failed(
+            intent_id=UUID(intent_id),
+            error_code=str(exc)[:120] or type(exc).__name__,
+        )
+        raise
+
+    mark_downstream_target_dispatch_dispatched(
+        intent_id=UUID(intent_id),
+        first_execution_run_id=first_run_id,
+    )
+    return {
+        "intent_id": str(intent.id),
+        "organization_id": run_input.organization_id,
+        "candidate_observation_id": run_input.candidate_observation_id,
+        "workflow_id": expected_workflow_id,
+        "first_execution_run_id": first_run_id,
+        "temporal_command": "START_OR_FOLLOW",
+        "agent_executed_in_dispatcher": False,
+        "provider_call_count": 0,
+        "provider_send_count": 0,
+        "customer_side_effect_count": 0,
+    }
+
+
+@shared_task(name="growth.runtime.reconcile_downstream_target_dispatches")
+def reconcile_downstream_target_dispatches_task(limit: int = 50) -> dict[str, int]:
+    """Repair lost dispatch publishes; never execute the chain in Celery."""
+
+    if not settings.GROWTH_DOWNSTREAM_TARGET_ENABLED:
+        return {
+            "examined_intent_count": 0,
+            "enqueued_dispatch_count": 0,
+            "agent_execution_count": 0,
+            "provider_call_count": 0,
+            "provider_send_count": 0,
+            "customer_side_effect_count": 0,
+        }
+    from market_research.downstream_target_dispatch_services import (
+        select_due_downstream_target_dispatch_ids,
+    )
+
+    due_ids = select_due_downstream_target_dispatch_ids(limit=limit)
+    for intent_id in due_ids:
+        dispatch_downstream_target_task.delay(str(intent_id))
+    return {
+        "examined_intent_count": len(due_ids),
+        "enqueued_dispatch_count": len(due_ids),
+        "agent_execution_count": 0,
+        "provider_call_count": 0,
+        "provider_send_count": 0,
+        "customer_side_effect_count": 0,
+    }
+
+
 __all__ = [
+    "dispatch_downstream_target_task",
     "drain_controlled_private_page_disable_outbox_task",
     "dispatch_controlled_private_page_content_task",
     "dispatch_live_page_content_task",
+    "reconcile_downstream_target_dispatches_task",
     "reconcile_official_canonical_sink_readiness_task",
     "reconcile_controlled_private_page_disable_outboxes_task",
     "reconcile_live_page_content_orphans_task",

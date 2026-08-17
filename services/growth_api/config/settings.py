@@ -21,6 +21,7 @@ env = environ.Env(
     GROWTH_CATALOG_TLS_REQUIRED=(bool, False),
     GROWTH_CATALOG_ALLOWED_PLAIN_HTTP_HOSTS=(list, []),
     GROWTH_LIVE_PAGE_CONTENT_ENABLED=(bool, False),
+    GROWTH_DOWNSTREAM_TARGET_ENABLED=(bool, False),
     GROWTH_CANONICAL_QUALIFICATION_JOURNEY_ENABLED=(bool, False),
     GROWTH_CANONICAL_QUALIFICATION_COMMIT_BATCH_SIZE=(int, 25),
     GROWTH_OFFICIAL_CANONICAL_SINK_READINESS_ENABLED=(bool, False),
@@ -282,6 +283,7 @@ GROWTH_SHOWROOM_PUBLIC_ORIGIN = env(
     default="",
 )
 GROWTH_LIVE_PAGE_CONTENT_ENABLED = env("GROWTH_LIVE_PAGE_CONTENT_ENABLED")
+GROWTH_DOWNSTREAM_TARGET_ENABLED = env("GROWTH_DOWNSTREAM_TARGET_ENABLED")
 
 # Corporate SMTP ChannelProvider deployment binding.  The adapter factory must
 # still validate the complete immutable binding with ``SmtpChannelConfig``;

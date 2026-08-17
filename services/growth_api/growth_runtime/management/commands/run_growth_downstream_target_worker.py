@@ -6,6 +6,7 @@ import asyncio
 import os
 import signal
 
+from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from pydantic_ai.models.function import FunctionModel
@@ -59,6 +60,11 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args: object, **options: object) -> None:
+        if not settings.GROWTH_DOWNSTREAM_TARGET_ENABLED:
+            raise CommandError(
+                "DOWNSTREAM_TARGET_DISABLED: set GROWTH_DOWNSTREAM_TARGET_ENABLED=true "
+                "explicitly to run the downstream-target Worker"
+            )
         forbidden = enabled_forbidden_provider_environment_names()
         if forbidden:
             raise CommandError(

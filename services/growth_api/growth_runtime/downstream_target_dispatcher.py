@@ -67,6 +67,32 @@ class DownstreamTargetDispatcherV1:
             workflow_id,
         )
 
+    async def resolve_first_execution_run_id(
+        self,
+        handle: WorkflowHandle[DownstreamTargetWorkflowV1, DownstreamTargetRunResultV1],
+        *,
+        expected_workflow_id: str,
+    ) -> str:
+        """Recover the first Run ID while fencing the stable Workflow ID."""
+        if getattr(handle, "id", None) != expected_workflow_id:
+            raise RuntimeError("Temporal handle crossed the prepared downstream-target Workflow ID")
+        direct_run_id = getattr(handle, "first_execution_run_id", None)
+        if direct_run_id is not None and not isinstance(direct_run_id, str):
+            raise RuntimeError("Temporal returned an invalid first execution Run ID")
+        normalized_direct = (direct_run_id or "").strip()
+        if normalized_direct and len(normalized_direct) <= 255:
+            return normalized_direct
+
+        description = await handle.describe()
+        raw_description = getattr(description, "raw_description", None)
+        workflow_info = getattr(raw_description, "workflow_execution_info", None)
+        first_run_id = getattr(workflow_info, "first_run_id", None)
+        fallback_run_id = getattr(description, "run_id", None)
+        resolved = ((first_run_id or fallback_run_id) or "").strip()
+        if not resolved or len(resolved) > 255:
+            raise RuntimeError("Temporal description has no recoverable first execution Run ID")
+        return resolved
+
 
 __all__ = [
     "DownstreamTargetDispatcherV1",
