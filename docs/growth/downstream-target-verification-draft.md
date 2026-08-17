@@ -134,7 +134,13 @@ decision 规则（确定性服务端，模型不可覆盖）：
 结论：口径成立，核心三段能真实跑通；剩余为生产接线（Growth 后端模型/迁移/Temporal + egress 白名单窄授权
 + 官网归属复取仍 HARD-BLOCK）+ 提取去噪（产品标题片段误当企业名、过滤同行粉末冶金厂）。
 
-## 7. 接入清单（初步，非本轮）
+## 7. 接入清单
+
+> 已完成（2026-08-17）：确定性下游资格门纯逻辑模块
+> `market_research/downstream_target_qualification.py`——`DownstreamVerdict`（下游/上游/同行/无关/未知）、
+> `GateOutcome`、`TargetAccountDecision` + `derive_target_decision` 三 AND 门 +
+> `parse_downstream_verdict` 关闭式校验 + `downstream_outcome_from_verdict`；15 项测试 + Ruff 通过。
+> 该模块纯 Python/Pydantic，不导入 Django/Temporal/SDK，后续由 Django 模型/服务包装落账。
 
 1. 契约落账：`market_research` 新增 `WebsiteAttributionEvidence` / `B2bDirectoryEvidence` /
    `DownstreamMatchReceipt` / `TargetAccountQualification` 模型 + 迁移 + trigger 校验。
