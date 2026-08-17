@@ -982,8 +982,8 @@ test("renders Slice 4 graduation, Program batch, and governed Memory without rea
   expect(screen.getByText(/每 30 秒自动刷新/)).toBeTruthy();
 
   // 运行结果页：历史运行列表。
-  fireEvent.click(screen.getByRole("link", { name: "运行结果" }));
-  await waitFor(() => expect(screen.getByRole("heading", { name: "运行结果" })).toBeTruthy());
+  fireEvent.click(screen.getByRole("link", { name: "运行记录" }));
+  await waitFor(() => expect(screen.getByRole("heading", { name: "运行记录" })).toBeTruthy());
   expect(screen.getByText(/第 1 轮/)).toBeTruthy();
 
   // 经营授权页。
@@ -1016,7 +1016,7 @@ test("shows LIVE verified Journey pages as a controlled read-only view at mobile
   expect(await screen.findByRole("heading", { name: "获客进展" })).toBeTruthy();
   expect(
     within(screen.getByRole("navigation", { name: "Growth 主导航" })).getAllByRole("link"),
-  ).toHaveLength(7);
+  ).toHaveLength(5);
   expect(screen.getByRole("heading", { name: "专属页面" })).toBeTruthy();
 
   const journeyCard = screen.getByRole("heading", { name: "恒立液压" }).closest("article");

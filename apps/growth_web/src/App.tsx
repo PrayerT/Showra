@@ -98,9 +98,7 @@ import {
 type MainPage =
   | "dashboard"
   | "invest"
-  | "run-new"
-  | "run-current"
-  | "run-history"
+  | "run"
   | "run-detail"
   | "results"
   | "actions";
@@ -145,10 +143,8 @@ const initialState: ConsoleState = {
 const pageTitles: Record<MainPage, { eyebrow: string; title: string }> = {
   dashboard: { eyebrow: "经营总览", title: "一屏看懂" },
   invest: { eyebrow: "我投入了什么", title: "经营授权" },
-  "run-new": { eyebrow: "运行", title: "新运行" },
-  "run-current": { eyebrow: "运行", title: "运行中" },
-  "run-history": { eyebrow: "运行", title: "运行结果" },
-  "run-detail": { eyebrow: "运行", title: "运行详情" },
+  run: { eyebrow: "你干了什么", title: "运行记录" },
+  "run-detail": { eyebrow: "你干了什么", title: "运行详情" },
   results: { eyebrow: "结果是什么", title: "经营结果" },
   actions: { eyebrow: "我该做什么", title: "待我处理" },
 };
@@ -262,10 +258,8 @@ function routeFromHash(): Route {
   const value = window.location.hash.replace("#", "").replace(/^\/+/, "");
   const parts = value.split("/");
   if (parts[0] === "run") {
-    if (parts[1] === "new") return { page: "run-new", runId: null };
-    if (parts[1] === "current") return { page: "run-current", runId: null };
-    if (parts[1] === "history" && parts[2]) return { page: "run-detail", runId: parts[2] };
-    return { page: "run-history", runId: null };
+    if (parts[1]) return { page: "run-detail", runId: parts[1] };
+    return { page: "run", runId: null };
   }
   if (parts[0] === "invest") return { page: "invest", runId: null };
   if (parts[0] === "results") return { page: "results", runId: null };
@@ -1708,11 +1702,13 @@ function ResultsPage({
   journeys,
   providerHealth,
   budgetStatus,
+  control,
   onRetry,
 }: {
   journeys: ResourceState<JourneyOperationsView>;
   providerHealth: ResourceState<ProviderHealthView>;
   budgetStatus: ResourceState<BudgetStatusView>;
+  control: ResourceState<GrowthControlPlaneView>;
   onRetry: () => void;
 }) {
   const [selectedJourney, setSelectedJourney] = useState<{
@@ -1817,6 +1813,8 @@ function ResultsPage({
   const engagedCount = journeys.data.journeys.filter(
     (journey) => journey.latest_engagement_event_id !== null,
   ).length;
+  const teamRuns = control.kind === "ready" ? control.data.teamRuns : [];
+  const recentRuns = teamRuns.slice(0, 5);
 
   return (
     <div className="page-stack">
@@ -1861,6 +1859,31 @@ function ResultsPage({
             </div>
           ))}
         </div>
+      </section>
+
+      <section aria-labelledby="run-outcomes-title">
+        <SectionHeading
+          id="run-outcomes-title"
+          kicker="每一轮产出"
+          title="最近运行成果"
+          aside={<span className="subtle-label">{recentRuns.length} 轮</span>}
+        />
+        {recentRuns.length ? (
+          <ul className="dash-timeline">
+            {recentRuns.map((run, index) => (
+              <li key={run.id}>
+                <a href={"#run/" + run.id}>
+                  <span className="dash-run-ordinal">第 {teamRuns.length - index} 轮</span>
+                  <span className="dash-run-state">{labelStatus(run.outcome) || "未记录"}</span>
+                  <time>{formatTime(run.completed_at ?? run.updated_at)}</time>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <StatePanel kind="empty" title="还没有运行记录" message="系统还没跑过任何一轮。" />
+        )}
       </section>
 
       <section aria-labelledby="verified-journeys-title">
@@ -3019,6 +3042,39 @@ function agentRoleLabel(role: string): string {
   return agentRoleLabels[role] ?? role;
 }
 
+const agentPhaseOrder: Record<string, number> = {
+  ACCOUNT_RESEARCHER: 0,
+  MARKET_RESEARCHER: 0,
+  PORTFOLIO_STRATEGIST: 1,
+  SOURCE_VERIFIER: 2,
+  EXPERIMENT_MANAGER: 3,
+  CONTENT_SPECIALIST: 4,
+  ENGAGEMENT_AGENT: 5,
+  RISK_REVIEWER: 6,
+};
+
+const agentPhaseLabels: Record<string, string> = {
+  ACCOUNT_RESEARCHER: "找客户",
+  MARKET_RESEARCHER: "找客户",
+  PORTFOLIO_STRATEGIST: "定方向",
+  SOURCE_VERIFIER: "核来源",
+  EXPERIMENT_MANAGER: "做实验",
+  CONTENT_SPECIALIST: "做页面",
+  ENGAGEMENT_AGENT: "做触达",
+  RISK_REVIEWER: "做审核",
+};
+
+function agentPhaseLabel(role: string): string {
+  return agentPhaseLabels[role] ?? "执行";
+}
+
+function orderedWorkItems<T extends { assigned_role: string }>(items: T[]): T[] {
+  return [...items].sort(
+    (a, b) =>
+      (agentPhaseOrder[a.assigned_role] ?? 99) - (agentPhaseOrder[b.assigned_role] ?? 99),
+  );
+}
+
 function DashboardPage({
   portfolio,
   control,
@@ -3049,9 +3105,9 @@ function DashboardPage({
     journeys.kind === "ready"
       ? journeys.data.handoffs.filter((h) => h.status === "OPEN").length
       : 0;
-  const productCount =
-    portfolio.kind === "ready" ? portfolio.data.dashboard.product_classification.product_count : 0;
   const latestRun = control.kind === "ready" ? control.data.latestTeamRun : null;
+  const teamRuns = control.kind === "ready" ? control.data.teamRuns : [];
+  const recentRuns = teamRuns.slice(0, 5);
 
   const totalBudget =
     budgetStatus.kind === "ready" && budgetStatus.data.total_budget
@@ -3107,7 +3163,8 @@ function DashboardPage({
       </section>
 
       <div className="dashboard-grid">
-        <section className="surface-card dashboard-card" aria-label="预算">
+        <section className="surface-card dashboard-card" aria-label="我投入了什么">
+          <p className="section-kicker">我投入了什么</p>
           <h3>预算</h3>
           {budgetPct != null ? (
             <>
@@ -3124,7 +3181,32 @@ function DashboardPage({
           )}
         </section>
 
-        <section className="surface-card dashboard-card" aria-label="漏斗">
+        <section className="surface-card dashboard-card" aria-label="你干了什么">
+          <p className="section-kicker">你干了什么</p>
+          <h3>最近动态</h3>
+          {recentRuns.length ? (
+            <ul className="dash-timeline">
+              {recentRuns.map((run, index) => (
+                <li key={run.id}>
+                  <a href={"#run/" + run.id}>
+                    <span className="dash-run-ordinal">第 {teamRuns.length - index} 轮</span>
+                    <span className="dash-run-state">{labelStatus(run.status)}</span>
+                    <time>{formatTime(run.completed_at ?? run.updated_at)}</time>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="empty-copy">还没有运行记录。</p>
+          )}
+          <a className="dash-more-link" href="#run">
+            查看全部运行记录
+          </a>
+        </section>
+
+        <section className="surface-card dashboard-card" aria-label="结果是什么">
+          <p className="section-kicker">结果是什么</p>
           <h3>获客漏斗</h3>
           <div className="mini-funnel">
             {funnel.slice(0, 5).map((step) => (
@@ -3136,7 +3218,8 @@ function DashboardPage({
           </div>
         </section>
 
-        <section className="surface-card dashboard-card" aria-label="待我处理">
+        <section className="surface-card dashboard-card" aria-label="我该做什么">
+          <p className="section-kicker">我该做什么</p>
           <h3>待我处理</h3>
           {topHandoffs.length ? (
             <ul className="dash-todo">
@@ -3154,47 +3237,22 @@ function DashboardPage({
             查看全部待办
           </a>
         </section>
-
-        <section className="surface-card dashboard-card" aria-label="最近运行">
-          <h3>最近运行</h3>
-          {latestRun ? (
-            <dl className="compact-definitions">
-              <div>
-                <dt>状态</dt>
-                <dd>{labelStatus(latestRun.status)}</dd>
-              </div>
-              <div>
-                <dt>结果</dt>
-                <dd>{labelStatus(latestRun.outcome) || "未形成"}</dd>
-              </div>
-              <div>
-                <dt>产品</dt>
-                <dd>{productCount} 个</dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="empty-copy">还没有运行记录。</p>
-          )}
-          <a className="dash-more-link" href="#run/history">
-            查看运行结果
-          </a>
-        </section>
       </div>
     </div>
   );
 }
 
-function RunNewPage({
+function RunPage({
   portfolio,
   control,
+  journeys,
   onRetry,
 }: {
   portfolio: ResourceState<GrowthPortfolioView>;
   control: ResourceState<GrowthControlPlaneView>;
+  journeys: ResourceState<JourneyOperationsView>;
   onRetry: () => void;
 }) {
-  const productCount =
-    portfolio.kind === "ready" ? portfolio.data.dashboard.product_classification.product_count : null;
   const scenario = portfolio.kind === "ready" ? portfolio.data.dashboard.scenario : null;
   const binding = control.kind === "ready" ? control.data.runtime.runtime_binding : null;
   const mandates = control.kind === "ready" ? control.data.mandates : [];
@@ -3218,7 +3276,7 @@ function RunNewPage({
   const handleStart = () => {
     if (!basis || !startProfile) return;
     setStartState({ kind: "busy", message: "正在启动新一轮…" });
-    const key = idempotencyKey("run-new-start:" + basis.id);
+    const key = idempotencyKey("run-start:" + basis.id);
     void (async () => {
       try {
         const response = await authorizeAndStartGrowthMandate(basis.id, startProfile, key);
@@ -3231,25 +3289,77 @@ function RunNewPage({
     })();
   };
 
+  if (control.kind === "loading") {
+    return <StatePanel kind="loading" title="正在读取运行记录" message="同步当前运行、进度与历史记录。" />;
+  }
+  if (control.kind === "error") {
+    return <StatePanel kind="error" title="运行记录暂不可用" message={control.message} onRetry={onRetry} />;
+  }
+
+  const runs = control.data.teamRuns;
+  const total = runs.length;
+  const latest = control.data.latestTeamRun;
+  const running = latest !== null && (latest.status === "RUNNING" || latest.status === "ACTIVE");
+  const funnel = journeys.kind === "ready" ? journeyFunnel(journeys.data.journeys) : [];
+
   return (
     <div className="page-stack">
-      <section className="hero-panel run-new-hero">
+      <section className="hero-panel run-hero">
         <div>
-          <p className="section-kicker">新运行</p>
-          <h2 id="run-new-title">开始新一轮</h2>
-          <p>每一轮运行都会自动扫描产品、找客户、生成专属图册，全程只读、不发消息。</p>
+          <p className="section-kicker">你干了什么</p>
+          <h2 id="run-title">每一轮都做了什么</h2>
+          <p>AI 团队每一轮做了什么、进展到哪、得出了什么结论，都按时间排在这里。</p>
         </div>
         <dl className="run-meta">
           <div>
-            <dt>可推广产品</dt>
-            <dd>{productCount != null ? productCount + " 个" : "读取中"}</dd>
+            <dt>当前状态</dt>
+            <dd>{latest ? labelStatus(latest.status) : "无"}</dd>
           </div>
           <div>
-            <dt>当前授权</dt>
-            <dd>{basis ? labelStatus(basis.status) : "尚未授权"}</dd>
+            <dt>累计轮次</dt>
+            <dd>{total} 轮</dd>
           </div>
         </dl>
       </section>
+
+      {latest !== null && (
+        <>
+          <section className="surface-card run-progress">
+            <h3>这一轮的进度</h3>
+            <div className="progress-track">
+              {funnel.slice(0, 5).map((step, index) => (
+                <div className="progress-step" key={step.label}>
+                  <span className="progress-index">{index + 1}</span>
+                  <strong>{step.value}</strong>
+                  <small>{step.label}</small>
+                </div>
+              ))}
+            </div>
+            <a className="text-button" href={"#run/" + latest.id}>
+              查看这一轮详情
+            </a>
+          </section>
+          {control.data.workItems.length > 0 && (
+            <section className="surface-card agent-timeline">
+              <h3>这一轮的 Agent</h3>
+              <ul className="agent-list">
+                {orderedWorkItems(control.data.workItems).slice(0, 8).map((item) => (
+                  <li key={item.id}>
+                    <span className={"agent-state " + (item.status === "SUCCEEDED" ? "done" : "")} />
+                    <div>
+                      <strong>{agentRoleLabel(item.assigned_role)}</strong>
+                      <small>
+                        {agentPhaseLabel(item.assigned_role)} · {labelStatus(item.status)}
+                      </small>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+
       <section className="surface-card run-new-action">
         <h3>开始新一轮</h3>
         <p>新一轮会沿用当前授权里的产品范围、地区、预算和每日上限。</p>
@@ -3264,7 +3374,7 @@ function RunNewPage({
               {startState.kind === "busy" && <RefreshCw className="spinning" size={17} aria-hidden="true" />}
               {startState.kind === "busy" ? "正在启动…" : "开始新一轮"}
             </button>
-            {openBinding && <p className="inline-note">已有运行在进行中，先到「运行中」查看。</p>}
+            {openBinding && <p className="inline-note">已有运行在进行中，先看上面的进度。</p>}
             {!startable && !openBinding && (
               <p className="inline-note">当前没有可用的运行任务，请先到经营授权配置。</p>
             )}
@@ -3292,142 +3402,37 @@ function RunNewPage({
             {startState.message}
           </p>
         )}
-        <a className="text-button" href="#run/current">
-          看看正在运行的那一轮
-        </a>
       </section>
-    </div>
-  );
-}
 
-function RunCurrentPage({
-  control,
-  journeys,
-  onRetry,
-}: {
-  control: ResourceState<GrowthControlPlaneView>;
-  journeys: ResourceState<JourneyOperationsView>;
-  onRetry: () => void;
-}) {
-  if (control.kind === "loading") {
-    return <StatePanel kind="loading" title="正在读取运行中状态" message="同步当前运行与 Agent 进度。" />;
-  }
-  if (control.kind === "error") {
-    return <StatePanel kind="error" title="运行中状态暂不可用" message={control.message} onRetry={onRetry} />;
-  }
-  const latest = control.data.latestTeamRun;
-  const running = latest !== null && (latest.status === "RUNNING" || latest.status === "ACTIVE");
-  const funnel = journeys.kind === "ready" ? journeyFunnel(journeys.data.journeys) : [];
-
-  return (
-    <div className="page-stack">
-      <section className="hero-panel run-current-hero">
-        <div>
-          <p className="section-kicker">运行中</p>
-          <h2 id="run-current-title">{running ? "正在跑这一轮" : "当前没有正在运行的轮次"}</h2>
-          <p>
-            {running
-              ? "每个 Agent 正在按顺序执行任务，下面是最新进度。"
-              : "最近一轮已经结束，可以到「运行结果」里查看历史。"}
-          </p>
+      <section aria-labelledby="run-history-title">
+        <div className="section-heading">
+          <div>
+            <p className="section-kicker">按时间倒序</p>
+            <h2 id="run-history-title">历史运行</h2>
+          </div>
+          <span>{total} 轮</span>
         </div>
-        <dl className="run-meta">
-          <div>
-            <dt>最近运行</dt>
-            <dd>{latest ? labelStatus(latest.status) : "无"}</dd>
-          </div>
-          <div>
-            <dt>最后更新</dt>
-            <dd>{latest ? formatTime(latest.updated_at) : "无"}</dd>
-          </div>
-        </dl>
-      </section>
-
-      {latest === null ? (
-        <StatePanel kind="empty" title="还没有运行记录" message="先到「新运行」或「经营授权」启动一轮。" />
-      ) : (
-        <>
-          <section className="surface-card run-progress">
-            <h3>这一轮的进度</h3>
-            <div className="progress-track">
-              {funnel.slice(0, 5).map((step, index) => (
-                <div className="progress-step" key={step.label}>
-                  <span className="progress-index">{index + 1}</span>
-                  <strong>{step.value}</strong>
-                  <small>{step.label}</small>
-                </div>
-              ))}
-            </div>
-          </section>
-          <section className="surface-card agent-timeline">
-          <h3>这一轮的 Agent</h3>
-          {control.data.workItems.length ? (
-            <ul className="agent-list">
-              {control.data.workItems.slice(0, 8).map((item) => (
-                <li key={item.id}>
-                  <span className={"agent-state " + (item.status === "SUCCEEDED" ? "done" : "")} />
-                  <div>
-                    <strong>{agentRoleLabel(item.assigned_role)}</strong>
-                    <small>{labelStatus(item.status)}</small>
+        {total === 0 ? (
+          <StatePanel kind="empty" title="还没有运行记录" message="系统还没跑过任何一轮。" />
+        ) : (
+          <section className="run-history-list">
+            {runs.map((run, index) => {
+              const ordinal = total - index;
+              return (
+                <a className="run-history-row" key={run.id} href={"#run/" + run.id}>
+                  <span className="run-ordinal">第 {ordinal} 轮</span>
+                  <div className="run-row-main">
+                    <strong>{labelStatus(run.status)}</strong>
+                    <small>{labelStatus(run.outcome) || "结果未记录"}</small>
                   </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="empty-copy">这一轮还没有可读取的 Agent 记录。</p>
-          )}
-        </section>
-        </>
-      )}
-    </div>
-  );
-}
-
-function RunHistoryPage({
-  control,
-  onRetry,
-}: {
-  control: ResourceState<GrowthControlPlaneView>;
-  onRetry: () => void;
-}) {
-  if (control.kind === "loading") {
-    return <StatePanel kind="loading" title="正在读取运行结果" message="同步历史运行记录。" />;
-  }
-  if (control.kind === "error") {
-    return <StatePanel kind="error" title="运行结果暂不可用" message={control.message} onRetry={onRetry} />;
-  }
-  const runs = control.data.teamRuns;
-  const total = runs.length;
-
-  return (
-    <div className="page-stack">
-      <section className="hero-panel run-history-hero">
-        <div>
-          <p className="section-kicker">运行结果</p>
-          <h2 id="run-history-title">历史运行</h2>
-          <p>每一轮运行按时间排列，点进去看这一轮每个 Agent 做了什么、得出了什么结论、生成了什么图册。</p>
-        </div>
+                  <time>{formatTime(run.completed_at ?? run.updated_at)}</time>
+                  <ChevronRight size={18} aria-hidden="true" />
+                </a>
+              );
+            })}
+          </section>
+        )}
       </section>
-      {total === 0 ? (
-        <StatePanel kind="empty" title="还没有运行记录" message="系统还没跑过任何一轮。" />
-      ) : (
-        <section className="run-history-list">
-          {runs.map((run, index) => {
-            const ordinal = total - index;
-            return (
-              <a className="run-history-row" key={run.id} href={"#run/history/" + run.id}>
-                <span className="run-ordinal">第 {ordinal} 轮</span>
-                <div className="run-row-main">
-                  <strong>{labelStatus(run.status)}</strong>
-                  <small>{labelStatus(run.outcome) || "结果未记录"}</small>
-                </div>
-                <time>{formatTime(run.completed_at ?? run.updated_at)}</time>
-                <ChevronRight size={18} aria-hidden="true" />
-              </a>
-            );
-          })}
-        </section>
-      )}
     </div>
   );
 }
@@ -3492,8 +3497,8 @@ function RunDetailPage({
 
   return (
     <div className="page-stack">
-      <a className="text-button" href="#run/history">
-        返回运行结果
+      <a className="text-button" href="#run">
+        返回运行记录
       </a>
       {detail.kind === "loading" && (
         <StatePanel kind="loading" title="正在读取运行详情" message="同步这一轮的 Agent 记录与产物。" />
@@ -3526,7 +3531,7 @@ function RunDetailPage({
             <h3>这一轮的 Agent</h3>
             {detail.data.workItems.length ? (
               <ul className="agent-list">
-                {detail.data.workItems.map((item) => {
+                {orderedWorkItems(detail.data.workItems).map((item) => {
                   const artifacts = detail.data.artifacts.filter(
                     (a) => a.work_item_id === item.id,
                   );
@@ -3536,7 +3541,7 @@ function RunDetailPage({
                       <div>
                         <strong>{agentRoleLabel(item.assigned_role)}</strong>
                         <small>
-                          {labelStatus(item.status)}
+                          {agentPhaseLabel(item.assigned_role)} · {labelStatus(item.status)}
                           {artifacts.length ? " · " + artifacts.length + " 项成果" : ""}
                         </small>
                       </div>
@@ -3886,41 +3891,6 @@ export default function App() {
             经营总览
           </a>
           <a
-            className={`nav-item ${route.page === "invest" ? "active" : ""}`}
-            href="#invest"
-            aria-current={route.page === "invest" ? "page" : undefined}
-          >
-            <Wallet size={18} aria-hidden="true" />
-            经营授权
-          </a>
-          <span className="nav-section-label">运行</span>
-          <a
-            className={`nav-item nav-sub ${route.page === "run-new" ? "active" : ""}`}
-            href="#run/new"
-            aria-current={route.page === "run-new" ? "page" : undefined}
-          >
-            <FilePlus2 size={17} aria-hidden="true" />
-            新运行
-          </a>
-          <a
-            className={`nav-item nav-sub ${route.page === "run-current" ? "active" : ""}`}
-            href="#run/current"
-            aria-current={route.page === "run-current" ? "page" : undefined}
-          >
-            <Activity size={17} aria-hidden="true" />
-            运行中
-          </a>
-          <a
-            className={`nav-item nav-sub ${
-              route.page === "run-history" || route.page === "run-detail" ? "active" : ""
-            }`}
-            href="#run/history"
-            aria-current={route.page === "run-history" || route.page === "run-detail" ? "page" : undefined}
-          >
-            <History size={17} aria-hidden="true" />
-            运行结果
-          </a>
-          <a
             className={`nav-item ${route.page === "results" ? "active" : ""}`}
             href="#results"
             aria-current={route.page === "results" ? "page" : undefined}
@@ -3936,6 +3906,24 @@ export default function App() {
             <BellRing size={18} aria-hidden="true" />
             待我处理
             {openHandoffCount > 0 && <span className="nav-count">{openHandoffCount}</span>}
+          </a>
+          <a
+            className={`nav-item ${
+              route.page === "run" || route.page === "run-detail" ? "active" : ""
+            }`}
+            href="#run"
+            aria-current={route.page === "run" || route.page === "run-detail" ? "page" : undefined}
+          >
+            <History size={18} aria-hidden="true" />
+            运行记录
+          </a>
+          <a
+            className={`nav-item ${route.page === "invest" ? "active" : ""}`}
+            href="#invest"
+            aria-current={route.page === "invest" ? "page" : undefined}
+          >
+            <Wallet size={18} aria-hidden="true" />
+            经营授权
           </a>
         </nav>
         <div className={`run-status-card ${runStatus.tone}`} aria-label="运行状态">
@@ -4017,7 +4005,7 @@ export default function App() {
               <span>{openHandoffCount} 件待你处理</span>
             )}
           </div>
-          <a href="#run/current">查看运行中</a>
+          <a href="#run">查看运行记录</a>
         </div>
 
         <div className="content">
@@ -4039,22 +4027,13 @@ export default function App() {
               onRetry={() => void loadConsole()}
             />
           )}
-          {route.page === "run-new" && (
-            <RunNewPage
+          {route.page === "run" && (
+            <RunPage
               portfolio={state.portfolio}
-              control={state.control}
-              onRetry={() => void loadConsole()}
-            />
-          )}
-          {route.page === "run-current" && (
-            <RunCurrentPage
               control={state.control}
               journeys={state.journeys}
               onRetry={() => void loadConsole()}
             />
-          )}
-          {route.page === "run-history" && (
-            <RunHistoryPage control={state.control} onRetry={() => void loadConsole()} />
           )}
           {route.page === "run-detail" && route.runId && (
             <RunDetailPage
@@ -4069,6 +4048,7 @@ export default function App() {
               journeys={state.journeys}
               providerHealth={state.providerHealth}
               budgetStatus={state.budgetStatus}
+              control={state.control}
               onRetry={() => void loadConsole()}
             />
           )}

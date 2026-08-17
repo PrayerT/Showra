@@ -3108,6 +3108,46 @@ main {
   font-weight: 700;
 }
 
+.dash-timeline {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-timeline a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-muted-surface);
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  text-decoration: none;
+  color: var(--color-foreground);
+}
+
+.dash-timeline a:hover {
+  background: var(--color-border);
+}
+
+.dash-run-ordinal {
+  font-weight: 700;
+  flex: none;
+}
+
+.dash-run-state {
+  flex: 1;
+  color: var(--color-muted);
+}
+
+.dash-timeline time {
+  color: var(--color-muted);
+  font-size: 0.72rem;
+  flex: none;
+}
+
 .dash-more-link {
   display: inline-block;
   margin-top: var(--space-3);
