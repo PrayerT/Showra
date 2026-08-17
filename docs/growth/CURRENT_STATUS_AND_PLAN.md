@@ -46,7 +46,8 @@ AccountResearcher 自主搜索
   made-in-china.com**（公开 SSR HTML、行业市场分类、310 结果）；**排除**：1688（登录墙）、百度爱采购
   （滑块验证）、顺企网（滑块验证）、慧聪（IP 封禁）均反爬不可自动化，黄页88 内容低质（SEO 垃圾）；
   马可波罗可作备选。剩余：两站官方开放接口/数据许可待确认；企业页联系方式部分付费/登录可见，需官网
-  归属补齐「可触达」证据（与 a1 互补）。
+  归属补齐「可触达」证据（与 a1 互补）。契约草案见
+  `docs/growth/downstream-target-verification-draft.md`（官网归属 + B2B 黄页 → 下游匹配 receipt → 确定性资格门）。
 
 - 2026-08-17（续接：Growth Web 控制面重构）本轮把 Growth Web 从三页重构为多页控制面（6 个提交
   `fbb95b0`/`fb48904`/`da902b9`/`7b4978a`/`614f516`/`c9d8e0a`）：
@@ -1783,6 +1784,7 @@ Provider/模型。
 
 - 产品与工程规格：`docs/growth/PROJECT_SPEC.md`
 - 甲方 Pilot 详细计划：`docs/growth/demo-delivery-plan.md`
+- 下游目标客户发现与验证契约草案：`docs/growth/downstream-target-verification-draft.md`
 - Agent-led LIVE 研究修复计划：`docs/growth/agent-led-live-research-plan.md`
 - LIVE 自主候选契约：`docs/growth/live-account-discovery-v1.md`
 - LIVE Shadow 基础边界：`docs/growth/slice-7-live-shadow-foundation.md`
