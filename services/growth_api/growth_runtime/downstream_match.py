@@ -10,10 +10,12 @@ it downstream.  The model cannot grant qualification, delivery, or send ability.
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, UsageLimits
+from pydantic_ai.durable_exec.temporal import TemporalDurability
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -23,11 +25,24 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.settings import ModelSettings
+from temporalio.common import RetryPolicy
+from temporalio.workflow import ActivityConfig
 
 from .llm import real_model_or
 
 DOWNSTREAM_MATCH_AGENT_V1 = "showra_growth_downstream_match_agent_v1"
 DOWNSTREAM_MATCH_MODEL_V1 = "showra-downstream-match-regression-v1"
+
+DOWNSTREAM_MATCH_AGENT_ACTIVITY_CONFIG_V1: ActivityConfig = {
+    "schedule_to_close_timeout": timedelta(seconds=45),
+    "start_to_close_timeout": timedelta(seconds=30),
+    "retry_policy": RetryPolicy(
+        initial_interval=timedelta(milliseconds=200),
+        backoff_coefficient=1.0,
+        maximum_interval=timedelta(milliseconds=200),
+        maximum_attempts=1,
+    ),
+}
 
 _BoundedRationale = Annotated[str, Field(min_length=1, max_length=500)]
 
@@ -90,8 +105,7 @@ def _regression_model(messages: list[ModelMessage], info: AgentInfo) -> ModelRes
         DownstreamMatchDecisionV1(
             verdict="DOWNSTREAM",
             rationale=(
-                f"回归模型默认判定 {content_input.candidate_name} "
-                "为下游厂商（仅用于离线回归）。"
+                f"回归模型默认判定 {content_input.candidate_name} 为下游厂商（仅用于离线回归）。"
             ),
         ),
     )
@@ -110,6 +124,12 @@ downstream_match_agent_v1 = Agent(
     model_settings=ModelSettings(temperature=0.0, max_tokens=256),
     tools=(),
     retries=1,
+    capabilities=[
+        TemporalDurability(
+            name=DOWNSTREAM_MATCH_AGENT_V1,
+            activity_config=DOWNSTREAM_MATCH_AGENT_ACTIVITY_CONFIG_V1,
+        )
+    ],
 )
 
 
