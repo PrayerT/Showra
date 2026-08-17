@@ -38,7 +38,8 @@ def redact_personal_contact(text: str) -> tuple[str, int]:
 
 
 def _industry_tags(text: str) -> tuple[str, ...]:
-    match = re.search(r"主营产品\s*[:：]\s*([^。\n]+)", text)
+    # 真实世界工厂网详情页字段为「主　营：」（NBSP 分隔，非「主营产品」）。
+    match = re.search(r"主\s*营(?:产品)?\s*[:：]\s*([^。\n]+)", text)
     if not match:
         return ()
     value = match.group(1)
@@ -50,7 +51,8 @@ def _landlines(text: str) -> tuple[dict, ...]:
 
 
 def _address(text: str) -> tuple[dict, ...]:
-    match = re.search(r"(?:公司)?地址\s*[:：]\s*([^\n，,。]+)", text)
+    # 真实详情页字段为「地　址：」（NBSP 分隔）。
+    match = re.search(r"(?:公司)?地\s*址\s*[:：]\s*([^\n，,。]+)", text)
     if not match:
         return ()
     return ({"kind": "ADDRESS", "value": match.group(1).strip()},)

@@ -14,6 +14,16 @@ _SAMPLE = (
     "QQ： 2412127800 邮箱： a@qq.com"
 )
 
+# 2026-08 真实详情页：字段为「主　营：」「地　址：」（NBSP 分隔），联系方式在正文末。
+_REAL_PROFILE = (
+    "主\u00a0\u00a0\u00a0\u00a0\u00a0营：\n"
+    "液压维修,液压泵,液压马达,液压配件\n"
+    "地\u00a0\u00a0\u00a0\u00a0\u00a0址：\n"
+    "北徐花园18号楼\n"
+    "济南元懿液压设备有限公司 \u00a0\u00a0手机：15169082723 \u00a0\u00a0电话：0151-54196819"
+    " \u00a0\u00a0地址：北徐花园18号楼"
+)
+
 
 def test_redact_personal_contact_removes_and_counts() -> None:
     redacted, removed = redact_personal_contact(_SAMPLE)
@@ -40,3 +50,18 @@ def test_parse_extracts_corporate_channels_and_not_personal() -> None:
     assert all("15169082723" not in v for v in values)
     assert all("2412127800" not in v for v in values)
     assert parsed.removed_contact_count == 3
+
+
+def test_parse_handles_real_profile_field_names() -> None:
+    parsed = parse_b2b_directory_page(_REAL_PROFILE, company_name="济南元懿液压设备有限公司")
+
+    assert parsed.industry_tags == ("液压维修", "液压泵", "液压马达", "液压配件")
+    kinds = [c["kind"] for c in parsed.public_contact]
+    values = [c["value"] for c in parsed.public_contact]
+    assert "LANDLINE" in kinds
+    assert "ADDRESS" in kinds
+    assert "0151-54196819" in values
+    assert "北徐花园18号楼" in values
+    # 手机被脱敏，座机/地址保留
+    assert all("15169082723" not in v for v in values)
+    assert parsed.removed_contact_count == 1
