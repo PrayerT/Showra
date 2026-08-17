@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-17 15:29 CST（UTC+08:00）
+更新时间：2026-08-18 03:46 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -59,6 +59,21 @@ AccountResearcher 自主搜索
   结论：下游目标发现与验证链的业务逻辑已 100% 完成并真实数据跑通（世界工厂网/中国制造网双源→qwen
   下游匹配→三 AND 资格门→目标列表，个人数据脱敏）。剩余为生产运行接线：Provider admission/策略哈希
   （控制面）+ Temporal 24/7 调度，属部署/授权阶段，不在本链业务逻辑范围内。
+
+- 2026-08-18（续接：下游目标 Temporal 24/7 生产接线完成）按 one-shot lane 模式把下游目标的确定性收口
+  接进 Temporal，Celery 只做 outbox 投递 + 对账（不跑 Agent/不重试 Temporal 业务步骤，ADR-0004）：
+  ① 冻结契约 + 稳定名（downstream_target_names/contracts：DownstreamTargetRunInputV1 携带预取
+  page_text + 预判 verdict，Workflow 只做确定性 evaluate，Literal[0] 类型级零发送不变量）；
+  ② 活动 + 运行时 + Workflow（evaluate activity + InMemory/Django port + 零发送 ApplicationError
+  护栏 + 生产 worker 构建/能力边界断言 + Replay 测试）；
+  ③ 幂等派发器 DownstreamTargetDispatcherV1（每候选一个稳定 Workflow ID，USE_EXISTING +
+  REJECT_DUPLICATE 只 follow 不重启）+ 派发测试；
+  ④ 自动触发：market_research.DownstreamTargetDispatchIntent outbox（迁移 0045，冻结 Workflow ID +
+  只写 run_input）+ 服务 stage/mark/select + Celery dispatch_downstream_target_task +
+  reconcile_downstream_target_dispatches_task（GROWTH_DOWNSTREAM_TARGET_ENABLED fail-closed 门禁 +
+  worker 命令同门禁）。fetch→match→evaluate 全程收敛进 Workflow 仍为后续增强（当前 fetch+match
+  上游注入）。合计 74+ 项测试 + Ruff + 迁移漂移 + Django system check 全绿，provider_send=0
+  customer_side_effect=0。提交 db222d5…6bb1524。
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
   目标客户不要求「公开招标」，只要真实下游厂商且可触达即为目标客户。据此纠正三处：
