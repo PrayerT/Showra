@@ -24,8 +24,8 @@ pytestmark = pytest.mark.django_db
 def _run_input(org_id, cand_id, **overrides):
     base = {
         "schema_version": "showra.downstream-target-runtime.v1",
-        "organization_id": f"organization:{org_id}",
-        "candidate_observation_id": f"candidate:{cand_id}",
+        "organization_id": str(org_id),
+        "candidate_observation_id": str(cand_id),
         "platform": "GONGCHANG",
         "company_name": "济南元懿液压设备有限公司",
         "profile_url": "https://qiye.gongchang.com/jinanyy/",
@@ -41,7 +41,7 @@ def _run_input(org_id, cand_id, **overrides):
 
 
 def _workflow_id(org_id, cand_id):
-    return f"downstream-target:organization:{org_id}:candidate:{cand_id}"
+    return f"downstream-target:{org_id}:{cand_id}"
 
 
 def test_stage_and_restage_are_idempotent():

@@ -7274,6 +7274,57 @@ def record_b2b_directory_evidence_from_page(
     )
 
 
+def read_committed_downstream_target_result(
+    *,
+    organization_id: UUID | str,
+    candidate_observation_id: UUID | str,
+) -> (
+    tuple[B2bDirectoryEvidence, DownstreamMatchReceipt, TargetAccountDecision, tuple[str, ...]]
+    | None
+):
+    """Return the already-committed downstream-target chain result, or None.
+
+    Temporal executes activities at-least-once: a committed attempt may be
+    re-delivered after the Worker loses the response.  The deterministic chain
+    commits its B2B evidence and match receipt in one transaction, so the
+    presence of the receipt is the linearization signal; this read recomputes
+    the three-AND decision from the committed rows without re-writing them.
+    """
+    receipt = (
+        DownstreamMatchReceipt.objects.filter(
+            organization_id=organization_id,
+            candidate_observation_id=candidate_observation_id,
+        )
+        .order_by("-produced_at", "-id")
+        .first()
+    )
+    if receipt is None:
+        return None
+    evidence = (
+        B2bDirectoryEvidence.objects.filter(
+            organization_id=organization_id,
+            candidate_observation_id=candidate_observation_id,
+        )
+        .order_by("-fetched_at", "-id")
+        .first()
+    )
+    if evidence is None:
+        # Inconsistent partial state (receipt without evidence) cannot happen
+        # under the chain's single transaction; fail through to the create path.
+        return None
+    entity_outcome = GateOutcome.PASS if evidence.company_name else GateOutcome.UNKNOWN
+    reachable_outcome = GateOutcome.PASS if evidence.public_contact else GateOutcome.FAIL
+    downstream_outcome = downstream_outcome_from_verdict(
+        parse_downstream_verdict(receipt.verdict)
+    )
+    decision, reason_codes = derive_target_decision(
+        entity=entity_outcome,
+        downstream=downstream_outcome,
+        reachable=reachable_outcome,
+    )
+    return evidence, receipt, decision, reason_codes
+
+
 @transaction.atomic
 def run_downstream_target_chain(
     *,

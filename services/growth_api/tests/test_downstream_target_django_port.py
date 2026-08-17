@@ -6,6 +6,7 @@ from growth_runtime.downstream_target_contracts import DownstreamTargetRunInputV
 from growth_runtime.downstream_target_django_port import (
     evaluate_downstream_target_sync,
 )
+from market_research.models import B2bDirectoryEvidence, DownstreamMatchReceipt
 from tests.test_market_research_ledger import _search_graph
 
 pytestmark = pytest.mark.django_db
@@ -52,3 +53,19 @@ def test_django_port_rejects_peer_candidate():
 
     assert result.decision == "UNQUALIFIED"
     assert "NOT_DOWNSTREAM" in result.reason_codes
+
+
+def test_django_port_is_idempotent_across_at_least_once_redelivery():
+    org, _run, cand, _evidence, _entity, now = _search_graph("ds-django-port-idem")
+    request = _request(org.id, cand.id, now)
+
+    first = evaluate_downstream_target_sync(request)
+    second = evaluate_downstream_target_sync(request)
+
+    # The committed result is returned verbatim; the ledger is not re-written.
+    assert first.decision == second.decision == "QUALIFIED"
+    assert first.evidence_ref == second.evidence_ref
+    assert first.receipt_ref == second.receipt_ref
+    assert first.removed_contact_count == second.removed_contact_count == 3
+    assert B2bDirectoryEvidence.objects.count() == 1
+    assert DownstreamMatchReceipt.objects.count() == 1
