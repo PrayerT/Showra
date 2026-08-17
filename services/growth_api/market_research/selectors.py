@@ -9,6 +9,8 @@ from django.db.models import Q, QuerySet
 from teams.models import ExecutionMode
 
 from .models import (
+    DownstreamMatchReceipt,
+    DownstreamVerdict,
     LegalEntityAlias,
     LegalEntityIdentity,
     LiveShadowStrategyDecision,
@@ -154,4 +156,23 @@ def latest_qualification_decisions(
         .select_related("search_run", "legal_entity", "buyer_signal")
         .prefetch_related("evidence_links__evidence_snapshot")
         .order_by("legal_entity_id")
+    )
+
+
+def list_downstream_targets(
+    *, organization_id: OrganizationId
+) -> QuerySet[DownstreamMatchReceipt]:
+    """Return candidates model-judged as downstream (the read-only shortlist).
+
+    The full target-account gate (entity + reachable) is applied on top once the
+    website/B2B evidence is committed; this selector returns the downstream-match
+    leg only.
+    """
+    return (
+        DownstreamMatchReceipt.objects.filter(
+            organization_id=organization_id,
+            verdict=DownstreamVerdict.DOWNSTREAM,
+        )
+        .select_related("candidate_observation")
+        .order_by("-produced_at", "-id")
     )

@@ -75,7 +75,13 @@ from providers.registry import (
 )
 from teams.models import ExecutionMode
 
-from .downstream_target_qualification import parse_downstream_verdict
+from .downstream_target_qualification import (
+    GateOutcome,
+    TargetAccountDecision,
+    derive_target_decision,
+    downstream_outcome_from_verdict,
+    parse_downstream_verdict,
+)
 from .models import (
     LIVE_SHADOW_LEDGER_DB_ROLE,
     LIVE_SHADOW_TENANT_SCOPE_PURPOSE,
@@ -7096,3 +7102,50 @@ def record_downstream_match(
     receipt.full_clean()
     receipt.save()
     return receipt
+
+
+@transaction.atomic
+def evaluate_downstream_target_account(
+    *,
+    organization_id: UUID | str,
+    candidate_observation_id: UUID | str,
+    verdict: str,
+    rationale: str,
+    model: str,
+    model_version: str,
+    prompt_version: str,
+    input_refs: Sequence[str],
+    produced_at: datetime,
+    receipt_hash: str,
+    entity_outcome: GateOutcome,
+    reachable_outcome: GateOutcome,
+) -> tuple[DownstreamMatchReceipt, TargetAccountDecision, tuple[str, ...]]:
+    """Persist a downstream-match receipt and derive the deterministic target decision.
+
+    This ties the model-judged downstream receipt to the three-AND gate.  The
+    entity / reachable outcomes must be derived deterministically by the
+    evidence layer (website attribution / B2B directory record); until that
+    evidence is committed (network HARD-BLOCK), callers pass UNKNOWN and the
+    decision fails closed to UNKNOWN.  The model verdict never fabricates a PASS.
+    """
+    receipt = record_downstream_match(
+        organization_id=organization_id,
+        candidate_observation_id=candidate_observation_id,
+        verdict=verdict,
+        rationale=rationale,
+        model=model,
+        model_version=model_version,
+        prompt_version=prompt_version,
+        input_refs=input_refs,
+        produced_at=produced_at,
+        receipt_hash=receipt_hash,
+    )
+    downstream_outcome = downstream_outcome_from_verdict(
+        parse_downstream_verdict(receipt.verdict)
+    )
+    decision, reason_codes = derive_target_decision(
+        entity=entity_outcome,
+        downstream=downstream_outcome,
+        reachable=reachable_outcome,
+    )
+    return receipt, decision, reason_codes
