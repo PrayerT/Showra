@@ -71,9 +71,14 @@ AccountResearcher 自主搜索
   ④ 自动触发：market_research.DownstreamTargetDispatchIntent outbox（迁移 0045，冻结 Workflow ID +
   只写 run_input）+ 服务 stage/mark/select + Celery dispatch_downstream_target_task +
   reconcile_downstream_target_dispatches_task（GROWTH_DOWNSTREAM_TARGET_ENABLED fail-closed 门禁 +
-  worker 命令同门禁）。fetch→match→evaluate 全程收敛进 Workflow 仍为后续增强（当前 fetch+match
-  上游注入）。合计 74+ 项测试 + Ruff + 迁移漂移 + Django system check 全绿，provider_send=0
-  customer_side_effect=0。提交 db222d5…6bb1524。
+  worker 命令同门禁）。
+  ⑤ activity 幂等：Temporal at-least-once 重投递时 Django port 读回已落账 receipt/evidence 并重算
+  三 AND 门，不再重写账本（read_committed_downstream_target_result）；契约 ref 统一为裸 UUID 对齐
+  生产链。端到端组合已跑通：派发器→Workflow→Django port→run_downstream_target_chain 真实写
+  PostgreSQL + Replay + 幂等重投递（test_downstream_target_workflow_django）。
+  fetch→match→evaluate 全程收敛进 Workflow 仍为后续增强（当前 fetch+match 上游注入）。合计 66 项
+  下游/派发测试 + Ruff + 迁移漂移 + Django system check 全绿，provider_send=0
+  customer_side_effect=0。提交 db222d5…b805b7f。
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
   目标客户不要求「公开招标」，只要真实下游厂商且可触达即为目标客户。据此纠正三处：
