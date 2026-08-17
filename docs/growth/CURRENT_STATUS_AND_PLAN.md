@@ -95,6 +95,17 @@ AccountResearcher 自主搜索
   合计 75 项下游/派发测试 + Ruff + 迁移漂移 + Django system check 全绿，provider_send=0
   customer_side_effect=0。提交 b31944f…4bf1a3d。
 
+- 2026-08-18（续接：下游目标「发现」环节自动化）把 B2B 目录搜索也接成无人值守的候选来源：
+  ① 搜索页候选提取 parse_b2b_gongchang_search_results（搜索页 HTML → 候选企业名 + 商铺详情页
+  profile_url，过滤产品标题片段 + 同行粉末冶金厂，去重）；
+  ② 发现 batch 编排 discover_downstream_targets_v1（B2B 搜索 → parse → 为每个候选写 outbox 触发
+  下游 workflow，candidate_factory 注入式，不依赖 AccountResearcher 账本）；
+  ③ Celery discover_downstream_targets_task（GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY 注入
+  候选账本回调，默认 fail-closed）+ 对账 reconcile_downstream_target_dispatches 的 Beat 调度（30s）。
+  合计 82 项测试 + Ruff + 迁移漂移 + Django system check 全绿。提交 b31944f…
+  （仍待：候选→SearchCandidateObservation 的 AccountResearcher 账本接线 + 搜索页正则真实数据校准，
+  二者受 live-research 账本/网络 HARD-BLOCK 限制）。
+
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
   目标客户不要求「公开招标」，只要真实下游厂商且可触达即为目标客户。据此纠正三处：
   ① **弃用「窄桥」**：whole-web(Doubao)→CNInfo 官方披露→canonical 账本的桥只覆盖上市/挂牌公司，无法覆盖
