@@ -282,6 +282,19 @@ function formatTime(value?: string | null): string {
   }).format(parsed);
 }
 
+function formatShortTime(value?: string | null): string {
+  if (!value) return "尚未记录";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "时间格式不可识别";
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Shanghai",
+  }).format(parsed);
+}
+
 function formatMoney(value?: string | null): string {
   if (value == null || value === "") return "未配置";
   const amount = Number(value);
@@ -1875,7 +1888,7 @@ function ResultsPage({
                 <a href={"#run/" + run.id}>
                   <span className="dash-run-ordinal">第 {teamRuns.length - index} 轮</span>
                   <span className="dash-run-state">{labelStatus(run.outcome) || "未记录"}</span>
-                  <time>{formatTime(run.completed_at ?? run.updated_at)}</time>
+                  <time>{formatShortTime(run.completed_at ?? run.updated_at)}</time>
                   <ChevronRight size={16} aria-hidden="true" />
                 </a>
               </li>
@@ -3191,7 +3204,7 @@ function DashboardPage({
                   <a href={"#run/" + run.id}>
                     <span className="dash-run-ordinal">第 {teamRuns.length - index} 轮</span>
                     <span className="dash-run-state">{labelStatus(run.status)}</span>
-                    <time>{formatTime(run.completed_at ?? run.updated_at)}</time>
+                    <time>{formatShortTime(run.completed_at ?? run.updated_at)}</time>
                     <ChevronRight size={16} aria-hidden="true" />
                   </a>
                 </li>

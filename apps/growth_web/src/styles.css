@@ -3139,6 +3139,10 @@ main {
 
 .dash-run-state {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--color-muted);
 }
 
@@ -3146,6 +3150,7 @@ main {
   color: var(--color-muted);
   font-size: 0.72rem;
   flex: none;
+  white-space: nowrap;
 }
 
 .dash-more-link {
