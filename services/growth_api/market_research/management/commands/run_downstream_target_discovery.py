@@ -57,9 +57,9 @@ class Command(BaseCommand):
         profile_url = options["profile_url"].strip()
         now = datetime.now(UTC)
         source_hash = "sha256:" + hashlib.sha256(page_text.encode()).hexdigest()
-        receipt_hash = "sha256:" + hashlib.sha256(
-            f"downstream-receipt:{candidate_uuid}".encode()
-        ).hexdigest()
+        receipt_hash = (
+            "sha256:" + hashlib.sha256(f"downstream-receipt:{candidate_uuid}".encode()).hexdigest()
+        )
 
         match = generate_downstream_match(
             {

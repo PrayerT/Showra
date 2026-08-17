@@ -96,9 +96,7 @@ def assert_downstream_target_runtime_registry_v1() -> None:
         or profile.provider_send_enabled
         or profile.customer_side_effects_enabled
     ):
-        raise RuntimeError(
-            "downstream-target Worker crossed its dedicated capability boundary"
-        )
+        raise RuntimeError("downstream-target Worker crossed its dedicated capability boundary")
     if llm_provider() == LLM_PROVIDER_OFFLINE and not isinstance(
         downstream_match_agent_v1.model, FunctionModel
     ):

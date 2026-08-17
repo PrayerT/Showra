@@ -9182,10 +9182,7 @@ class DownstreamTargetDispatchIntent(LiveShadowLedgerModel):
             errors["status"] = "Invalid downstream-target dispatch status."
         if not isinstance(self.run_input, dict) or not self.run_input:
             errors["run_input"] = "Dispatch run input must be a non-empty JSON object."
-        if (
-            self.status == DownstreamTargetDispatchStatus.DISPATCHED
-            and self.dispatched_at is None
-        ):
+        if self.status == DownstreamTargetDispatchStatus.DISPATCHED and self.dispatched_at is None:
             errors["dispatched_at"] = "Dispatched intent must record its dispatch time."
         if (
             self.status != DownstreamTargetDispatchStatus.DISPATCHED

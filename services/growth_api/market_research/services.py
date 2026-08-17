@@ -7145,9 +7145,7 @@ def evaluate_downstream_target_account(
         produced_at=produced_at,
         receipt_hash=receipt_hash,
     )
-    downstream_outcome = downstream_outcome_from_verdict(
-        parse_downstream_verdict(receipt.verdict)
-    )
+    downstream_outcome = downstream_outcome_from_verdict(parse_downstream_verdict(receipt.verdict))
     decision, reason_codes = derive_target_decision(
         entity=entity_outcome,
         downstream=downstream_outcome,
@@ -7314,9 +7312,7 @@ def read_committed_downstream_target_result(
         return None
     entity_outcome = GateOutcome.PASS if evidence.company_name else GateOutcome.UNKNOWN
     reachable_outcome = GateOutcome.PASS if evidence.public_contact else GateOutcome.FAIL
-    downstream_outcome = downstream_outcome_from_verdict(
-        parse_downstream_verdict(receipt.verdict)
-    )
+    downstream_outcome = downstream_outcome_from_verdict(parse_downstream_verdict(receipt.verdict))
     decision, reason_codes = derive_target_decision(
         entity=entity_outcome,
         downstream=downstream_outcome,
@@ -7362,9 +7358,7 @@ def run_downstream_target_chain(
         source_hash=source_hash,
     )
     entity_outcome = GateOutcome.PASS if evidence.company_name else GateOutcome.UNKNOWN
-    reachable_outcome = (
-        GateOutcome.PASS if evidence.public_contact else GateOutcome.FAIL
-    )
+    reachable_outcome = GateOutcome.PASS if evidence.public_contact else GateOutcome.FAIL
     receipt, decision, reason_codes = evaluate_downstream_target_account(
         organization_id=organization_id,
         candidate_observation_id=candidate_observation_id,

@@ -159,9 +159,7 @@ def latest_qualification_decisions(
     )
 
 
-def list_downstream_targets(
-    *, organization_id: OrganizationId
-) -> QuerySet[DownstreamMatchReceipt]:
+def list_downstream_targets(*, organization_id: OrganizationId) -> QuerySet[DownstreamMatchReceipt]:
     """Return candidates model-judged as downstream (the read-only shortlist).
 
     The full target-account gate (entity + reachable) is applied on top once the
