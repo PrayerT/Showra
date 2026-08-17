@@ -116,7 +116,7 @@ decision 规则（确定性服务端，模型不可覆盖）：
 
 | 项 | 决策 |
 | --- | --- |
-| 通用 SourceFetch（官网归属 + B2B 黄页复取） | 不整体绕过 HARD-BLOCK；新增 Mandate-bound 只读复取窄桥，egress 精确白名单 = 世界工厂网（gongchang.com 域）+ 中国制造网（made-in-china.com 域）+ 候选官网域名（逐域名校验），与 CNInfo 窄桥同模式逐项解除 |
+| 通用 SourceFetch（官网归属 + B2B 黄页复取） | 不整体绕过 HARD-BLOCK；走通用 canonical SourceFetch 门禁，逐项 Provider 接入 + egress 精确白名单 = 世界工厂网（gongchang.com 域）+ 中国制造网（made-in-china.com 域）+ 候选官网域名（逐域名校验），默认 deny（不再走 CNInfo 窄桥模式） |
 | 平台接入方式 | 公开页复取（两家实测公开无验证码、普通 HTML/SSR），先跑通；生产再签官方接口/数据许可 |
 | 下游匹配模型 | 获准 qwen-plus，结构化输出 verdict + rationale，带 prompt_version + receipt（复用现有 DashScope 配置） |
 | 官网归属判定 | 官网正文含企业全称（确定性字符串匹配）+ 域名归一化，fail-closed，不接 ICP API |
