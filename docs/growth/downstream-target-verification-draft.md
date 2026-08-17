@@ -112,16 +112,29 @@ decision 规则（确定性服务端，模型不可覆盖）：
   顺企网（滑块）、慧聪（IP 封禁）、黄页88（内容低质）。
 - 通用 Network/SourceFetch 解锁后，egress 冻结于精确域名/IP/端口白名单 + 安全重定向，默认 deny。
 
-## 5. 待定项与 HARD-BLOCK
+## 5. 四项抉择（2026-08-17 已定）
 
-| 项 | 状态 |
+| 项 | 决策 |
 | --- | --- |
-| 通用 Network/canonical SourceFetch（官网归属复取） | Slice 7B HARD-BLOCK，待授权 |
-| 世界工厂网 / 中国制造网 官方开放接口或数据许可 | 待确认（决定页面复取 vs API） |
-| 下游匹配模型选型（获准模型 + 结构化输出 + prompt 版本） | 待定，复用现有 deepseek/qwen 获准配置 |
-| 官网归属的确定性判定方法（ICP 备案 vs 官网主体声明） | 待定，需一次获准窄桥真实运行 |
+| 通用 SourceFetch（官网归属 + B2B 黄页复取） | 不整体绕过 HARD-BLOCK；新增 Mandate-bound 只读复取窄桥，egress 精确白名单 = 世界工厂网（gongchang.com 域）+ 中国制造网（made-in-china.com 域）+ 候选官网域名（逐域名校验），与 CNInfo 窄桥同模式逐项解除 |
+| 平台接入方式 | 公开页复取（两家实测公开无验证码、普通 HTML/SSR），先跑通；生产再签官方接口/数据许可 |
+| 下游匹配模型 | 获准 qwen-plus，结构化输出 verdict + rationale，带 prompt_version + receipt（复用现有 DashScope 配置） |
+| 官网归属判定 | 官网正文含企业全称（确定性字符串匹配）+ 域名归一化，fail-closed，不接 ICP API |
 
-## 6. 接入清单（初步，非本轮）
+## 6. 原型跑通结果（2026-08-17，真实只读，simulation=false）
+
+用真实世界工厂网公开页 + 获准 qwen-plus 跑通「B2B 黄页复取 → 下游匹配 receipt → 确定性资格门」三段：
+
+- 复取：世界工厂网搜「齿轮泵/液压泵/粉末冶金」，分别提取 35/35/38 家企业名（正则提取，有噪声待去噪）。
+- 下游匹配：qwen-plus 对齿轮泵 Top10 全部判定 DOWNSTREAM，rationale 逐条可解释。
+- 资格门：真实主体(B2B记录) ∧ 下游(DOWNSTREAM) ∧ 可触达(公开商铺) → 10/10 QUALIFIED。
+- 目标客户示例：济南元懿液压设备有限公司、上海航欧机电设备有限公司、徐州博力乐液压技术有限公司、
+  上海航欧机电设备有限公司等。
+
+结论：口径成立，核心三段能真实跑通；剩余为生产接线（Growth 后端模型/迁移/Temporal + egress 白名单窄授权
++ 官网归属复取仍 HARD-BLOCK）+ 提取去噪（产品标题片段误当企业名、过滤同行粉末冶金厂）。
+
+## 7. 接入清单（初步，非本轮）
 
 1. 契约落账：`market_research` 新增 `WebsiteAttributionEvidence` / `B2bDirectoryEvidence` /
    `DownstreamMatchReceipt` / `TargetAccountQualification` 模型 + 迁移 + trigger 校验。
