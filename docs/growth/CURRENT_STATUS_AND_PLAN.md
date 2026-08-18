@@ -133,8 +133,13 @@ AccountResearcher 自主搜索
   search/fetch fail-closed）+ execute_b2b_directory_discovery_round（Study→SearchRun→Attempt→
   commit→SearchCandidateObservation）+ build_b2b_candidate_factory（批量落账+legal_name→candidate_id
   映射）。提交 f2580e6/3f6ead5/b6b14d9/853c2f5。
-  仍待：discover_downstream_targets_task 真实自跑的「研究准备」（从 organization 的 active
-  Mandate→Study 冻结 QueryPlan，AccountResearcher 研究准备步骤）。
+  ⑤ b2b_directory_candidate_factory（从 organization 的 active LIVE Study 派生研究范围、冻结
+  B2B query、委托 build_b2b_candidate_factory）+ discover_downstream_targets_task 在
+  GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY 为空时默认回落该 factory，闭合「搜索→候选落账
+  (UNVERIFIED)→触发下游 workflow」无人值守闭环。提交 7396890。
+  仍待（AccountResearcher 研究准备步骤，非本 lane 阻断）：从 organization 的 active Mandate→Study
+  由研究准备步骤冻结 QueryPlan/Query 的正式入口（prepare_live_research_hypothesis_study_v4 目前
+  硬绑 CNInfo 源，需扩展到 B2B 源后才能真正无人工自跑首轮）。
 
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
