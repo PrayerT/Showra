@@ -1,0 +1,225 @@
+"""B2B 目录 canonical account-discovery 账本执行器（世界工厂网/中国制造网公开页）。
+
+把 B2bDirectoryDiscoveryProvider（PUBLIC_WEB 公开页 + 浏览器渲染）接到 canonical 账本链
+（Study → SearchRun → SearchAttempt → commit_account_discovery_receipt →
+SearchCandidateObservation），产出永久 UNVERIFIED 的候选。类比 doubao_production_pilot。
+只读、零发送、候选一律 UNVERIFIED。
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from django.db import connection
+
+from market_research.b2b_directory_discovery import (
+    B2B_DIRECTORY_DISCOVERY_TERMS_URI,
+    B2bDirectoryDiscoveryProvider,
+)
+from market_research.models import (
+    LiveShadowStudy,
+    SearchAttempt,
+    SearchAttemptStatus,
+    SearchProviderBinding,
+    SearchRun,
+)
+from market_research.services import (
+    begin_search_attempt_network,
+    commit_account_discovery_receipt,
+    create_search_provider_binding,
+    finalize_production_search_round,
+    load_frozen_account_discovery_execution_request,
+    reserve_account_discovery_attempt_v2,
+    start_account_discovery_search_run_v2,
+)
+from providers.contracts import ExecutionMode, canonical_sha256
+from providers.live_account_discovery_contracts import LiveAccountDiscoveryQueryV2
+from providers.registry import ProviderRegistry, RegistryPurpose
+
+# 公开网页 egress 白名单（世界工厂网/中国制造网）；registry 构造必须携带其内容哈希。
+B2B_DIRECTORY_NETWORK_POLICY_DOCUMENT = {
+    "contract_version": "showra.growth.live-shadow.network-policy.b2b-directory.v1",
+    "description": "获准只读公开页复取：世界工厂网/中国制造网，无代理，无重定向，零副作用。",
+    "egress_allowlist": (
+        "https://chanpin.gongchang.com",
+        "https://qiye.gongchang.com",
+        "https://cn.made-in-china.com",
+    ),
+    "customer_side_effects": False,
+}
+B2B_DIRECTORY_NETWORK_POLICY_HASH = canonical_sha256(B2B_DIRECTORY_NETWORK_POLICY_DOCUMENT)
+
+_BINDING_VERSION = "b2b-directory-discovery-v1"
+
+B2B_DIRECTORY_TERMS_DOCUMENT = {
+    "schema_version": "showra.growth.b2b-directory-terms.v1",
+    "terms_uri": B2B_DIRECTORY_DISCOVERY_TERMS_URI,
+    "description": "世界工厂网/中国制造网公开页只读复取（Demo）：只读、零发送、脱敏个人联系方式。",
+}
+
+
+def build_b2b_directory_binding_from_provider(
+    organization,
+    provider,
+    *,
+    expires_in_days: int = 30,
+) -> SearchProviderBinding:
+    """构造 LIVE SearchProviderBinding（PUBLIC_WEB 公开页复取许可，幂等）。"""
+    capabilities = provider.capabilities()
+    source_policy = capabilities.source_policies[0]
+    registry = ProviderRegistry(
+        execution_mode=ExecutionMode.LIVE,
+        purpose=RegistryPurpose.LIVE_SHADOW_READ_ONLY,
+        network_policy_hash=B2B_DIRECTORY_NETWORK_POLICY_HASH,
+    )
+    registry.register_live_search(provider)
+    snapshot = registry.seal()
+    return create_search_provider_binding(
+        organization_id=organization.id,
+        registry_snapshot=snapshot,
+        registration=snapshot.registrations[0],
+        capabilities=capabilities,
+        source_policy=source_policy,
+        binding_version=_BINDING_VERSION,
+        admitted_at=datetime.now(UTC) - timedelta(minutes=10),
+        expires_at=datetime.now(UTC) + timedelta(days=expires_in_days),
+    )
+
+
+def _database_clock_now() -> datetime:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT clock_timestamp()")
+        return cursor.fetchone()[0].astimezone(UTC)
+
+
+def _provider_from_env(**overrides) -> B2bDirectoryDiscoveryProvider:
+    return B2bDirectoryDiscoveryProvider(
+        source_ref_hmac_key=os.environ.get("GROWTH_B2B_SEARCH_SOURCE_HMAC_KEY", "s" * 32),
+        response_receipt_hmac_key=os.environ.get("GROWTH_B2B_SEARCH_RECEIPT_HMAC_KEY", "r" * 32),
+        response_receipt_key_id="b2b-directory-receipt-key",
+        response_receipt_key_version="v1",
+        terms_content_hash=canonical_sha256(B2B_DIRECTORY_TERMS_DOCUMENT),
+        **overrides,
+    )
+
+
+@contextmanager
+def _provider_context(provider_factory):
+    provider = provider_factory()
+    try:
+        yield provider
+    finally:
+        provider.close()
+
+
+def execute_b2b_directory_discovery_round(
+    *,
+    organization,
+    study: LiveShadowStudy,
+    query: LiveAccountDiscoveryQueryV2,
+    round_number: int,
+    provider_factory: Callable[[], B2bDirectoryDiscoveryProvider] = _provider_from_env,
+) -> dict[str, Any]:
+    """执行一轮 B2B 目录 canonical discovery 并落账（UNVERIFIED 候选）。"""
+    scheduled_for = study.schedule_document["rounds"][round_number - 1]["scheduled_for"]
+    scheduled_for = datetime.fromisoformat(str(scheduled_for).replace("Z", "+00:00"))
+
+    run = SearchRun.objects.filter(
+        organization_id=organization.id,
+        study_id=study.id,
+        round_number=round_number,
+    ).first()
+    if run is not None:
+        run.refresh_from_db()
+        binding = SearchProviderBinding.objects.get(
+            id=run.provider_binding_id, organization_id=organization.id
+        )
+    else:
+        with _provider_context(provider_factory) as provider:
+            binding = build_b2b_directory_binding_from_provider(organization, provider)
+        run = start_account_discovery_search_run_v2(
+            organization_id=organization.id,
+            study_id=study.id,
+            provider_binding_id=binding.id,
+            run_key=f"b2b-directory-discovery:{organization.slug}:round{round_number}",
+            round_number=round_number,
+            scheduled_for=scheduled_for,
+            query_strategy_hash=canonical_sha256(
+                {"schema_version": "b2b-directory-discovery-strategy-v1"}
+            ),
+            query=query,
+            initial_cursor=None,
+            started_at=_database_clock_now(),
+        )
+        run.refresh_from_db()
+
+    latest_attempt = (
+        SearchAttempt.objects.filter(search_run_id=run.id, page_ordinal=1)
+        .order_by("-attempt_ordinal")
+        .first()
+    )
+    if latest_attempt is not None and latest_attempt.status == SearchAttemptStatus.SUCCEEDED:
+        return {"run_id": run.id, "state": "ALREADY_COMMITTED"}
+
+    with _provider_context(provider_factory) as provider:
+        capabilities = provider.account_discovery_capabilities_v2()
+        window_start = _database_clock_now().replace(second=0, microsecond=0)
+        attempt = reserve_account_discovery_attempt_v2(
+            organization_id=organization.id,
+            search_run_id=run.id,
+            reservation_key=f"reservation:{run.id}:b2b-directory-v1",
+            page_ordinal=1,
+            attempt_ordinal=1,
+            request_cursor=None,
+            reserved_cost_micros=query.max_cost_micros,
+            quota_window_start=window_start,
+            quota_window_end=window_start + timedelta(minutes=1),
+            quota_request_limit=10,
+            quota_cost_limit_micros=1_000_000,
+            reserved_at=_database_clock_now(),
+            provider_capabilities=capabilities,
+        )
+        running = begin_search_attempt_network(
+            organization_id=organization.id,
+            search_attempt_id=attempt.id,
+            network_started_at=_database_clock_now(),
+        )
+        frozen = load_frozen_account_discovery_execution_request(
+            organization_id=organization.id,
+            search_attempt_id=running.id,
+        )
+        page = provider.discover_accounts_v2(frozen)
+        if not provider.verify_account_discovery_receipt_v2(page):
+            raise RuntimeError("B2B_DIRECTORY_ACCOUNT_DISCOVERY_RECEIPT_VERIFICATION_FAILED")
+        receipt = commit_account_discovery_receipt(
+            organization_id=organization.id,
+            search_attempt_id=running.id,
+            result_page=page,
+            receipt_verifier=provider,
+            actual_cost_micros=None,
+        )
+    run, _ = finalize_production_search_round(
+        organization_id=organization.id,
+        search_run_id=run.id,
+        error_code="",
+    )
+    return {
+        "run_id": run.id,
+        "state": "COMMITTED",
+        "receipt_id": receipt.id,
+        "candidate_count": receipt.candidate_count,
+        "round_number": round_number,
+    }
+
+
+__all__ = [
+    "B2B_DIRECTORY_NETWORK_POLICY_DOCUMENT",
+    "B2B_DIRECTORY_NETWORK_POLICY_HASH",
+    "B2B_DIRECTORY_TERMS_DOCUMENT",
+    "build_b2b_directory_binding_from_provider",
+    "execute_b2b_directory_discovery_round",
+]

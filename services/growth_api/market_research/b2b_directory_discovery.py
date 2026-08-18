@@ -30,7 +30,7 @@ from providers.contracts import (
     ProviderKind,
     canonical_sha256,
 )
-from providers.errors import input_error
+from providers.errors import input_error, safety_error
 from providers.live_account_discovery_contracts import (
     LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2,
     LIVE_ACCOUNT_DISCOVERY_NOTICE_TITLE,
@@ -46,7 +46,11 @@ from providers.live_search_contracts import (
     LiveBuyerSignalType,
     LiveEvidenceLevel,
     LiveSearchCapabilitiesV1,
+    LiveSearchExecutionRequestV1,
+    LiveSearchResultPageV1,
+    LiveSearchSourceRefV1,
     LiveSourceAccessMethod,
+    LiveSourceDocumentV1,
     LiveSourcePolicyV1,
     aware_datetime,
 )
@@ -119,7 +123,7 @@ class B2bDirectoryDiscoveryProvider:
                     official_or_authorized_interface=False,
                     terms_uri=B2B_DIRECTORY_DISCOVERY_TERMS_URI,
                     terms_content_hash=terms_content_hash,
-                    allowed_purposes=("account-discovery-research",),
+                    allowed_purposes=("buyer-evidence-research",),
                     prohibited_purposes=("personal-contact-enrichment", "customer-side-write"),
                     regions=regions,
                     languages=languages,
@@ -142,7 +146,16 @@ class B2bDirectoryDiscoveryProvider:
         )
         self._account_discovery_capabilities_v2 = LiveAccountDiscoveryCapabilitiesV2(
             descriptor=self._capabilities.descriptor,
-            source_policies=self._capabilities.source_policies,
+            source_policies=tuple(
+                LiveSourcePolicyV1.model_validate(
+                    {
+                        **policy.model_dump(mode="python"),
+                        "policy_version": "b2b-directory-account-discovery-policy-v1",
+                        "allowed_purposes": ("account-discovery-research",),
+                    }
+                )
+                for policy in self._capabilities.source_policies
+            ),
             supported_source_types=(LiveAccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,),
             supported_languages=tuple(
                 language for language in languages if language in ("zh-CN", "en")
@@ -161,6 +174,24 @@ class B2bDirectoryDiscoveryProvider:
 
     def close(self) -> None:
         pass
+
+    # V1 buyer-evidence search/fetch stay fail-closed: B2B directory search is
+    # account-discovery only (no publication timestamps), and its search metadata
+    # is not a safely fetched primary-source document.
+    def search(self, request: LiveSearchExecutionRequestV1) -> LiveSearchResultPageV1:
+        raise input_error(
+            "B2B_DIRECTORY_BUYER_EVIDENCE_UNSUPPORTED",
+            "B2B directory index has no publication timestamps; use account discovery",
+        )
+
+    def verify_search_receipt(self, page: LiveSearchResultPageV1) -> bool:
+        return False
+
+    def fetch(self, source: LiveSearchSourceRefV1) -> LiveSourceDocumentV1:
+        raise safety_error(
+            "LIVE_SOURCE_NOT_FETCHABLE",
+            "B2B directory search metadata is not a safely fetched primary-source document",
+        )
 
     def discover_accounts_v2(
         self,
