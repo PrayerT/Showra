@@ -679,7 +679,8 @@ class _LiveResearchTeamRunWorkflowBase:
         whole_web_account_researcher = (
             execution_input.role == LiveResearchTeamRoleV1.ACCOUNT_RESEARCHER
             and execution_input.account_researcher_input is not None
-            and execution_input.account_researcher_input.max_cost_micros_per_variant > 0
+            and execution_input.account_researcher_input.query_intent_codes
+            == ("WHOLE_WEB_BUYER_DISCOVERY",)
         )
         usage_limits = (
             UsageLimits(request_limit=2, tool_calls_limit=1)

@@ -193,3 +193,31 @@ def test_registry_admits_and_dedups_proposals() -> None:
     assert duplicate.decision is ResearchSourceAdmissionDecisionV1.REJECT
     assert len(registry.proposed_sources()) == 1
 
+@pytest.mark.django_db(transaction=True)
+def test_record_research_source_admission_persists_and_is_idempotent() -> None:
+    from market_research.models import ResearchSourceAdmission
+    from market_research.services import record_research_source_admission
+    from tests.test_market_research_ledger import _organization
+
+    organization = _organization("research-source-admission")
+    proposal = _proposal()
+
+    first = record_research_source_admission(
+        organization_id=str(organization.id),
+        proposal=proposal,
+    )
+    second = record_research_source_admission(
+        organization_id=str(organization.id),
+        proposal=proposal,
+    )
+
+    assert first.id == second.id
+    assert ResearchSourceAdmission.objects.filter(organization=organization).count() == 1
+    record = ResearchSourceAdmission.objects.get(organization=organization)
+    assert record.proposed_source_id == "industry-directory-auto-parts"
+    assert record.source_type == "OFFICIAL_WEBSITE"
+    assert record.access_method == "PUBLIC_WEB"
+    assert record.industries == ["汽车零部件"]
+    assert record.customer_side_effects is False
+
+

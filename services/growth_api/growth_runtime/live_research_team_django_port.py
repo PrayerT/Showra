@@ -1860,6 +1860,10 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             role_input=role_input,
             proposal=request.proposal,
         )
+        self._persist_source_proposals(
+            graph=graph,
+            proposal=request.proposal,
+        )
         predecessor_artifacts = self._load_predecessor_objects(graph, request)
         if work_item.status != TeamWorkItemStatus.RUNNING or work_item.attempt_count != 1:
             _fail(
@@ -7308,6 +7312,44 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             predecessor_artifacts=predecessor_artifacts,
         )
         return execution_input, load_request
+
+    def _persist_source_proposals(
+        self,
+        graph: _RuntimeGraph,
+        proposal: object,
+    ) -> None:
+        """持久化经确定性准入的来源提案（发掘/维护）。
+
+        仅在 AccountDiscoveryQueryPlanV2 携带 source_proposals 时落账；确定性准入
+        （admit_research_source_proposal）已在 _assert_proposal_inside_input 校验，这里
+        只落账已准入提案（幂等），任何 REJECT 都 fail-closed。
+        """
+        if not isinstance(proposal, AccountDiscoveryQueryPlanV2):
+            return
+        if not proposal.source_proposals:
+            return
+        from market_research.research_source_directory import (
+            ResearchSourceAdmissionDecisionV1,
+            admit_research_source_proposal,
+            list_research_source_ids,
+        )
+        from market_research.services import record_research_source_admission
+
+        admitted_source_ids = frozenset(list_research_source_ids())
+        for source_proposal in proposal.source_proposals:
+            admission = admit_research_source_proposal(
+                source_proposal,
+                admitted_source_ids=admitted_source_ids,
+            )
+            if admission.decision is ResearchSourceAdmissionDecisionV1.REJECT:
+                _fail(
+                    "LIVE_RESEARCH_SOURCE_PROPOSAL_NOT_ADMITTED",
+                    "QueryPlan source proposal failed deterministic admission",
+                )
+            record_research_source_admission(
+                organization_id=graph.organization.id,
+                proposal=source_proposal,
+            )
 
     @staticmethod
     def _assert_proposal_inside_input(

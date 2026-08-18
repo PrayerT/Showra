@@ -28,6 +28,8 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from temporalio.common import RetryPolicy
 from temporalio.workflow import ActivityConfig
 
+from market_research.research_source_directory import derive_source_types_for_selection
+
 from .doubao_search_tool import doubao_whole_web_search
 from .live_research_agent_contracts import (
     AccountDiscoveryQueryPlanV2,
@@ -899,6 +901,30 @@ def _is_official_public_disclosure_one_shot_v2(
     )
 
 
+def _derive_variant_source_types(
+    selected_source_ids: tuple[str, ...],
+    *,
+    allowed: tuple[AccountDiscoverySourceTypeV2, ...],
+) -> tuple[AccountDiscoverySourceTypeV2, ...]:
+    """从所选 source_ids 派生 variant.source_types（并集 ∩ allowed）。
+
+    Agent 选择「具体用哪些来源」后，variant.source_types 应由所选来源的类型并集
+    与 lane 允许类型取交派生，而不是始终等于整条 lane 的 allowed_source_types，
+    这样 provider 解析会精确跟随 Agent 的来源选择（维护/选择闭环）。
+    """
+    provider_types = derive_source_types_for_selection(selected_source_ids)
+    selected = tuple(
+        AccountDiscoverySourceTypeV2(value.value)
+        for value in provider_types
+        if AccountDiscoverySourceTypeV2(value.value) in allowed
+    )
+    if not selected:
+        raise ValueError(
+            "AccountResearcher selected sources covering no allowed source type"
+        )
+    return selected
+
+
 def materialize_account_discovery_query_plan_v2(
     prompt: LiveAccountResearcherInputV2,
     semantic_decision: AccountResearchSemanticDecisionV2,
@@ -929,6 +955,10 @@ def materialize_account_discovery_query_plan_v2(
     selected_source_ids = semantic_decision.selected_source_ids or prompt.allowed_source_ids
     if not set(selected_source_ids).issubset(set(prompt.allowed_source_ids)):
         raise ValueError("AccountResearcher selected a source outside the admitted pool")
+    selected_source_types = _derive_variant_source_types(
+        selected_source_ids,
+        allowed=prompt.allowed_source_types,
+    )
 
     variants = tuple(
         AccountDiscoveryQueryVariantV2(
@@ -946,7 +976,7 @@ def materialize_account_discovery_query_plan_v2(
             negative_terms=prompt.negative_terms,
             regions=prompt.allowed_regions,
             language=prompt.language,
-            source_types=prompt.allowed_source_types,
+            source_types=selected_source_types,
             source_ids=selected_source_ids,
             max_pages=prompt.max_pages_per_variant,
             max_calls=prompt.max_calls_per_variant,

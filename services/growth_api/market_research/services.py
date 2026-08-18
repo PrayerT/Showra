@@ -115,6 +115,7 @@ from .models import (
     QualificationPredicate,
     QualificationRelatedEntityEvidenceLink,
     RelatedEntityObservationAttempt,
+    ResearchSourceAdmission,
     SearchAttempt,
     SearchAttemptStatus,
     SearchCandidateObservation,
@@ -7431,3 +7432,44 @@ def run_downstream_target_chain_from_fetched(
         reachable_outcome=reachable_outcome,
     )
     return evidence, receipt, decision, reason_codes
+
+
+
+@transaction.atomic
+def record_research_source_admission(
+    *,
+    organization_id: UUID | str,
+    proposal: object,
+    admitted_at: datetime | None = None,
+) -> ResearchSourceAdmission:
+    """持久化一条经确定性准入的来源提案（发掘/维护）。
+
+    调用方必须先通过 admit_research_source_proposal 确定性准入（重复/越界 fail-closed），
+    本服务只落账已准入提案（幂等：同一 organization + proposed_source_id 重复落账返回既有）。
+    只读、客户侧副作用为 0。
+    """
+    from providers.contracts import canonical_sha256
+
+    resolved_at = (admitted_at or timezone.now()).astimezone(UTC)
+    existing = ResearchSourceAdmission.objects.filter(
+        organization_id=organization_id,
+        proposed_source_id=proposal.proposed_source_id,
+    ).first()
+    if existing is not None:
+        return existing
+    admission = ResearchSourceAdmission(
+        organization_id=organization_id,
+        proposed_source_id=proposal.proposed_source_id,
+        display_name=proposal.display_name,
+        source_type=proposal.source_type.value,
+        access_method=proposal.access_method.value,
+        industries=list(proposal.industries),
+        regions=list(proposal.regions),
+        terms_uri=proposal.terms_uri,
+        justification=proposal.justification,
+        admission_hash=canonical_sha256(proposal),
+        admitted_at=resolved_at,
+    )
+    admission.full_clean()
+    admission.save()
+    return admission

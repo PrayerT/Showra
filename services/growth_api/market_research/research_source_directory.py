@@ -182,6 +182,24 @@ RESEARCH_SOURCE_DIRECTORY_HASH = canonical_sha256(
 _SOURCE_BY_ID = {entry.source_id: entry for entry in RESEARCH_SOURCE_DIRECTORY_V1}
 
 
+def derive_source_types_for_selection(
+    source_ids: tuple[str, ...],
+) -> tuple[LiveAccountDiscoverySourceTypeV2, ...]:
+    """返回所选来源的 source_type 并集（稳定顺序）。
+
+    用于让 AccountResearcher 的 source_ids 选择精确驱动 provider 解析：
+    variant.source_types 由所选来源的类型并集（再与 allowed 取交）派生，而非
+    始终等于整条 lane 的 allowed_source_types。
+    """
+    result: list[LiveAccountDiscoverySourceTypeV2] = []
+    for source_id in source_ids:
+        entry = lookup_research_source(source_id)
+        for source_type in entry.source_types:
+            if source_type not in result:
+                result.append(source_type)
+    return tuple(result)
+
+
 def lookup_research_source(source_id: str) -> ResearchSourceEntryV1:
     """按 source_id 查找目录条目；未登记即 fail-closed。"""
 
@@ -372,6 +390,7 @@ __all__ = [
     "ResearchSourceProposalV1",
     "ResearchSourceRegistryV1",
     "admit_research_source_proposal",
+    "derive_source_types_for_selection",
     "list_research_source_ids",
     "lookup_research_source",
     "select_research_sources",

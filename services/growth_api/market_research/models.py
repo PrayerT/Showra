@@ -9200,3 +9200,73 @@ class DownstreamTargetDispatchIntent(LiveShadowLedgerModel):
         )
         if errors:
             raise ValidationError(errors)
+
+
+class ResearchSourceAdmission(LiveShadowLedgerModel):
+    """持久化 Agent 提出并经确定性准入的研究来源提案（发掘/维护）。
+
+    ResearchSourceProposalV1 通过 admit_research_source_proposal 确定性准入后落成
+    一条不可变记录，是「源池」运行时扩展的持久化真源（冻结基础目录 + 已准入提案）。
+    只读、客户侧副作用为 0。
+    """
+
+    proposed_source_id = models.CharField(
+        max_length=160,
+        validators=[ledger_identifier_validator],
+    )
+    display_name = models.CharField(max_length=200)
+    source_type = models.CharField(max_length=64)
+    access_method = models.CharField(max_length=64)
+    industries = models.JSONField(default=list)
+    regions = models.JSONField(default=list)
+    terms_uri = models.CharField(max_length=2048, validators=[validate_https_uri])
+    justification = models.CharField(max_length=1000)
+    admission_hash = models.CharField(max_length=71, validators=[sha256_validator])
+    admitted_at = models.DateTimeField()
+    customer_side_effects = models.BooleanField(default=False, editable=False)
+
+    class Meta(LiveShadowLedgerModel.Meta):
+        constraints = [
+            *LiveShadowLedgerModel.Meta.constraints,
+            models.UniqueConstraint(
+                fields=["organization", "proposed_source_id"],
+                name="market_research_unique_research_source_admission",
+            ),
+            models.CheckConstraint(
+                condition=Q(customer_side_effects=False),
+                name="market_research_research_source_zero_side_effects",
+            ),
+        ]
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+        if self.customer_side_effects:
+            errors["customer_side_effects"] = "Research source admission is read-only."
+        if not isinstance(self.industries, list) or not self.industries:
+            errors["industries"] = "Research source admission must declare specific industries."
+        if not isinstance(self.regions, list) or not self.regions:
+            errors["regions"] = "Research source admission regions must be a non-empty list."
+        if self.source_type not in {
+            "OFFICIAL_REGISTRY",
+            "OFFICIAL_WEBSITE",
+            "REGULATORY_DISCLOSURE",
+            "PUBLIC_PROCUREMENT",
+            "INDUSTRY_STANDARD",
+        }:
+            errors["source_type"] = "Invalid research source type."
+        if self.access_method not in {
+            "OFFICIAL_PUBLIC_API",
+            "AUTHORIZED_COMMERCIAL_API",
+            "PUBLIC_WEB",
+        }:
+            errors["access_method"] = "Invalid research source access method."
+        errors.update(
+            _immutable_errors(
+                self,
+                ("proposed_source_id", "admission_hash", "admitted_at"),
+            )
+        )
+        if errors:
+            raise ValidationError(errors)
+

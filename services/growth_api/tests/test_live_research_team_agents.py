@@ -590,7 +590,8 @@ async def test_one_shot_prompts_preserve_read_only_research_gate_decisions() -> 
     assert "unknown 是后续搜索/验证目标" in growth_instructions
     assert "hypothesis_proposal.proposal_ref" in growth_instructions
     assert "绝不能复制 hypothesis_artifact_ref" in growth_instructions
-    assert "research_strategy、可选 source_proposals 与可选 selected_source_ids" in account_instructions
+    assert "research_strategy、可选 source_proposals 与可选" in account_instructions
+    assert "selected_source_ids" in account_instructions
     assert "OFFICIAL_PUBLIC_DISCLOSURE_ONE_SHOT" in account_instructions
     assert "正式官方通道选择通用策略会失败关闭" in account_instructions
     assert "deterministic_gate_decision=ALLOW 时应输出 ALLOW" in risk_instructions
@@ -920,6 +921,23 @@ async def test_query_plan_hydrates_agent_selected_source_ids() -> None:
     plan = materialize_account_discovery_query_plan_v2(run_input, semantic_decision)
 
     assert plan.variants[0].source_ids == ("cninfo-official-disclosure",)
+    assert plan.variants[0].source_types == (
+        AccountDiscoverySourceTypeV2.REGULATORY_DISCLOSURE,
+    )
+
+
+async def test_query_plan_narrows_source_types_to_selected_sources() -> None:
+    run_input = _account_input()
+    semantic_decision = AccountResearchSemanticDecisionV2(
+        research_strategy=AccountResearchStrategyV2.APPROVED_BOUNDED_DISCOVERY,
+        selected_source_ids=("b2b-directory-public-web",),
+    )
+
+    plan = materialize_account_discovery_query_plan_v2(run_input, semantic_decision)
+
+    # B2B 黄页只覆盖 OFFICIAL_WEBSITE，故 source_types 被收窄（provider 解析跟随来源选择）。
+    assert plan.variants[0].source_ids == ("b2b-directory-public-web",)
+    assert plan.variants[0].source_types == (AccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,)
 
 
 async def test_query_plan_rejects_source_outside_admitted_pool() -> None:
