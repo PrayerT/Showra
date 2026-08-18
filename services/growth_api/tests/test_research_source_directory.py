@@ -12,6 +12,10 @@ from market_research.research_source_directory import (
     JIANGSU_REGISTRY_SOURCE_ID,
     RESEARCH_SOURCE_DIRECTORY_HASH,
     RESEARCH_SOURCE_DIRECTORY_V1,
+    ResearchSourceAdmissionDecisionV1,
+    ResearchSourceProposalV1,
+    ResearchSourceRegistryV1,
+    admit_research_source_proposal,
     list_research_source_ids,
     lookup_research_source,
     select_research_sources,
@@ -117,3 +121,75 @@ def test_select_industry_and_type_intersection() -> None:
     assert B2B_DIRECTORY_SOURCE_ID in ids
     assert DOUBAO_WEB_SEARCH_SOURCE_ID in ids
     assert CNINFO_DISCLOSURE_SOURCE_ID not in ids  # 不支持 OFFICIAL_WEBSITE
+
+def _proposal(**overrides):
+    fields = {
+        "proposed_source_id": "industry-directory-auto-parts",
+        "display_name": "汽车零部件行业目录",
+        "source_type": LiveAccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,
+        "access_method": LiveSourceAccessMethod.PUBLIC_WEB,
+        "industries": ("汽车零部件",),
+        "regions": ("CN",),
+        "terms_uri": "https://www.example.com/",
+        "justification": "覆盖汽车零部件行业的下游制造商发现",
+    }
+    fields.update(overrides)
+    return ResearchSourceProposalV1(**fields)
+
+
+def test_admit_valid_public_web_proposal() -> None:
+    result = admit_research_source_proposal(
+        _proposal(),
+        admitted_source_ids=frozenset({B2B_DIRECTORY_SOURCE_ID}),
+    )
+    assert result.decision is ResearchSourceAdmissionDecisionV1.ADMIT
+    assert result.reason_codes == ()
+    assert result.proposal is not None
+    assert result.proposal.proposed_source_id == "industry-directory-auto-parts"
+
+
+def test_admit_rejects_duplicate_source_id() -> None:
+    result = admit_research_source_proposal(
+        _proposal(proposed_source_id=B2B_DIRECTORY_SOURCE_ID),
+        admitted_source_ids=frozenset({B2B_DIRECTORY_SOURCE_ID}),
+    )
+    assert result.decision is ResearchSourceAdmissionDecisionV1.REJECT
+    assert "SOURCE_PROPOSAL_DUPLICATE" in result.reason_codes
+    assert result.proposal is None
+
+
+def test_admit_rejects_commercial_api_proposal() -> None:
+    with pytest.raises(ValueError, match="platform credentials"):
+        _proposal(access_method=LiveSourceAccessMethod.AUTHORIZED_COMMERCIAL_API)
+
+
+def test_proposal_rejects_empty_industries() -> None:
+    with pytest.raises(ValueError):
+        _proposal(industries=())
+
+
+def test_proposal_rejects_unsafe_terms_uri() -> None:
+    with pytest.raises(ValueError, match="public HTTPS origin"):
+        _proposal(terms_uri="http://insecure.example.com/")
+
+
+def test_proposal_rejects_personal_data_in_free_text() -> None:
+    with pytest.raises(ValueError, match="personal data"):
+        _proposal(justification="联系邮箱 test@example.com")
+
+
+def test_registry_admits_and_dedups_proposals() -> None:
+    registry = ResearchSourceRegistryV1()
+    assert registry.known_source_ids() == frozenset(
+        entry.source_id for entry in RESEARCH_SOURCE_DIRECTORY_V1
+    )
+
+    first = registry.admit(_proposal())
+    assert first.decision is ResearchSourceAdmissionDecisionV1.ADMIT
+    assert "industry-directory-auto-parts" in registry.known_source_ids()
+    assert len(registry.proposed_sources()) == 1
+
+    duplicate = registry.admit(_proposal())
+    assert duplicate.decision is ResearchSourceAdmissionDecisionV1.REJECT
+    assert len(registry.proposed_sources()) == 1
+

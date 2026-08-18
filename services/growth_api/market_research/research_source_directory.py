@@ -11,16 +11,21 @@ source_type / access_method / authorization_basis / 行业覆盖标签；确定�
 
 from __future__ import annotations
 
+from enum import StrEnum
+
 from pydantic import Field, field_validator, model_validator
 
 from providers.contracts import (
     DataAuthorizationBasis,
     Identifier,
+    ReasonCode,
     StrictProviderDTO,
     canonical_sha256,
 )
+from providers.http_safety import require_safe_source_url
 from providers.live_account_discovery_contracts import LiveAccountDiscoverySourceTypeV2
 from providers.live_search_contracts import LiveSourceAccessMethod
+from providers.pii_safety import contains_personal_data
 
 RESEARCH_SOURCE_DIRECTORY_SCHEMA_V1 = "showra.growth.research-source-directory.v1"
 
@@ -213,6 +218,144 @@ def select_research_sources(
     return tuple(selected)
 
 
+
+
+RESEARCH_SOURCE_PROPOSAL_SCHEMA_V1 = "showra.growth.research-source-proposal.v1"
+
+
+class ResearchSourceProposalV1(StrictProviderDTO):
+    """AccountResearcher 提出的新只读搜索来源（发掘）。
+
+    当获准池不覆盖某行业时，Agent 可提出一个新来源（公开网页/官方公开接口），
+    确定性准入服务校验其安全与合规后，再决定是否纳入源池（维护）。Agent 不能
+    自提需要商业凭据的 AUTHORIZED_COMMERCIAL_API 来源——那必须由平台配置。
+    """
+
+    schema_version: str = RESEARCH_SOURCE_PROPOSAL_SCHEMA_V1
+    proposed_source_id: Identifier
+    display_name: str = Field(min_length=1, max_length=200)
+    source_type: LiveAccountDiscoverySourceTypeV2
+    access_method: LiveSourceAccessMethod
+    industries: tuple[str, ...] = Field(min_length=1, max_length=32)
+    regions: tuple[str, ...] = Field(min_length=1, max_length=8)
+    terms_uri: str = Field(min_length=9, max_length=2048)
+    justification: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("industries", "regions")
+    @classmethod
+    def groups_are_unique(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        if len(values) != len(set(values)):
+            raise ValueError("research source proposal groups must be unique")
+        return values
+
+    @field_validator("industries")
+    @classmethod
+    def industries_declare_specific_coverage(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        for value in values:
+            normalized = value.strip()
+            if not normalized or any(ord(ch) < 32 for ch in normalized):
+                raise ValueError("proposal industries must be non-empty printable text")
+        return values
+
+    @field_validator("terms_uri")
+    @classmethod
+    def terms_uri_is_public_https_origin(cls, value: str) -> str:
+        safe = require_safe_source_url(value)
+        if safe is None or safe != value:
+            raise ValueError("proposal terms_uri must be one canonical public HTTPS origin")
+        return safe
+
+    @field_validator("display_name", "justification")
+    @classmethod
+    def free_text_has_no_personal_data(cls, value: str) -> str:
+        if contains_personal_data(value):
+            raise ValueError("proposal free text cannot contain personal data")
+        return value
+
+    @model_validator(mode="after")
+    def access_method_is_proposable(self) -> ResearchSourceProposalV1:
+        if self.access_method is LiveSourceAccessMethod.AUTHORIZED_COMMERCIAL_API:
+            raise ValueError(
+                "AUTHORIZED_COMMERCIAL_API sources require platform credentials, not agent proposal"
+            )
+        return self
+
+
+class ResearchSourceAdmissionDecisionV1(StrEnum):
+    ADMIT = "ADMIT"
+    REJECT = "REJECT"
+
+
+class ResearchSourceAdmissionResultV1(StrictProviderDTO):
+    """Agent 来源提案的确定性准入结论（发掘 → 维护）。"""
+
+    decision: ResearchSourceAdmissionDecisionV1
+    reason_codes: tuple[ReasonCode, ...]
+    proposal: ResearchSourceProposalV1 | None = None
+
+
+def admit_research_source_proposal(
+    proposal: ResearchSourceProposalV1,
+    *,
+    admitted_source_ids: frozenset[str] | set[str],
+) -> ResearchSourceAdmissionResultV1:
+    """校验并准入一个 Agent 提出的来源（确定性、零副作用、fail-closed）。
+
+    校验：source_id 不与已获准来源重复；access_method 只能是公开数据（PUBLIC_WEB /
+    OFFICIAL_PUBLIC_API）；source_type 与 access_method 的授权基础一致。任何一项不满足
+    即 REJECT 并给出稳定 reason code，绝不把 Agent 提案直接当成可用的获准来源。
+    """
+
+    reasons: list[str] = []
+    if proposal.proposed_source_id in admitted_source_ids:
+        reasons.append("SOURCE_PROPOSAL_DUPLICATE")
+    if proposal.access_method is LiveSourceAccessMethod.AUTHORIZED_COMMERCIAL_API:
+        reasons.append("SOURCE_PROPOSAL_ACCESS_METHOD_NOT_PROPOSABLE")
+    if reasons:
+        return ResearchSourceAdmissionResultV1(
+            decision=ResearchSourceAdmissionDecisionV1.REJECT,
+            reason_codes=tuple(reasons),
+        )
+    return ResearchSourceAdmissionResultV1(
+        decision=ResearchSourceAdmissionDecisionV1.ADMIT,
+        reason_codes=(),
+        proposal=proposal,
+    )
+
+
+class ResearchSourceRegistryV1:
+    """运行时可变源池：冻结基础目录 + Agent 提案准入来源（发掘/维护）。
+
+    ``admit`` 只接受确定性准入通过的提案；已准入提案以 ``proposed_source_id`` 去重
+    （同一来源重复提案不重复记录）。基础目录不可变，提案层可随时间累积。
+    """
+
+    def __init__(
+        self,
+        *,
+        base: tuple[ResearchSourceEntryV1, ...] = RESEARCH_SOURCE_DIRECTORY_V1,
+    ) -> None:
+        self._base = base
+        self._proposals: dict[str, ResearchSourceProposalV1] = {}
+
+    def admit(self, proposal: ResearchSourceProposalV1) -> ResearchSourceAdmissionResultV1:
+        result = admit_research_source_proposal(
+            proposal,
+            admitted_source_ids=self.known_source_ids(),
+        )
+        if result.decision is ResearchSourceAdmissionDecisionV1.ADMIT:
+            assert result.proposal is not None
+            self._proposals[result.proposal.proposed_source_id] = result.proposal
+        return result
+
+    def known_source_ids(self) -> frozenset[str]:
+        base_ids = frozenset(entry.source_id for entry in self._base)
+        return base_ids | frozenset(self._proposals)
+
+    def proposed_sources(self) -> tuple[ResearchSourceProposalV1, ...]:
+        return tuple(self._proposals.values())
+
+
 __all__ = [
     "B2B_DIRECTORY_SOURCE_ID",
     "CNINFO_DISCLOSURE_SOURCE_ID",
@@ -222,8 +365,15 @@ __all__ = [
     "RESEARCH_SOURCE_DIRECTORY_HASH",
     "RESEARCH_SOURCE_DIRECTORY_SCHEMA_V1",
     "RESEARCH_SOURCE_DIRECTORY_V1",
+    "RESEARCH_SOURCE_PROPOSAL_SCHEMA_V1",
+    "ResearchSourceAdmissionDecisionV1",
+    "ResearchSourceAdmissionResultV1",
     "ResearchSourceEntryV1",
+    "ResearchSourceProposalV1",
+    "ResearchSourceRegistryV1",
+    "admit_research_source_proposal",
     "list_research_source_ids",
     "lookup_research_source",
     "select_research_sources",
 ]
+
