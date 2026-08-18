@@ -161,9 +161,14 @@ AccountResearcher 自主搜索
   materialize_account_discovery_query_plan_v2 校验 selected_source_ids 落在 allowed_source_ids 内并水合
   进 variant.source_ids；django_port 对 variant.source_ids 做子集校验。提交 1bc71dd。
   「agent 自己发掘并维护源」达成：发掘 = source_proposals → 确定性准入（f2adaa0/bc1827e）；维护 =
-  selected_source_ids 按行业从源池选来源（1bc71dd）。后续细化（非本目标阻断）：exact-search stage 按
-  variant.source_ids 精确解析 provider binding（当前仍按 source_types 解析，source_ids 已落账供 lineage），
-  以及把运行时准入提案持久化到 Django 模型（当前 ResearchSourceRegistryV1 为进程内实现）。
+  selected_source_ids 按行业从源池选来源（1bc71dd）。
+  ⑩ 收口（1e2ae16）：① exact-search 精确跟随来源选择——variant.source_types 由所选 source_ids 派生
+  （并集∩allowed），provider 解析不再恒等于整条 lane；② 来源提案持久化——ResearchSourceAdmission 模型
+  + 迁移 0048 + record_research_source_admission 服务（幂等），Django port 持久化确定性准入通过的提案；
+  ③ 修 whole-web 误判——whole_web_account_researcher 从 max_cost>0 改为 query_intent_codes==
+  WHOLE_WEB_BUYER_DISCOVERY（修复 InMemory 通用 lane 被误判导致 runtime v2 回归模型失败）；④ 修 Temporal
+  沙箱——来源类型派生改模块级 import（局部 import 会在 workflow 沙箱内重导 django→asgiref→concurrent.futures
+  受限链）。runtime v2 全绿。
 
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
