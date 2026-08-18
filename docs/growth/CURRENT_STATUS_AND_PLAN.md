@@ -147,13 +147,18 @@ AccountResearcher 自主搜索
   行业覆盖/terms_uri/理由，校验公开 HTTPS origin、无个人数据、行业覆盖非空、禁止 AUTHORIZED_COMMERCIAL_API）
   + admit_research_source_proposal（确定性准入，重复/不可提案来源 fail-closed）+ ResearchSourceRegistryV1
   （运行时可变源池：冻结基础目录 + 已准入提案去重累积）。提交 f2adaa0。
-  仍待（「agent 自己发掘并维护源」的接线，目标进行中）：把来源提案接进 AccountResearcher 的产出——
-  ① AccountDiscoveryQueryPlanV2 增 source_proposals 字段（或独立 Artifact）+ 确定性准入校验（复用
-  admit_research_source_proposal）；② 但 live_research_agent_contracts 的 _reject_unsafe_model_text 会
-  拒绝提案里的 URL，需为来源提案开一条独立校验路径（提案 terms_uri 只允许公开 HTTPS origin，不是
-  任意 fetch URL）；③ 目录接到 AccountResearcher 的来源选择（当前 lane 仍是 CNINFO_OFFICIAL_DISCLOSURE_ONLY
-  的 Literal 硬编码，projection 按 whole_web 开关给 allowed_source_types），由 Agent 按行业从目录选
-  source_id、确定性服务校验落在获准池内。
+  ⑧ 发掘接线（Agent 可自主提出来源）：AccountResearchSemanticDecisionV2 增 source_proposals（可选，
+  schema 约束公开来源）；AccountDiscoveryQueryPlanV2 增 source_proposals 字段 + 唯一 proposed_source_id
+  校验；materialize_account_discovery_query_plan_v2 把语义决策的 source_proposals 水合进 QueryPlan；
+  live_research_team_django_port 对每条提案跑 admit_research_source_proposal 确定性准入（重复/越界
+  fail-closed）；Agent instructions 补充来源提案口径。方案来源的 terms_uri 走 ResearchSourceProposalV1
+  自身校验（公开 HTTPS origin），不经过 QueryPlan 的 URL 门（free-text 字段白名单不含 terms_uri），
+  不削弱防伪造 URL 门。提交 bc1827e。
+  仍待（「agent 自己发掘并维护源」的维护/选择半边，目标进行中）：目录接到 AccountResearcher 的来源
+  选择——当前 lane 仍是 CNINFO_OFFICIAL_DISCLOSURE_ONLY 的 Literal 硬编码，projection 按 whole_web
+  开关给 allowed_source_types。需让 Agent 按行业从目录选 source_id（AccountDiscoveryQueryVariantV2 增
+  source_ids、LiveAccountResearcherInputV2 增 allowed_source_ids、projection 从目录派生、exact-search
+  stage 按 source_id 解析 provider binding），确定性服务校验落在获准池内。
 
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
