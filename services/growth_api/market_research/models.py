@@ -906,7 +906,9 @@ class SearchProviderBinding(LiveShadowLedgerModel):
         elif (
             self.source_policy_document.get("source_id") != self.source_id
             or self.source_policy_document.get("policy_version") != self.source_policy_version
-            or self.source_policy_document.get("official_or_authorized_interface") is not True
+            or not isinstance(
+                self.source_policy_document.get("official_or_authorized_interface"), bool
+            )
             or self.source_policy_document.get("requires_login") is not False
             or self.source_policy_document.get("requires_captcha") is not False
             or self.source_policy_document.get("persisted_personal_data") is not False

@@ -259,7 +259,7 @@ class LiveSourcePolicyV1(StrictProviderDTO):
         DataAuthorizationBasis.PUBLIC_CORPORATE,
         DataAuthorizationBasis.AUTHORIZED_COMMERCIAL,
     ]
-    official_or_authorized_interface: Literal[True] = True
+    official_or_authorized_interface: bool = True
     terms_uri: HttpsUrlText
     terms_content_hash: ContentHash
     allowed_purposes: tuple[Identifier, ...] = Field(min_length=1, max_length=12)
