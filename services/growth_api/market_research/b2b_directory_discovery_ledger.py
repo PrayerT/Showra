@@ -20,10 +20,12 @@ from market_research.b2b_directory_discovery import (
     B2B_DIRECTORY_DISCOVERY_TERMS_URI,
     B2bDirectoryDiscoveryProvider,
 )
+from market_research.b2b_directory_search_parse import B2bSearchCandidate
 from market_research.models import (
     LiveShadowStudy,
     SearchAttempt,
     SearchAttemptStatus,
+    SearchCandidateObservation,
     SearchProviderBinding,
     SearchRun,
 )
@@ -216,10 +218,52 @@ def execute_b2b_directory_discovery_round(
     }
 
 
+def build_b2b_candidate_factory(
+    *,
+    organization,
+    study: LiveShadowStudy,
+    query: LiveAccountDiscoveryQueryV2,
+    round_number: int = 1,
+    provider_factory=None,
+):
+    """Return a candidate_factory callback that lands candidates via the canonical ledger.
+
+    On first call it runs ``execute_b2b_directory_discovery_round`` (batch commit),
+    then caches ``{legal_name_hint: candidate_observation_id}``; subsequent calls
+    only look up the already-committed candidate.  This lets
+    ``discover_downstream_targets_v1`` keep its single-candidate callback shape
+    while the ledger writes the whole batch once.
+    """
+    mapping: dict[str, str] = {}
+
+    def factory(candidate: B2bSearchCandidate) -> str:
+        if not mapping:
+            result = execute_b2b_directory_discovery_round(
+                organization=organization,
+                study=study,
+                query=query,
+                round_number=round_number,
+                provider_factory=provider_factory or _provider_from_env,
+            )
+            committed = SearchCandidateObservation.objects.filter(
+                organization=organization,
+                search_run_id=result["run_id"],
+            )
+            mapping.update(
+                {candidate.legal_name_hint: str(candidate.id) for candidate in committed}
+            )
+        if candidate.company_name not in mapping:
+            raise RuntimeError("B2B_DIRECTORY_CANDIDATE_NOT_COMMITTED")
+        return mapping[candidate.company_name]
+
+    return factory
+
+
 __all__ = [
     "B2B_DIRECTORY_NETWORK_POLICY_DOCUMENT",
     "B2B_DIRECTORY_NETWORK_POLICY_HASH",
     "B2B_DIRECTORY_TERMS_DOCUMENT",
+    "build_b2b_candidate_factory",
     "build_b2b_directory_binding_from_provider",
     "execute_b2b_directory_discovery_round",
 ]
