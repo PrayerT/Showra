@@ -222,6 +222,7 @@ def test_account_research_semantic_decision_contains_only_model_owned_fields() -
     assert decision.model_dump(mode="json") == {
         "research_strategy": "OFFICIAL_PUBLIC_DISCLOSURE_ONE_SHOT",
         "source_proposals": [],
+        "selected_source_ids": [],
     }
     with pytest.raises(ValidationError, match="Extra inputs"):
         AccountResearchSemanticDecisionV2.model_validate(

@@ -1088,6 +1088,10 @@ class InMemoryLiveResearchTeamRuntimePortV1:
                     AccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,
                     AccountDiscoverySourceTypeV2.REGULATORY_DISCLOSURE,
                 ),
+                allowed_source_ids=(
+                    "b2b-directory-public-web",
+                    "cninfo-official-disclosure",
+                ),
                 query_intent_codes=("DIRECT_ACCOUNT_DISCOVERY",),
                 max_pages_per_variant=1,
                 max_calls_per_variant=1,

@@ -891,6 +891,7 @@ class _AgentInputProjection:
                 allowed_account_types=tuple(mandate.allowed_account_types),
                 language="en",
                 allowed_source_types=(AccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,),
+                allowed_source_ids=("b2b-directory-public-web",),
                 query_intent_codes=("DIRECT_ACCOUNT_DISCOVERY",),
                 max_pages_per_variant=1,
                 max_calls_per_variant=1,

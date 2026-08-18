@@ -319,6 +319,7 @@ class AccountResearchSemanticDecisionV2(StrictLiveResearchAgentDTO):
 
     research_strategy: AccountResearchStrategyV2
     source_proposals: tuple[ResearchSourceProposalV1, ...] = Field(default=(), max_length=8)
+    selected_source_ids: tuple[Reference, ...] = Field(default=(), max_length=8)
 
 
 class AccountDiscoveryQueryVariantV2(StrictLiveResearchAgentDTO):
@@ -334,6 +335,7 @@ class AccountDiscoveryQueryVariantV2(StrictLiveResearchAgentDTO):
         min_length=1,
         max_length=5,
     )
+    source_ids: tuple[Reference, ...] = Field(default=(), max_length=8)
     max_pages: int = Field(ge=1, le=10)
     max_calls: int = Field(ge=1, le=20)
     # Public official disclosure endpoints have no per-request monetary

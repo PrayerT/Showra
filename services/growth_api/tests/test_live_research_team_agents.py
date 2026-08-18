@@ -238,6 +238,10 @@ def _account_input() -> LiveAccountResearcherInputV2:
             AccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,
             AccountDiscoverySourceTypeV2.REGULATORY_DISCLOSURE,
         ),
+        allowed_source_ids=(
+            "b2b-directory-public-web",
+            "cninfo-official-disclosure",
+        ),
         query_intent_codes=("DIRECT_ACCOUNT_DISCOVERY", "MAKE_OR_BUY_EVIDENCE"),
         max_pages_per_variant=2,
         max_calls_per_variant=2,
@@ -269,6 +273,7 @@ def _official_account_input() -> LiveAccountResearcherInputV2:
             ),
             "language": "zh-CN",
             "allowed_source_types": (AccountDiscoverySourceTypeV2.REGULATORY_DISCLOSURE,),
+            "allowed_source_ids": ("cninfo-official-disclosure",),
             "query_intent_codes": ("OFFICIAL_BUYER_EVIDENCE_DISCOVERY",),
             "max_pages_per_variant": 1,
             "max_calls_per_variant": 1,
@@ -313,6 +318,7 @@ async def _run_account_query_plan(
     assert semantic_decision.model_dump(mode="json") == {
         "research_strategy": semantic_decision.research_strategy.value,
         "source_proposals": [],
+        "selected_source_ids": [],
     }
     return materialize_account_discovery_query_plan_v2(
         account_input,
@@ -584,7 +590,7 @@ async def test_one_shot_prompts_preserve_read_only_research_gate_decisions() -> 
     assert "unknown 是后续搜索/验证目标" in growth_instructions
     assert "hypothesis_proposal.proposal_ref" in growth_instructions
     assert "绝不能复制 hypothesis_artifact_ref" in growth_instructions
-    assert "research_strategy 与可选的 source_proposals" in account_instructions
+    assert "research_strategy、可选 source_proposals 与可选 selected_source_ids" in account_instructions
     assert "OFFICIAL_PUBLIC_DISCLOSURE_ONE_SHOT" in account_instructions
     assert "正式官方通道选择通用策略会失败关闭" in account_instructions
     assert "deterministic_gate_decision=ALLOW 时应输出 ALLOW" in risk_instructions
@@ -902,6 +908,30 @@ async def test_official_query_plan_hydration_owns_all_mechanical_fields_and_is_s
     assert first.total_max_pages == 1
     assert first.total_max_calls == 1
     assert first.total_max_cost_micros == 0
+
+
+async def test_query_plan_hydrates_agent_selected_source_ids() -> None:
+    run_input = _account_input()
+    semantic_decision = AccountResearchSemanticDecisionV2(
+        research_strategy=AccountResearchStrategyV2.APPROVED_BOUNDED_DISCOVERY,
+        selected_source_ids=("cninfo-official-disclosure",),
+    )
+
+    plan = materialize_account_discovery_query_plan_v2(run_input, semantic_decision)
+
+    assert plan.variants[0].source_ids == ("cninfo-official-disclosure",)
+
+
+async def test_query_plan_rejects_source_outside_admitted_pool() -> None:
+    run_input = _account_input()
+    with pytest.raises(ValueError, match="outside the admitted pool"):
+        materialize_account_discovery_query_plan_v2(
+            run_input,
+            AccountResearchSemanticDecisionV2(
+                research_strategy=AccountResearchStrategyV2.APPROVED_BOUNDED_DISCOVERY,
+                selected_source_ids=("not-admitted-source",),
+            ),
+        )
 
 
 async def test_official_query_plan_rejects_generic_semantic_strategy() -> None:

@@ -1125,6 +1125,13 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
             # enabled, the same Agent may instead emit one bounded whole-web
             # discovery variant; it stays a single-variant, first-page,
             # one-call policy with a real monetary cost bound.
+            from market_research.research_source_directory import (
+                B2B_DIRECTORY_SOURCE_ID,
+                CNINFO_DISCLOSURE_SOURCE_ID,
+                DASHSCOPE_WEB_SEARCH_SOURCE_ID,
+                DOUBAO_WEB_SEARCH_SOURCE_ID,
+                select_research_sources,
+            )
             from providers.doubao_loader import doubao_web_search_enabled
 
             whole_web_enabled = doubao_web_search_enabled()
@@ -1135,10 +1142,23 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
                     AccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,
                     AccountDiscoverySourceTypeV2.INDUSTRY_STANDARD,
                 )
+                allowed_source_ids = tuple(
+                    entry.source_id
+                    for entry in select_research_sources(
+                        industry=hypothesis.downstream_industry,
+                    )
+                    if entry.source_id
+                    in {
+                        DOUBAO_WEB_SEARCH_SOURCE_ID,
+                        DASHSCOPE_WEB_SEARCH_SOURCE_ID,
+                        B2B_DIRECTORY_SOURCE_ID,
+                    }
+                )
                 max_cost_micros_per_variant = 2_000_000
             else:
                 intent_codes = ("OFFICIAL_BUYER_EVIDENCE_DISCOVERY",)
                 allowed_source_types = (AccountDiscoverySourceTypeV2.REGULATORY_DISCLOSURE,)
+                allowed_source_ids = (CNINFO_DISCLOSURE_SOURCE_ID,)
                 max_cost_micros_per_variant = 0
             language = (
                 "zh-CN"
@@ -1161,6 +1181,7 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
                 allowed_account_types=tuple(mandate.allowed_account_types),
                 language=language,
                 allowed_source_types=allowed_source_types,
+                allowed_source_ids=allowed_source_ids,
                 query_intent_codes=intent_codes,
                 max_pages_per_variant=1,
                 max_calls_per_variant=1,

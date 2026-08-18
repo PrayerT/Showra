@@ -7527,6 +7527,7 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                     or not set(variant.regions).issubset(set(role_input.allowed_regions))
                     or variant.language != role_input.language
                     or not set(variant.source_types).issubset(set(role_input.allowed_source_types))
+                    or not set(variant.source_ids).issubset(set(role_input.allowed_source_ids))
                     or variant.max_pages > role_input.max_pages_per_variant
                     or variant.max_calls > role_input.max_calls_per_variant
                     or variant.max_cost_micros > role_input.max_cost_micros_per_variant
