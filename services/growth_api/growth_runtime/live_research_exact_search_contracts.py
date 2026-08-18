@@ -188,7 +188,7 @@ class LiveResearchExactSearchProviderSnapshotV1(StrictJourneyRuntimeDTO):
     source_policy_hash: PrefixedSha256
     network_policy_hash: PrefixedSha256
     authorization_basis: Literal["PUBLIC_CORPORATE", "AUTHORIZED_COMMERCIAL"]
-    access_method: Literal["OFFICIAL_PUBLIC_API", "AUTHORIZED_COMMERCIAL_API"]
+    access_method: Literal["OFFICIAL_PUBLIC_API", "AUTHORIZED_COMMERCIAL_API", "PUBLIC_WEB"]
     allowed_purposes: tuple[Reference, ...] = Field(min_length=1, max_length=12)
     prohibited_purposes: tuple[Reference, ...] = Field(min_length=1, max_length=12)
     regions: tuple[RegionCode, ...] = Field(min_length=1, max_length=32)

@@ -527,3 +527,19 @@ def test_source_policy_and_source_urls_fail_closed() -> None:
                 },
             }
         )
+
+
+def test_public_web_requires_public_corporate_basis() -> None:
+    public_web = {
+        **_policy().model_dump(),
+        "access_method": LiveSourceAccessMethod.PUBLIC_WEB,
+        "authorization_basis": DataAuthorizationBasis.PUBLIC_CORPORATE,
+    }
+    policy = LiveSourcePolicyV1.model_validate(public_web)
+    assert policy.access_method is LiveSourceAccessMethod.PUBLIC_WEB
+    assert policy.authorization_basis is DataAuthorizationBasis.PUBLIC_CORPORATE
+
+    with pytest.raises(ValidationError, match="authorization_basis must match access_method"):
+        LiveSourcePolicyV1.model_validate(
+            {**public_web, "authorization_basis": DataAuthorizationBasis.AUTHORIZED_COMMERCIAL}
+        )

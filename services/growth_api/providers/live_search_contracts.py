@@ -211,6 +211,24 @@ def _reject_query_id_personal_data(value: str) -> str:
 class LiveSourceAccessMethod(StrEnum):
     OFFICIAL_PUBLIC_API = "OFFICIAL_PUBLIC_API"
     AUTHORIZED_COMMERCIAL_API = "AUTHORIZED_COMMERCIAL_API"
+    PUBLIC_WEB = "PUBLIC_WEB"
+
+
+def authorization_basis_for_access_method(
+    access_method: LiveSourceAccessMethod,
+) -> DataAuthorizationBasis:
+    """Canonical authorization basis for an access method (trust tier).
+
+    OFFICIAL_PUBLIC_API and PUBLIC_WEB both read public corporate data, so both
+    map to PUBLIC_CORPORATE; AUTHORIZED_COMMERCIAL_API requires an authorized
+    commercial license.
+    """
+    if access_method in (
+        LiveSourceAccessMethod.OFFICIAL_PUBLIC_API,
+        LiveSourceAccessMethod.PUBLIC_WEB,
+    ):
+        return DataAuthorizationBasis.PUBLIC_CORPORATE
+    return DataAuthorizationBasis.AUTHORIZED_COMMERCIAL
 
 
 class LiveBuyerSignalType(StrEnum):
@@ -300,11 +318,7 @@ class LiveSourcePolicyV1(StrictProviderDTO):
                 raise ValueError(f"{field_name} must contain unique values")
         if set(self.allowed_purposes) & set(self.prohibited_purposes):
             raise ValueError("allowed and prohibited purposes must be disjoint")
-        expected_basis = (
-            DataAuthorizationBasis.PUBLIC_CORPORATE
-            if self.access_method is LiveSourceAccessMethod.OFFICIAL_PUBLIC_API
-            else DataAuthorizationBasis.AUTHORIZED_COMMERCIAL
-        )
+        expected_basis = authorization_basis_for_access_method(self.access_method)
         if self.authorization_basis is not expected_basis:
             raise ValueError("authorization_basis must match access_method")
         return self
@@ -726,11 +740,7 @@ class LiveSourceDocumentV1(StrictProviderDTO):
         actual = f"sha256:{hashlib.sha256(self.sanitized_content.encode()).hexdigest()}"
         if self.sanitized_content_hash != actual:
             raise ValueError("sanitized_content_hash does not match sanitized_content")
-        expected_basis = (
-            DataAuthorizationBasis.PUBLIC_CORPORATE
-            if self.access_method is LiveSourceAccessMethod.OFFICIAL_PUBLIC_API
-            else DataAuthorizationBasis.AUTHORIZED_COMMERCIAL
-        )
+        expected_basis = authorization_basis_for_access_method(self.access_method)
         if self.authorization_basis is not expected_basis:
             raise ValueError("authorization_basis must match access_method")
         if self.expires_at is not None and self.expires_at <= self.published_at:

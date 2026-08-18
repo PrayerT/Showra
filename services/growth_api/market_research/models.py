@@ -228,6 +228,7 @@ class SourceAccessMethod(models.TextChoices):
         "AUTHORIZED_COMMERCIAL_API",
         "Authorized commercial API",
     )
+    PUBLIC_WEB = "PUBLIC_WEB", "Public web page"
 
 
 class LegalEntityOperatingStatus(models.TextChoices):
