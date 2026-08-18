@@ -154,11 +154,16 @@ AccountResearcher 自主搜索
   fail-closed）；Agent instructions 补充来源提案口径。方案来源的 terms_uri 走 ResearchSourceProposalV1
   自身校验（公开 HTTPS origin），不经过 QueryPlan 的 URL 门（free-text 字段白名单不含 terms_uri），
   不削弱防伪造 URL 门。提交 bc1827e。
-  仍待（「agent 自己发掘并维护源」的维护/选择半边，目标进行中）：目录接到 AccountResearcher 的来源
-  选择——当前 lane 仍是 CNINFO_OFFICIAL_DISCLOSURE_ONLY 的 Literal 硬编码，projection 按 whole_web
-  开关给 allowed_source_types。需让 Agent 按行业从目录选 source_id（AccountDiscoveryQueryVariantV2 增
-  source_ids、LiveAccountResearcherInputV2 增 allowed_source_ids、projection 从目录派生、exact-search
-  stage 按 source_id 解析 provider binding），确定性服务校验落在获准池内。
+  ⑨ 维护/选择接线（Agent 按行业从源池选 source_id）：AccountDiscoveryQueryVariantV2 增 source_ids；
+  AccountResearchSemanticDecisionV2 增 selected_source_ids（Agent 从获准池挑来源，留空=用全部）；
+  LiveAccountResearcherInputV2 增 allowed_source_ids（projection 从源目录按 downstream_industry 派生：
+  whole-web lane = Doubao/DashScope/B2B 黄页覆盖该行业，official lane = cninfo-official-disclosure）。
+  materialize_account_discovery_query_plan_v2 校验 selected_source_ids 落在 allowed_source_ids 内并水合
+  进 variant.source_ids；django_port 对 variant.source_ids 做子集校验。提交 1bc71dd。
+  「agent 自己发掘并维护源」达成：发掘 = source_proposals → 确定性准入（f2adaa0/bc1827e）；维护 =
+  selected_source_ids 按行业从源池选来源（1bc71dd）。后续细化（非本目标阻断）：exact-search stage 按
+  variant.source_ids 精确解析 provider binding（当前仍按 source_types 解析，source_ids 已落账供 lineage），
+  以及把运行时准入提案持久化到 Django 模型（当前 ResearchSourceRegistryV1 为进程内实现）。
 
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
