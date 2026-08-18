@@ -13,7 +13,9 @@ from datetime import timedelta
 
 from asgiref.sync import sync_to_async
 from django.db import IntegrityError, transaction
-from django.db.models import Count, DateTimeField, Exists, F, OuterRef, Q, Subquery
+from django.db.models import Count, DateTimeField, Exists, F, IntegerField, OuterRef, Q, Subquery
+from django.db.models.fields.json import KeyTextTransform, KeyTransform
+from django.db.models.functions import Cast
 from django.utils import timezone
 from temporalio.client import Client, WorkflowHandle
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
@@ -381,17 +383,22 @@ def reconcile_pending_live_page_content_dispatches_v1(
 
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
         raise ValueError("LIVE page-content dispatch reconciliation limit must be 1..100")
+    usage_journey_version = Cast(
+        KeyTextTransform("journey_version", KeyTransform("run_input", "usage")),
+        IntegerField(),
+    )
     durable_dispatch = (
         TeamRun.objects.filter(
             organization_id=OuterRef("organization_id"),
             execution_mode=ExecutionMode.LIVE,
             simulation=False,
             scenario_id=None,
-            usage__run_input__journey_version=OuterRef("version"),
             work_items__work_type=LIVE_PAGE_CONTENT_WORK_TYPE_V1,
             work_items__subject_type="PROSPECT_JOURNEY",
             work_items__subject_id=OuterRef("id"),
         )
+        .annotate(_usage_journey_version=usage_journey_version)
+        .filter(_usage_journey_version=OuterRef("version"))
         .exclude(child_workflow_run_id="")
         .values("id")
     )
