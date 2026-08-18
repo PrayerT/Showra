@@ -146,3 +146,43 @@ def test_b2b_candidate_factory_drives_discover_and_dispatch(monkeypatch) -> None
     assert len(intents) == 1
     assert len(enqueued) == 1
     assert SearchCandidateObservation.objects.filter(organization=organization).count() == 1
+
+
+def test_b2b_directory_candidate_factory_from_org(monkeypatch) -> None:
+    import market_research.b2b_directory_discovery_ledger as ledger
+    from growth_runtime.downstream_target_discovery import discover_downstream_targets_v1
+    from market_research.b2b_directory_discovery_ledger import (
+        b2b_directory_candidate_factory,
+    )
+
+    monkeypatch.setattr(ledger, "_database_clock_now", lambda: timezone.now())
+    _wait_for_quota_window_headroom(minimum_seconds=20.0)
+    organization = _organization("b2b-candidate-factory-org")
+    build_b2b_directory_binding_from_provider(organization, _b2b_provider(_SEARCH_HTML))
+    now = timezone.now()
+    study, _scheduled_for = _study(organization, now=now)
+    study.__class__.objects.filter(id=study.id).update(
+        initial_query_strategy_hash=canonical_sha256(
+            {"schema_version": "b2b-directory-discovery-strategy-v1"}
+        )
+    )
+    study.refresh_from_db()
+
+    factory = b2b_directory_candidate_factory(
+        organization_id=str(organization.id),
+        search_term="齿轮泵",
+        provider_factory=lambda: _b2b_provider(_SEARCH_HTML),
+    )
+    enqueued = []
+    intents = discover_downstream_targets_v1(
+        "齿轮泵",
+        organization_id=str(organization.id),
+        candidate_factory=factory,
+        enqueue=lambda intent_id: enqueued.append(intent_id),
+        search_html=_SEARCH_HTML,
+        now=now,
+    )
+
+    assert len(intents) == 1
+    assert len(enqueued) == 1
+    assert SearchCandidateObservation.objects.filter(organization=organization).count() == 1

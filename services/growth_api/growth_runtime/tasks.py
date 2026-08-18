@@ -435,10 +435,12 @@ def discover_downstream_targets_task(
 ) -> dict[str, int]:
     """Search the B2B directory and enqueue downstream evaluation per candidate.
 
-    The B2B candidate -> SearchCandidateObservation ledger step belongs to
-    AccountResearcher; it is injected via
-    GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY ("module.attr").  Until that
-    module is wired the task fails closed rather than fabricating candidates.
+    The B2B candidate -> SearchCandidateObservation ledger step is produced by
+    the injected candidate factory.  The default factory is
+    ``b2b_directory_candidate_factory``, which commits each parsed candidate as
+    an UNVERIFIED SearchCandidateObservation and returns a per-candidate
+    callback for the caller.  ``GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY``
+    ("module.attr") overrides it.
     """
 
     if not settings.GROWTH_DOWNSTREAM_TARGET_ENABLED:
@@ -449,9 +451,16 @@ def discover_downstream_targets_task(
     from .downstream_target_discovery import discover_downstream_targets_v1
 
     factory_path = settings.GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY
-    if not factory_path:
-        raise RuntimeError("DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY_NOT_CONFIGURED")
-    candidate_factory = _load_callable(factory_path)
+    if factory_path:
+        factory = _load_callable(factory_path)
+    else:
+        from market_research.b2b_directory_discovery_ledger import (
+            b2b_directory_candidate_factory as factory,
+        )
+    candidate_factory = factory(
+        organization_id=organization_id,
+        search_term=search_term,
+    )
 
     intents = discover_downstream_targets_v1(
         search_term,

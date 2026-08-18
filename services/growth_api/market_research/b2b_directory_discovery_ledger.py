@@ -29,6 +29,7 @@ from market_research.models import (
     SearchProviderBinding,
     SearchRun,
 )
+from market_research.selectors import list_live_shadow_studies
 from market_research.services import (
     begin_search_attempt_network,
     commit_account_discovery_receipt,
@@ -39,7 +40,11 @@ from market_research.services import (
     start_account_discovery_search_run_v2,
 )
 from providers.contracts import ExecutionMode, canonical_sha256
-from providers.live_account_discovery_contracts import LiveAccountDiscoveryQueryV2
+from providers.live_account_discovery_contracts import (
+    LiveAccountDiscoveryCursorStrategyV2,
+    LiveAccountDiscoveryQueryV2,
+    LiveAccountDiscoverySourceTypeV2,
+)
 from providers.registry import ProviderRegistry, RegistryPurpose
 
 # 公开网页 egress 白名单（世界工厂网/中国制造网）；registry 构造必须携带其内容哈希。
@@ -259,10 +264,74 @@ def build_b2b_candidate_factory(
     return factory
 
 
+def _freeze_b2b_directory_query(
+    study: LiveShadowStudy, search_term: str
+) -> LiveAccountDiscoveryQueryV2:
+    """从 Study 的研究范围派生一个 B2B 目录 discovery query（source 跟随 Study）。"""
+    scope = study.research_scope_document
+    return LiveAccountDiscoveryQueryV2(
+        query_id=f"b2b-discovery-query:{study.id}",
+        query_plan_ref=f"b2b-query-plan:{study.id}",
+        query_plan_hash="b" * 64,
+        query_plan_artifact_ref=f"agent-artifact:{study.id}:b2b-plan",
+        query_plan_artifact_hash="0" * 64,
+        variant_id=f"query-variant:{study.id}:gongchang",
+        intent_code="B2B_DIRECTORY_DISCOVERY",
+        product_snapshot_ref=scope["product_snapshot_ref"],
+        product_snapshot_hash=study.product_snapshot_hash.removeprefix("sha256:"),
+        source_ids=(scope["source_id"],),
+        product_terms=(search_term,),
+        application_terms=(search_term,),
+        direct_account_role_terms=(search_term,),
+        negative_terms=(),
+        regions=tuple(scope["geographic_regions"]),
+        language="zh-CN",
+        source_types=(LiveAccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,),
+        page_size=20,
+        max_pages=1,
+        max_calls=1,
+        max_cost_micros=1_000_000,
+        cursor_strategy=LiveAccountDiscoveryCursorStrategyV2.FIRST_PAGE_ONLY,
+        cursor=None,
+        evidence_goal_codes=("CORPORATE_IDENTITY",),
+        stop_condition_codes=("FIRST_PAGE_COMPLETED",),
+    )
+
+
+def b2b_directory_candidate_factory(
+    *,
+    organization_id: str,
+    search_term: str,
+    round_number: int = 1,
+    provider_factory=None,
+):
+    """Return a candidate_factory that lands via the canonical ledger.
+
+    从 organization 的 active LIVE Study 派生研究范围并冻结 B2B 目录 query，再委托
+    build_b2b_candidate_factory。这是 GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY
+    的真实实现（discover_downstream_targets_task 通过 module.attr 加载它）。
+    """
+    from organizations.models import Organization
+
+    organization = Organization.objects.get(id=organization_id)
+    study = list_live_shadow_studies(organization_id=organization_id).first()
+    if study is None:
+        raise RuntimeError("B2B_DIRECTORY_ACTIVE_STUDY_NOT_FOUND")
+    query = _freeze_b2b_directory_query(study, search_term)
+    return build_b2b_candidate_factory(
+        organization=organization,
+        study=study,
+        query=query,
+        round_number=round_number,
+        provider_factory=provider_factory,
+    )
+
+
 __all__ = [
     "B2B_DIRECTORY_NETWORK_POLICY_DOCUMENT",
     "B2B_DIRECTORY_NETWORK_POLICY_HASH",
     "B2B_DIRECTORY_TERMS_DOCUMENT",
+    "b2b_directory_candidate_factory",
     "build_b2b_candidate_factory",
     "build_b2b_directory_binding_from_provider",
     "execute_b2b_directory_discovery_round",
