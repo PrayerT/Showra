@@ -143,11 +143,17 @@ AccountResearcher 自主搜索
   通配）。discover_downstream_targets_task 的默认回退改为按 active Study 的 downstream_industry 从
   目录选来源并映射到对应 candidate factory（resolve_downstream_candidate_factory），替代硬编码 B2B。
   源由目录数据驱动、可扩展覆盖各行各业，不再把某个来源写死进发现链代码。提交 9c44397。
-  仍待（AccountResearcher 研究准备步骤，非本 lane 阻断）：从 organization 的 active Mandate→Study
-  由研究准备步骤冻结 QueryPlan/Query 的正式入口（prepare_live_research_hypothesis_study_v4 目前
-  硬绑 CNInfo 源）；且「源 agent 自己寻找并维护」的下一步是把目录接到 AccountResearcher 的 QueryPlan
-  来源选择（当前研究 lane 仍是 CNINFO_OFFICIAL_DISCLOSURE_ONLY 的 Literal 硬编码），由 Agent 按行业
-  自主选择目录中的来源，确定性服务校验其落在获准池内。
+  ⑦ 来源提案 + 确定性准入 + 运行时源池注册表：ResearchSourceProposalV1（Agent 提出新公开来源，带
+  行业覆盖/terms_uri/理由，校验公开 HTTPS origin、无个人数据、行业覆盖非空、禁止 AUTHORIZED_COMMERCIAL_API）
+  + admit_research_source_proposal（确定性准入，重复/不可提案来源 fail-closed）+ ResearchSourceRegistryV1
+  （运行时可变源池：冻结基础目录 + 已准入提案去重累积）。提交 f2adaa0。
+  仍待（「agent 自己发掘并维护源」的接线，目标进行中）：把来源提案接进 AccountResearcher 的产出——
+  ① AccountDiscoveryQueryPlanV2 增 source_proposals 字段（或独立 Artifact）+ 确定性准入校验（复用
+  admit_research_source_proposal）；② 但 live_research_agent_contracts 的 _reject_unsafe_model_text 会
+  拒绝提案里的 URL，需为来源提案开一条独立校验路径（提案 terms_uri 只允许公开 HTTPS origin，不是
+  任意 fetch URL）；③ 目录接到 AccountResearcher 的来源选择（当前 lane 仍是 CNINFO_OFFICIAL_DISCLOSURE_ONLY
+  的 Literal 硬编码，projection 按 whole_web 开关给 allowed_source_types），由 Agent 按行业从目录选
+  source_id、确定性服务校验落在获准池内。
 
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
