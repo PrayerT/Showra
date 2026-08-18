@@ -137,9 +137,17 @@ AccountResearcher 自主搜索
   B2B query、委托 build_b2b_candidate_factory）+ discover_downstream_targets_task 在
   GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY 为空时默认回落该 factory，闭合「搜索→候选落账
   (UNVERIFIED)→触发下游 workflow」无人值守闭环。提交 7396890。
+  ⑥ 研究来源目录（源池）market_research/research_source_directory.py：把获准只读搜索来源（B2B 黄页
+  /CNInfo 官方披露/Doubao 全网/DashScope 全网/江苏官方登记）收进唯一真源，每个来源带 source_type/
+  access_method/authorization_basis/行业覆盖标签 + 选择器 select_research_sources（空 industries=全行业
+  通配）。discover_downstream_targets_task 的默认回退改为按 active Study 的 downstream_industry 从
+  目录选来源并映射到对应 candidate factory（resolve_downstream_candidate_factory），替代硬编码 B2B。
+  源由目录数据驱动、可扩展覆盖各行各业，不再把某个来源写死进发现链代码。提交 9c44397。
   仍待（AccountResearcher 研究准备步骤，非本 lane 阻断）：从 organization 的 active Mandate→Study
   由研究准备步骤冻结 QueryPlan/Query 的正式入口（prepare_live_research_hypothesis_study_v4 目前
-  硬绑 CNInfo 源，需扩展到 B2B 源后才能真正无人工自跑首轮）。
+  硬绑 CNInfo 源）；且「源 agent 自己寻找并维护」的下一步是把目录接到 AccountResearcher 的 QueryPlan
+  来源选择（当前研究 lane 仍是 CNINFO_OFFICIAL_DISCLOSURE_ONLY 的 Literal 硬编码），由 Agent 按行业
+  自主选择目录中的来源，确定性服务校验其落在获准池内。
 
 
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
