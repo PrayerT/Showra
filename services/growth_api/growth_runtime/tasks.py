@@ -433,14 +433,13 @@ def discover_downstream_targets_task(
     organization_id: str,
     platform: str = "GONGCHANG",
 ) -> dict[str, int]:
-    """Search the B2B directory and enqueue downstream evaluation per candidate.
+    """Search a directory-selected source and enqueue downstream evaluation.
 
-    The B2B candidate -> SearchCandidateObservation ledger step is produced by
-    the injected candidate factory.  The default factory is
-    ``b2b_directory_candidate_factory``, which commits each parsed candidate as
-    an UNVERIFIED SearchCandidateObservation and returns a per-candidate
-    callback for the caller.  ``GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY``
-    ("module.attr") overrides it.
+    The candidate -> SearchCandidateObservation ledger step is produced by the
+    injected candidate factory.  When ``GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY``
+    ("module.attr") is empty, the source is selected from the research source
+    directory (源目录) by the active Study's industry, then mapped to that
+    source's candidate factory — instead of hard-coding one source.
     """
 
     if not settings.GROWTH_DOWNSTREAM_TARGET_ENABLED:
@@ -452,15 +451,19 @@ def discover_downstream_targets_task(
 
     factory_path = settings.GROWTH_DOWNSTREAM_DISCOVERY_CANDIDATE_FACTORY
     if factory_path:
-        factory = _load_callable(factory_path)
+        candidate_factory = _load_callable(factory_path)(
+            organization_id=organization_id,
+            search_term=search_term,
+        )
     else:
         from market_research.b2b_directory_discovery_ledger import (
-            b2b_directory_candidate_factory as factory,
+            resolve_downstream_candidate_factory,
         )
-    candidate_factory = factory(
-        organization_id=organization_id,
-        search_term=search_term,
-    )
+
+        candidate_factory = resolve_downstream_candidate_factory(
+            organization_id=organization_id,
+            search_term=search_term,
+        )
 
     intents = discover_downstream_targets_v1(
         search_term,

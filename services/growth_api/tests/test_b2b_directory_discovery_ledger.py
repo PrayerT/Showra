@@ -186,3 +186,16 @@ def test_b2b_directory_candidate_factory_from_org(monkeypatch) -> None:
     assert len(intents) == 1
     assert len(enqueued) == 1
     assert SearchCandidateObservation.objects.filter(organization=organization).count() == 1
+
+
+def test_resolve_downstream_candidate_factory_requires_active_study() -> None:
+    from market_research.b2b_directory_discovery_ledger import (
+        resolve_downstream_candidate_factory,
+    )
+
+    organization = _organization("b2b-resolver-no-study")
+    with pytest.raises(RuntimeError, match="DOWNSTREAM_ACTIVE_STUDY_NOT_FOUND"):
+        resolve_downstream_candidate_factory(
+            organization_id=str(organization.id),
+            search_term="齿轮泵",
+        )

@@ -327,6 +327,57 @@ def b2b_directory_candidate_factory(
     )
 
 
+def resolve_downstream_candidate_factory(
+    *,
+    organization_id: str,
+    search_term: str,
+) -> Callable[[B2bSearchCandidate], str]:
+    """目录驱动的「来源 → candidate factory」解析（替代硬编码 B2B 回退）。
+
+    读取 active Study 的 downstream_industry，从研究来源目录选择覆盖该行业的
+    OFFICIAL_WEBSITE 来源，再映射到对应 candidate factory。当前唯一带行业覆盖的
+    目录候选工厂是 B2B 黄页；新增行业来源 = 在目录登记一条条目 + 在此注册 factory
+    映射，不改发现链代码。
+    """
+    from market_research.research_source_directory import (
+        B2B_DIRECTORY_SOURCE_ID,
+        lookup_research_source,
+        select_research_sources,
+    )
+    from organizations.models import Organization
+    from providers.live_account_discovery_contracts import (
+        LiveAccountDiscoverySourceTypeV2,
+    )
+
+    Organization.objects.get(id=organization_id)
+    study = list_live_shadow_studies(organization_id=organization_id).first()
+    if study is None:
+        raise RuntimeError("DOWNSTREAM_ACTIVE_STUDY_NOT_FOUND")
+
+    hypothesis = study.product_market_hypothesis
+    industry = hypothesis.downstream_industry if hypothesis is not None else ""
+    selected = None
+    if industry:
+        candidates = select_research_sources(
+            industry=industry,
+            source_type=LiveAccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,
+        )
+        industry_specific = [entry for entry in candidates if entry.industries]
+        if industry_specific:
+            selected = industry_specific[0]
+    if selected is None:
+        selected = lookup_research_source(B2B_DIRECTORY_SOURCE_ID)
+
+    if selected.source_id == B2B_DIRECTORY_SOURCE_ID:
+        return b2b_directory_candidate_factory(
+            organization_id=organization_id,
+            search_term=search_term,
+        )
+    raise RuntimeError(
+        f"DOWNSTREAM_CANDIDATE_FACTORY_NOT_REGISTERED:{selected.source_id}"
+    )
+
+
 __all__ = [
     "B2B_DIRECTORY_NETWORK_POLICY_DOCUMENT",
     "B2B_DIRECTORY_NETWORK_POLICY_HASH",
@@ -335,4 +386,5 @@ __all__ = [
     "build_b2b_candidate_factory",
     "build_b2b_directory_binding_from_provider",
     "execute_b2b_directory_discovery_round",
+    "resolve_downstream_candidate_factory",
 ]
