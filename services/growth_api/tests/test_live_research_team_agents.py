@@ -311,7 +311,8 @@ async def _run_account_query_plan(
     )
     assert isinstance(semantic_decision, AccountResearchSemanticDecisionV2)
     assert semantic_decision.model_dump(mode="json") == {
-        "research_strategy": semantic_decision.research_strategy.value
+        "research_strategy": semantic_decision.research_strategy.value,
+        "source_proposals": [],
     }
     return materialize_account_discovery_query_plan_v2(
         account_input,
@@ -583,7 +584,7 @@ async def test_one_shot_prompts_preserve_read_only_research_gate_decisions() -> 
     assert "unknown 是后续搜索/验证目标" in growth_instructions
     assert "hypothesis_proposal.proposal_ref" in growth_instructions
     assert "绝不能复制 hypothesis_artifact_ref" in growth_instructions
-    assert "schema 只有 research_strategy 一个字段" in account_instructions
+    assert "research_strategy 与可选的 source_proposals" in account_instructions
     assert "OFFICIAL_PUBLIC_DISCLOSURE_ONE_SHOT" in account_instructions
     assert "正式官方通道选择通用策略会失败关闭" in account_instructions
     assert "deterministic_gate_decision=ALLOW 时应输出 ALLOW" in risk_instructions

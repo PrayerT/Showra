@@ -16,6 +16,9 @@ from growth_runtime.live_research_agent_contracts import (
     RoundStrategySemanticDecisionV2,
     SafeProductCandidateProjectionV2,
 )
+from market_research.research_source_directory import ResearchSourceProposalV1
+from providers.live_account_discovery_contracts import LiveAccountDiscoverySourceTypeV2
+from providers.live_search_contracts import LiveSourceAccessMethod
 
 
 def _lineage() -> LiveResearchAgentLineageV2:
@@ -211,13 +214,14 @@ def test_market_research_semantic_decision_contains_only_model_owned_fit() -> No
         )
 
 
-def test_account_research_semantic_decision_contains_only_model_owned_strategy() -> None:
+def test_account_research_semantic_decision_contains_only_model_owned_fields() -> None:
     decision = AccountResearchSemanticDecisionV2(
         research_strategy="OFFICIAL_PUBLIC_DISCLOSURE_ONE_SHOT"
     )
 
     assert decision.model_dump(mode="json") == {
-        "research_strategy": "OFFICIAL_PUBLIC_DISCLOSURE_ONE_SHOT"
+        "research_strategy": "OFFICIAL_PUBLIC_DISCLOSURE_ONE_SHOT",
+        "source_proposals": [],
     }
     with pytest.raises(ValidationError, match="Extra inputs"):
         AccountResearchSemanticDecisionV2.model_validate(
@@ -292,3 +296,32 @@ def test_closed_schema_rejects_provider_credentials() -> None:
 
     with pytest.raises(ValidationError, match="Extra inputs"):
         AccountDiscoveryQueryPlanV2.model_validate(document)
+
+def _source_proposal(**updates: object) -> ResearchSourceProposalV1:
+    values: dict[str, object] = {
+        "proposed_source_id": "industry-directory-auto-parts",
+        "display_name": "汽车零部件行业目录",
+        "source_type": LiveAccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,
+        "access_method": LiveSourceAccessMethod.PUBLIC_WEB,
+        "industries": ("汽车零部件",),
+        "regions": ("CN",),
+        "terms_uri": "https://www.example.com/",
+        "justification": "覆盖汽车零部件行业下游制造商发现",
+    }
+    values.update(updates)
+    return ResearchSourceProposalV1.model_validate(values)
+
+
+def test_query_plan_accepts_schema_safe_source_proposals() -> None:
+    proposal = _source_proposal()
+    plan = _plan(source_proposals=(proposal,))
+
+    assert plan.source_proposals == (proposal,)
+    assert plan.source_proposals[0].terms_uri == "https://www.example.com/"
+
+
+def test_query_plan_rejects_duplicate_source_proposal_ids() -> None:
+    proposal = _source_proposal()
+    with pytest.raises(ValidationError, match="source proposal ids must be unique"):
+        _plan(source_proposals=(proposal, proposal))
+

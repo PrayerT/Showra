@@ -7542,6 +7542,24 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                         "LIVE_RESEARCH_ACCOUNT_QUERY_PLAN_EXPANDED",
                         "QueryPlan variant expanded its deterministic safe projection",
                     )
+            if proposal.source_proposals:
+                from market_research.research_source_directory import (
+                    ResearchSourceAdmissionDecisionV1,
+                    admit_research_source_proposal,
+                    list_research_source_ids,
+                )
+
+                admitted_source_ids = frozenset(list_research_source_ids())
+                for source_proposal in proposal.source_proposals:
+                    admission = admit_research_source_proposal(
+                        source_proposal,
+                        admitted_source_ids=admitted_source_ids,
+                    )
+                    if admission.decision is ResearchSourceAdmissionDecisionV1.REJECT:
+                        _fail(
+                            "LIVE_RESEARCH_SOURCE_PROPOSAL_NOT_ADMITTED",
+                            "QueryPlan source proposal failed deterministic admission",
+                        )
             _, mandate_cycle = resolve_live_research_official_authorities_v1(
                 graph.mandate.portfolio_scope
             )

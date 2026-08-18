@@ -16,6 +16,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from market_research.research_source_directory import ResearchSourceProposalV1
+
 Reference = Annotated[
     str,
     Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$"),
@@ -316,6 +318,7 @@ class AccountResearchSemanticDecisionV2(StrictLiveResearchAgentDTO):
     """Transient AccountResearcher output with no mechanical query-plan fields."""
 
     research_strategy: AccountResearchStrategyV2
+    source_proposals: tuple[ResearchSourceProposalV1, ...] = Field(default=(), max_length=8)
 
 
 class AccountDiscoveryQueryVariantV2(StrictLiveResearchAgentDTO):
@@ -378,6 +381,7 @@ class AccountDiscoveryQueryPlanV2(StrictLiveResearchAgentDTO):
     total_max_cost_micros: int = Field(ge=0, le=200_000_000)
     deduplication_key_version: Reference
     expected_unknown_codes: tuple[ReasonCode, ...] = Field(default=(), max_length=8)
+    source_proposals: tuple[ResearchSourceProposalV1, ...] = Field(default=(), max_length=8)
     requires_application_service: Literal[True] = True
     customer_side_effects: Literal[False] = False
     provider_send_count: Literal[0] = 0
@@ -388,6 +392,11 @@ class AccountDiscoveryQueryPlanV2(StrictLiveResearchAgentDTO):
         variant_ids = tuple(variant.variant_id for variant in self.variants)
         if len(variant_ids) != len(set(variant_ids)):
             raise ValueError("query plan variant ids must be unique")
+        proposal_ids = tuple(
+            proposal.proposed_source_id for proposal in self.source_proposals
+        )
+        if len(proposal_ids) != len(set(proposal_ids)):
+            raise ValueError("source proposal ids must be unique")
         allowed_regions = set(self.allowed_regions)
         if any(not set(variant.regions).issubset(allowed_regions) for variant in self.variants):
             raise ValueError("query variant regions must stay within the plan")
