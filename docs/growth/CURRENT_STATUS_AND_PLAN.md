@@ -125,6 +125,18 @@ AccountResearcher 自主搜索
   DOWNSTREAM 且可触达（济南元懿液压 座机1/地址1、上海航欧 座机1/地址1、河南合信 地址1），个人手机/QQ
   脱敏 2/2/5 条。提交 c541423。
 
+- 2026-08-18（续接：B2B 目录搜索接成 canonical SearchProvider + 完整账本）把「公开网页」作为一等
+  access_method 固化进账本：
+  ① access_method 新增 PUBLIC_WEB（+ authorization_basis 显式映射 PUBLIC_CORPORATE）；
+  ② 放宽 official_or_authorized_interface（Literal[True]→bool，公开网页=False）+ 迁移 0047 放宽 DB trigger；
+  ③ B2bDirectoryDiscoveryProvider（浏览器渲染搜索页→候选→canonical ResultPageV2+HMAC receipt，V1
+  search/fetch fail-closed）+ execute_b2b_directory_discovery_round（Study→SearchRun→Attempt→
+  commit→SearchCandidateObservation）+ build_b2b_candidate_factory（批量落账+legal_name→candidate_id
+  映射）。提交 f2580e6/3f6ead5/b6b14d9/853c2f5。
+  仍待：discover_downstream_targets_task 真实自跑的「研究准备」（从 organization 的 active
+  Mandate→Study 冻结 QueryPlan，AccountResearcher 研究准备步骤）。
+
+
 - 2026-08-17（续接：目标客户口径纠正——弃用 CNInfo 窄桥，资格门改为「主体+下游+可触达」）甲方明确：
   目标客户不要求「公开招标」，只要真实下游厂商且可触达即为目标客户。据此纠正三处：
   ① **弃用「窄桥」**：whole-web(Doubao)→CNInfo 官方披露→canonical 账本的桥只覆盖上市/挂牌公司，无法覆盖
