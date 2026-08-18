@@ -4,12 +4,14 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from temporalio.common import VersioningBehavior
 
 import growth_runtime.live_research_supervisor_runtime as runtime
 from growth_runtime.live_research_product_truth_names import (
     LIVE_RESEARCH_PRODUCT_TRUTH_TASK_QUEUE_V1,
 )
 from growth_runtime.live_research_supervisor_names import (
+    LIVE_RESEARCH_SUPERVISOR_DEPLOYMENT_NAME_V1,
     LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1,
 )
 from growth_runtime.live_research_supervisor_workflows import (
@@ -44,7 +46,11 @@ def test_root_worker_registers_one_workflow_and_zero_activities(
     assert captured["task_queue"] == LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1
     assert captured["workflows"] == [LiveResearchSupervisorWorkflowV1]
     assert captured["activities"] == []
-    assert "deployment_config" not in captured
+    deployment = captured["deployment_config"]
+    assert deployment.version.deployment_name == LIVE_RESEARCH_SUPERVISOR_DEPLOYMENT_NAME_V1
+    assert deployment.version.build_id == "live-research-supervisor-runtime-test-v1"
+    assert deployment.use_worker_versioning is True
+    assert deployment.default_versioning_behavior == VersioningBehavior.PINNED
 
 
 def test_combined_runtime_keeps_root_and_v2_child_on_distinct_queues(

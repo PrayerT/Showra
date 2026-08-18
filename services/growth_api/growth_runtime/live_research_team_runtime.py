@@ -19,7 +19,8 @@ from pydantic_ai import models
 from pydantic_ai.durable_exec.temporal import PydanticAIPlugin
 from pydantic_ai.models.function import FunctionModel
 from temporalio.client import Client
-from temporalio.worker import Worker
+from temporalio.common import VersioningBehavior, WorkerDeploymentVersion
+from temporalio.worker import Worker, WorkerDeploymentConfig
 
 from .live_research_discovery_round_activities import (
     LiveResearchDiscoveryRoundActivitiesV2,
@@ -56,6 +57,8 @@ from .live_research_team_names import (
     FINALIZE_LIVE_RESEARCH_TEAM_RUN_ACTIVITY_V1,
     LIVE_RESEARCH_TEAM_BUILD_ID_FALLBACK_V1,
     LIVE_RESEARCH_TEAM_BUILD_ID_FALLBACK_V2,
+    LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V1,
+    LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V2,
     LIVE_RESEARCH_TEAM_TASK_QUEUE_V1,
     LIVE_RESEARCH_TEAM_TASK_QUEUE_V2,
     LOAD_LIVE_RESEARCH_INITIAL_ROUND_BATCH_ACTIVITY_V2,
@@ -365,6 +368,14 @@ def build_live_research_team_worker_v1(
         max_concurrent_workflow_tasks=8,
         max_concurrent_activities=4,
         graceful_shutdown_timeout=timedelta(seconds=10),
+        deployment_config=WorkerDeploymentConfig(
+            version=WorkerDeploymentVersion(
+                deployment_name=LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V1,
+                build_id=resolved_build_id,
+            ),
+            use_worker_versioning=True,
+            default_versioning_behavior=VersioningBehavior.PINNED,
+        ),
     )
 
 
@@ -411,6 +422,14 @@ def build_live_research_team_worker_v2(
         max_concurrent_workflow_tasks=8,
         max_concurrent_activities=4,
         graceful_shutdown_timeout=timedelta(seconds=10),
+        deployment_config=WorkerDeploymentConfig(
+            version=WorkerDeploymentVersion(
+                deployment_name=LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V2,
+                build_id=resolved_build_id,
+            ),
+            use_worker_versioning=True,
+            default_versioning_behavior=VersioningBehavior.PINNED,
+        ),
     )
 
 
