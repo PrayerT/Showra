@@ -4,6 +4,12 @@
 产品快照：`PM-GEROTOR-001 / 粉末冶金内外转子组件`
 执行边界：仅公开企业信息只读搜索与独立复取；未发送邮件、消息、表单或产生任何客户侧外部副作用。
 
+> **现行边界说明（2026-08-19）：** 本报告冻结 2026-08-10 当日的运行证据，文中
+> `SEARCH_ONLY`、`supports_fetch=false`、通用路径未开放等表述只描述当时部署，不是当前产品政策。
+> 现行规则允许通用公开企业网页在 Mandate/Study、Provider/来源政策、预算和只读网络策略内受控读取；
+> 完整三 Worker、transfer store 与 opaque locator 属于生产加固，不再是公开读取前置。Canary、发送和
+> 第三方写操作仍需独立授权。
+
 ## 1. 结论
 
 本轮已找到并复核至少一条真实买家证据，证据对象为 **湖南美湖智造股份有限公司**（原湖南机油泵
@@ -82,7 +88,7 @@ Artifact 为唯一 query 来源执行一次真实单轮 batch。该 batch 扩展
 
 ## 5. 系统落账测试
 
-通用 canonical market-research 路径仍不能把上述公开证据直接写成合格账户。以下是正式 TeamRun
+按 2026-08-10 当时实现，通用 canonical market-research 路径仍不能把上述公开证据直接写成合格账户。以下是正式 TeamRun
 official bridge 接通前冻结的阻断，也解释了为什么 §5.3 的验收只接受 evidence proposal、不接受
 qualification：
 
@@ -119,7 +125,7 @@ qualification：
 SourceFetchAttempt/Snapshot/content-hash 重验后生成 `ArtifactApplication`；Journey admission 会再次
 重验。聚焦资格/账本测试 `40/40` 通过。该门禁消除了调用者直接自报 PASS 的路径，但生产
 SourceVerifier Django port 和自动取证在该段复测时尚未接通；§5.3 后续已接通一个 Mandate-bound
-TeamRun official bridge，但通用 canonical SourceFetch 仍未因此解锁。
+TeamRun official bridge，但按当时边界，通用 canonical SourceFetch 尚未进入该条正式 lineage。
 
 SourceVerifier 的 OFFLINE Temporal Replay 还做了语义 ownership 反例：输入摘录使用半年报第 9 页
 油泵产品与第 21 页“公司采购的主要原材料……内外转子”，同时故意把上游 `MAKE_OR_BUY` 状态设为

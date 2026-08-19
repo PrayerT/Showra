@@ -6,6 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PATH=/app/services/growth_api/.venv/bin:$PATH \
     GROWTH_DISABLE_DOTENV=1
 
@@ -19,6 +20,8 @@ WORKDIR /app/services/growth_api
 
 COPY --chown=showra-growth:showra-growth services/growth_api/pyproject.toml services/growth_api/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
+RUN uv run playwright install --with-deps chromium \
+    && chmod -R a+rX /ms-playwright
 
 COPY --chown=showra-growth:showra-growth services/growth_api/ ./
 

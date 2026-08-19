@@ -18,6 +18,12 @@
 [`CURRENT_STATUS_AND_PLAN.md`](./CURRENT_STATUS_AND_PLAN.md)；本规格定义目标，不用历史目标状态覆盖该
 当前台账。
 
+首个甲方交付按 [`pilot-focus-plan.md`](./pilot-focus-plan.md) 分段：检查点 A 用同一套 LIVE、
+`simulation=false` 的 Search → SourceFetch → Evidence → 确定性结果 → 内部产品图册主链跑至少两个
+差异产品—市场垂类，且外发和客户侧副作用均为 0；它不要求三轮/30 候选、九角色全部调用、自动转正或
+长期 RAMPING，也不算 Pilot 完成。只有检查点 A 通过后，再由甲方对具体 Campaign 授权并完成有限真实
+Canary，才形成 Pilot B 的工程验收。
+
 ---
 
 ## 0. Codex 执行摘要
@@ -64,7 +70,9 @@ Codex 必须遵守以下原则：
 
 1. v0.5 已完成方向收口；Slice 4、5A、5B 的 DRY_RUN 历史验收已通过，LIVE Shadow 当前仅为
    `FOUNDATION_ACCEPTED`。当前按 `CURRENT_STATUS_AND_PLAN.md` 的甲方 Pilot P0～P6 推进；真实企业
-   公开信息研究必须经过独立准入，真实外发仍须 Campaign 授权，未授权时必须失败关闭。
+   公开信息研究由平台在后台完成 Provider、来源政策、预算和只读网络准入，不要求甲方逐 Provider、
+   逐网站审批；单次读取不满足规则时只拒绝该操作并换源。真实外发仍须 Campaign 授权，未授权时
+   必须失败关闭。
 2. 每个组织拥有一个 `CompanyGrowthTeam`；版本化 `GrowthMandate` 是长期经营边界，LIVE 外发另需
    每个 Campaign 一次不可变活动级授权。两者都只冻结范围、规则和额度，不要求用户选择目标企业或
    提供企业证据。
@@ -81,11 +89,16 @@ Codex 必须遵守以下原则：
 9. 评分不能直接决定推广或发送；产品市场、账户匹配和发送许可分层判断。
 10. 对外产品事实只来自批准 Claim；AI 生成内容不能反向成为事实证据。
 11. 只使用公开企业渠道或授权商业数据，不抓取受限制个人信息，不绕过验证码、登录或访问控制。
-12. 报价、认证、交期、复杂技术适配、合同与 NDA 转人工。
-13. 权限、状态机、预算、频率、抑制、幂等、审计、模式隔离和最终副作用许可由确定性服务端代码执行。
-14. 正式技术组合为 Django/PostgreSQL 控制面、Temporal 持久编排、PydanticAI 有界 Agent 调用；
+12. 通用公开企业信息研究不使用全局 Network/SourceFetch 关闭开关。获准 Search Provider 返回的公开
+    企业来源、B2B 企业目录、候选官网和其他已准入公开企业页面，在 Mandate/Study、预算和只读网络
+    策略内直接运行；单个来源不合规时只拒绝该次读取并换源。甲方不选择底层 Provider，也不逐站授权。
+13. 公开读取与客户侧动作分开授权。Search/SourceFetch 必须声明零客户侧副作用；Canary、邮件、消息、
+    表单、页面发布和其他第三方写操作仍需 Campaign 活动级授权与发送临界事务重验。
+14. 报价、认证、交期、复杂技术适配、合同与 NDA 转人工。
+15. 权限、状态机、预算、频率、抑制、幂等、审计、模式隔离和最终副作用许可由确定性服务端代码执行。
+16. 正式技术组合为 Django/PostgreSQL 控制面、Temporal 持久编排、PydanticAI 有界 Agent 调用；
     Celery 不与 Temporal 共同重试同一业务步骤。
-15. 成功以有效客户互动和可转正增长项目衡量，不以候选名单、页面访问率或综合分数单独衡量。
+17. 成功以有效客户互动和可转正增长项目衡量，不以候选名单、页面访问率或综合分数单独衡量。
 
 ---
 
@@ -138,7 +151,9 @@ CompanyGrowthTeam → OpportunityBacklog → Experiment → GrowthProgram → Pr
 
 - 工厂授权经营边界，而不是每天选择产品和客户；
 - AI 扫描全部可推广产品，不依赖用户预先知道哪个产品值得推；
-- 先用 production-equivalent DRY_RUN 验证机制，再经独立准入用小规模 LIVE 实验验证产品—市场组合；
+- 用 production-equivalent DRY_RUN 验证状态机、隔离和恢复机制；公开企业网页的 LIVE 只读研究可在
+  Mandate/Study、Provider/来源政策和预算成立后直接运行，不等待完整外发链路准入；
+- 小规模 LIVE 外发实验继续使用独立 Campaign 准入验证产品—市场组合；
 - 通过结构化 Agent 团队跨周期维护机会、执行任务和沉淀可审计记忆；
 - 将验证有效的组合转为持续、受控的 GrowthProgram；
 - 普通账户无需逐个审批，异常和热机会才交给人；
@@ -197,6 +212,7 @@ max_active_experiments
 max_active_programs
 experiment_budget_cap
 program_budget_cap
+auto_expand_policy
 effective_from
 expires_at
 status
@@ -244,6 +260,9 @@ updated_at
   Campaign 配置，不能硬编码成产品上限。
 - `allow_auto_promote` 只允许在既有地区、渠道、预算和风险范围内转入 `RAMPING`。
 - 自动转正不得增加总预算、每日限额或进入新国家。
+- `auto_expand_policy` 是用户在 Mandate 中设置的「可扩展元边界」：确定性服务在此边界内可自动创建并
+  激活新 Mandate 版本（地区/行业/渠道/额度等允许方向的单调扩展）；越过元边界的 Agent 提案只能
+  生成 `DRAFT`，仍由 `ORG_ADMIN` 激活。Agent 永远不会直接修改 Mandate。
 - 暂停或撤销 Mandate 后，CompanyGrowthTeam 不创建新 TeamRun、实验、Campaign、发送或跟进；当前
   有界 TeamRun 安全收尾或按紧急停止规则取消，外部回调仍需接收并审计。
 
@@ -1065,7 +1084,7 @@ AccountResearcher WorkItem
 现有 `SearchCandidateObservation` 只保存 Search Provider 的候选线索、来源 locator、receipt 和 identity
 hint，不是企业事实。需新增持久化 `SourceFetchAttempt`，冻结 reservation、provider binding、请求 hash、
 attempt 状态、签名 receipt 与 settlement；成功 attempt 绑定 `SourceEvidenceSnapshot`，并替换当前
-`fetch_receipt_verified=false` 的硬阻断。`SourceEvidenceSnapshot`、`LegalEntityIdentity` 和
+`fetch_receipt_verified=false` 的确定性排除规则。`SourceEvidenceSnapshot`、`LegalEntityIdentity` 和
 `ShadowQualificationDecision` 继续作为来源、主体和确定性资格真相，不复制新实体。
 
 `AccountResearcher` 在 Mandate 内自主生成查询并调用获准 Search Provider。`SourceVerifier` 只接收
@@ -1708,9 +1727,10 @@ class SourceFetchProvider(Protocol):
 ```
 
 必须声明支持的执行模式、来源、数据许可、地区、语言、费用、速率、可保存字段、保留期限和禁止
-用途。Search 与 SourceFetch 必须是分离的准入能力：Search 只产生待验证 locator，SourceFetch 重新
-获取来源并签发 receipt；浏览器和用户不得提交任意 URL 或证据正文。首个 Demo 的 DRY_RUN 注册对应
-Simulation Provider；真实 Provider 在 LIVE 准入切片接入。
+用途。Search 与 SourceFetch 必须是分离的执行与证据能力：Search 只产生待验证 locator，SourceFetch
+重新获取来源并签发 receipt；浏览器和用户不得提交任意 URL 或证据正文。首个 Demo 的 DRY_RUN 注册
+对应 Simulation Provider；真实公开页 Provider 由平台完成后台准入后即可在受控 LIVE 只读路径接入，
+不要求甲方选择 Provider 或等待完整三 Worker 基础设施。
 
 ### 10.3 ChannelProvider
 
@@ -2159,7 +2179,8 @@ Temporal；异步命令返回 `202 + command_id + expected_state`。列表和详
   Mandate 的业务暂停/撤销单独显示，不能与 runtime stop 混为一项。
 
 Showra 提供默认值、AI 建议和业务语言解释，不要求用户从空白开始配置，也不要求选择 Provider、
-评分权重、Agent 参数、Temporal 或算法参数。execution mode 必须显著显示；LIVE 需要独立准入确认。
+评分权重、Agent 参数、Temporal 或算法参数。execution mode 必须显著显示；LIVE 外发需要独立 Campaign
+准入确认，公开企业网页只读研究不要求甲方逐来源确认。
 
 ### 13.2 AI 经营看板
 
@@ -2941,7 +2962,7 @@ SANDBOX Provider 通过 Slice 3 同一 Contract/Conformance Suite
 | DRY_RUN 泄漏到 LIVE | 真实误发或虚假 KPI | namespace/Worker/registry/凭据隔离、模式不可变和准入 |
 | 多组织资源争抢 | 小客户团队饥饿 | 组织并发 cap、公平队列、配额、背压和可观测性 |
 | 框架锁定 | 替换成本过高 | PG 保存业务真相，AgentRunner/Workflow adapter 与版本化 DTO |
-| Demo 被误认为成熟自治系统 | 对外承诺失真 | 标明已证明/未证明、模式指标分区和 LIVE 独立准入 |
+| Demo 被误认为成熟自治系统 | 对外承诺失真 | 标明已证明/未证明、模式指标分区，并把公开只读研究与需独立 Campaign 准入的外发分开 |
 
 ---
 

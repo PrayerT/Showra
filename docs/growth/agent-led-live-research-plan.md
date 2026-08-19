@@ -52,7 +52,7 @@
   直接客户、一跳下游或 make-or-buy。
 - 仍缺生产 Django port、SourceFetch admission/loader、官方登记与官网复取、DNS/peer 网络证明、隔离 PDF
   解析、AccountResearcher Tool、Agent-led TeamRun 主链、真实轮次决策和只读 UI。因此当前不得宣称
-  SourceVerifier 已自主完成 LIVE 买家核验，也不得解除任何 Network/Canary/发送 HARD-BLOCK。
+  SourceVerifier 已自主完成 LIVE 买家核验。公开企业 Network 可按准入范围只读运行；Canary 和发送仍未授权。
 
 ## 1. 团队岗位与最终责任
 

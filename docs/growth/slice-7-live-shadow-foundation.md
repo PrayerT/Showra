@@ -1,13 +1,14 @@
 # Showra Growth Slice 7 LIVE Shadow 基础加固记录
 
-> 当前续接入口（2026-08-08）：本页记录 LIVE Shadow 基础与硬阻断；跨项目当前状态、真实数据快照和
+> 当前续接入口（2026-08-19）：本页保留 LIVE Shadow 基础建设的历史记录。公开企业信息读取的现行
+> 决策已经改为按 Provider/来源准入和只读网络规则开放；跨项目当前状态、真实数据快照和
 > Pilot 计划以 [`CURRENT_STATUS_AND_PLAN.md`](./CURRENT_STATUS_AND_PLAN.md) 为准。
 
 验收日期：2026-08-07  
 执行层级：本地 Contract / Temporal 测试运行时 / In-memory transfer port / fresh PostgreSQL  
 当前结论：**`FOUNDATION_ACCEPTED`**  
-Slice 7 状态：**未完成、未准入**  
-外部能力状态：**真实 Network、真实 SourceFetch、LIVE Canary 与任何发送均 `HARD-BLOCK`**
+Slice 7 状态：**基础设施加固未完成，但不再作为公开企业信息读取的整体前置条件**
+外部能力状态：**真实 Network/SourceFetch 按准入范围只读开放；LIVE Canary 与发送仍需独立授权**
 
 ## 结论
 
@@ -19,12 +20,13 @@ PostgreSQL fresh schema 下的 Ledger/Network 分离角色、最小权限、RLS�
 
 因此本记录接受 `FOUNDATION_ACCEPTED`。这个状态只表示“后续生产实现有一套通过本地测试的契约、
 状态机和数据库权限基础”，**不是** `SLICE7_LIVE_SHADOW_ACCEPTED`，也不构成 `LiveAdmissionDecision`。
-当前生产 Network Worker 仍由代码硬阻断，只允许无 socket 的精确 in-memory 测试端口。系统尚未运行
-任何真实 Search 或 SourceFetch 请求，更没有验证真实企业、真实买家、真实需求或客户侧行为。
+在本记录形成时，生产 Network Worker 只允许无 socket 的精确 in-memory 测试端口，尚未运行任何真实
+Search 或 SourceFetch 请求。该历史结论不再代表当前产品规则，也不证明真实企业、真实买家、真实需求
+或客户侧行为。
 
 ### 2026-08-07 Product Truth 与 Study 冻结门禁增量
 
-本轮在不解除任何 Network/SourceFetch/Canary/发送开关的前提下，补上了 LIVE Study 进入只读研究前的
+本轮当时在不开放 Network/SourceFetch/Canary/发送的前提下，补上了 LIVE Study 进入只读研究前的
 产品事实与执行血缘门禁：
 
 - LIVE 产品评估固定使用 `STRICT_V2`；空应用、空技术边界、缺 MOQ/交期/地区、缺产能数量/单位/周期/
@@ -46,12 +48,12 @@ PostgreSQL fresh schema 下的 Ledger/Network 分离角色、最小权限、RLS�
 
 这一增量把“有一份产品快照”提升成“绑定严格产品评估、市场假设与 Provider 准入血缘的不可变
 Study”。它仍不是生产 Search Admission：关联行锁/数据库时钟线性化、不可自签发的 Provider Admission、
-production adapter、egress 和 transfer store 仍在下文 HARD-BLOCK 清单中。
+production adapter、egress 和 transfer store 当时仍列为生产准入前置；2026-08-19 起改为持续加固项。
 
 ### 2026-08-07 Catalog 当前性与 Delivery 授权栅栏 v2 增量
 
 本轮还补上了未来外部动作所需的 Catalog 当前性租约和发送 intent 证据，但没有注册 LIVE Channel
-Provider，也没有解除发送硬阻断：
+Provider，也没有开放发送：
 
 - Catalog 事件轮询以 generation 标识一次完整 drain；开始轮询即撤销旧租约，只有 durable cursor 等于
   本次观察到的 high-water、投影健康且没有待对账产品时，才以 PostgreSQL server clock 签发五分钟
@@ -71,7 +73,7 @@ Provider，也没有解除发送硬阻断：
 这个增量只建立“如果未来允许外部动作，其发送线性化点必须留下什么证据”。0011 已在代码和 fresh
 PostgreSQL scratch 库中移除 organization GUC 的授权作用，但没有迁移既有实际数据库，也没有解除下文
 记录的同租户 operation fence 缺口；canonical hash 仍由可信应用重算。真实 Network、Provider、Canary
-和发送继续 `HARD-BLOCK`。
+和发送在当时均未开放；现行规则只继续限制 Canary 与发送。
 
 ### 2026-08-07 Pre-Mandate LIVE readiness 物化增量
 
@@ -156,7 +158,7 @@ organization → membership`；授权行在锁后读取并持有到 `COMPLETED` 
   coexist/rollback 回归，不证明 SQLite 具备 PostgreSQL 的跨事务 xid 隔离语义。生产结论只来自 fresh
   PostgreSQL trigger 测试。
 - 本轮没有运行真实 Search、SourceFetch 或客户侧动作；`READY` 不能被任何下游服务当作
-  `LiveAdmissionDecision`，也不解除下文任何 HARD-BLOCK。
+  `LiveAdmissionDecision`。这是历史验收边界，不再覆盖 2026-08-19 后的公开企业只读研究决策。
 
 ## 本轮证据
 
@@ -271,15 +273,15 @@ trigger、grant 或 RLS 结论。上述通过数是本轮本地测试输出；�
 0011 是 no-socket 租户边界实现，不会自动解除真实 Search。它尚未应用到既有实际数据库；只有在 fresh
 PostgreSQL 攻击矩阵通过后，才能把 P0-1 记为代码级关闭，其他生产门禁仍见下文。
 
-## 继续保持 HARD-BLOCK 的项目
+## 生产加固 backlog（不再整体关闭公开企业读取）
 
 ### 1. 真实 Network 与 production adapter
 
-当前 `LIVE_SHADOW_PRODUCTION_NETWORK_HARD_BLOCKED_V1` 保持启用，Network Worker builder 只接受精确
-in-memory conformance port。尚无完成准入的 Django Ledger adapter、生产 Network adapter、独立部署
-配置、生产凭据装载、启动健康检查与对账闭环。
+旧版全局 Network 关闭开关已按 2026-08-19 决策删除。Network Worker builder 现在按能力声明准入：
+`public_web_read_only=true` 且 `customer_side_effects=false`，并要求同时实现 Search 与 SourceFetch。
+独立部署、健康检查、对账和更强 transfer 隔离继续建设，但不再让它们阻塞所有公开企业读取。
 
-解除前必须至少证明：
+后续生产加固继续验证：
 
 - 三个 Worker 以独立 OS/数据库身份和独立 deployment 启动，不能使用测试 bundle；
 - Provider binding 必须引用独立 Admission issuer 签发、可撤销的准入证明；Ledger 不能通过直接插入一行
@@ -289,7 +291,7 @@ in-memory conformance port。尚无完成准入的 Django Ledger adapter、生�
 - Worker crash、timeout、取消、重放和迟到 completion 不会产生未结算读取或重复请求；
 - 生产配置拒绝默认密码、测试 key、in-memory store 和未冻结 policy。
 
-在这些条件通过前，真实 Search 与真实 SourceFetch 都不得启动。
+单项未满足时拒绝对应 Provider 或请求；其他已准入公开来源仍可运行。
 
 ### 2. 加密、租户绑定的 transfer store
 
@@ -297,7 +299,7 @@ in-memory conformance port。尚无完成准入的 Django Ledger adapter、生�
 store，用于在 Network 与 Ledger 之间传递完整签名结果而不把大 payload 放进 Temporal history 或
 PostgreSQL 普通业务列。
 
-解除前必须实现并负向验证：
+后续应实现并负向验证：
 
 - envelope encryption、每租户/用途 key scope、key version/rotation/revocation 和密钥不落日志；
 - object key 不包含租户、企业或 URL 等敏感明文，IAM 只允许对应 Worker 的最小操作；
@@ -312,10 +314,10 @@ Search 当前只允许持久化安全 origin 与 hash，不能从中重建 Sourc
 也不能进入 Temporal history 或普通 PostgreSQL 行。尚未实现由 Search 创建、由 SourceFetch 单次消费的
 加密 opaque locator capability。
 
-解除前该 capability 必须绑定租户、Search attempt、source/result/document hash、允许的 Provider、
+该 capability 完成后应绑定租户、Search attempt、source/result/document hash、允许的 Provider、
 hostname/端口/协议、source policy、network policy、TTL、nonce 和 revocation epoch；只能由指定
-SourceFetch attempt 使用一次。redirect 后目标必须重新经过同一网络策略。完成前
-`max_source_fetches` 必须保持为 0，SourceFetch 生产执行保持 HARD-BLOCK。
+SourceFetch attempt 使用一次。redirect 后目标必须重新经过同一网络策略。在它完成前，通用读取可走
+当前受控直连 Provider 路径；`max_source_fetches` 由 Mandate/Study 预算和来源准入决定，不再固定为 0。
 
 ### 4. Ledger server clock 与稳定 operation key
 
@@ -387,14 +389,15 @@ key、轮换/撤销 epoch、常量时间校验、canonicalization 测试和日�
 > 2026-08-08 增量：`market_research.0012_live_shadow_exact_operation_fence` 已应用到当前实际
 > `showra_growth` PostgreSQL；模式隔离、Broker 三 RPC 门禁、迁移/生命周期定向测试和
 > `make growth-smoke` 已通过。该结果关闭“当前实际库未应用 0012”的旧表述，但不构成完整 Slice 7、
-> production Network、SourceFetch、Canary 或发送准入。
+> production Network/SourceFetch 的现行只读准入，也不构成 Canary 或发送许可。
 
 数据库 owner、migration/function owner、
 owner-backed default 进程以及能同时控制 default/Broker DSN 的运维面仍属于可信计算基；复制一份物理数据库
 并联合改写两条 DSN、TLS server identity/KMS custody、正式轮换/吊销操作和灾备恢复都不在本切片证明内。
 对称 HMAC 也不是第三方 Provider 原生签名。必须在独立 scratch fresh PostgreSQL 完成正向、篡改、轮换、
 ACL/definition drift、commit-response loss 与 clone/endpoint 负向矩阵，并将证据形成独立验收包，才能
-把这项提升为 Slice 7 准入；在此之前真实 Network、SourceFetch、Canary 与发送继续 `HARD-BLOCK`。这里的
+把这项提升为完整 Slice 7 基础设施验收。2026-08-19 起，真实 Network/SourceFetch 可走受控只读路径；
+Canary 与发送仍需独立授权。这里的
 “精确三个 RPC”只指非系统
 application schema 的 callable surface；PostgreSQL 隐式可见的 `pg_catalog` 并未被改造成完整函数白名单。
 0012 已单独撤销六个 runtime role 对 16 个原生 advisory-lock acquisition primitive 的执行权，但生产
@@ -413,10 +416,10 @@ scope audit 是消费线性化点：回滚自动允许同一幂等操作重试�
 计算基，后续还需将 capability 交付从 Temporal payload 外置到受控 broker。
 
 这里“绑定 operation”只表示错误的 `operation_ref` 不能消费 lease，且成功消费会留下不可变 audit；
-它**不表示** RLS 已按该 operation 限制具体 SearchRun/Attempt。真实 Search 解锁前必须新增数据库可验证的
+它**不表示** RLS 已按该 operation 限制具体 SearchRun/Attempt。完整三 Worker 路径启用前仍应新增数据库可验证的
 operation→Run/Attempt 血缘映射，并让相应 RLS/`SECURITY DEFINER` 服务在每次读写时重验 exact operation，
-覆盖同租户错 Run、错 Attempt、同事务横向访问和并发重放攻击。在该 fence 完成前，production Network
-与任何真实外部读取继续 `HARD-BLOCK`。
+覆盖同租户错 Run、错 Attempt、同事务横向访问和并发重放攻击。该缺口只限制三 Worker exact-operation
+路径，不再关闭已准入的受控公开企业读取。
 
 ### 8. LIVE Canary 与任何发送
 
@@ -426,15 +429,16 @@ allowlist 不得加入 Channel、Page publish、message、Webhook 或 send Activ
 
 即使以上只读门禁全部关闭，也只能开始无发送 LIVE Shadow。LIVE Canary 仍需新的
 `LiveAdmissionDecision`、独立真实外发授权、新的 LIVE lineage、1～3 家人工批准目标和发送前全部策略
-重验；未获授权前，邮件、消息、联系表单、页面发布及任何客户侧写操作继续 HARD-BLOCK。
+重验；未获授权前，邮件、消息、联系表单、页面发布及任何客户侧写操作必须拒绝执行。
 
 ## Slice 7A：PostgreSQL Production Ledger Search-only（no-socket）
 
-本轮新增的是生产形态账本的第一条安全垂直切片，不是 LIVE Network 准入：
+本节冻结的是当时生产形态账本的第一条安全垂直切片，不是当前公开读取政策：
 
 - 新增持久化 `SearchProviderAdmission`。sealed registry/binding 只描述能力，不能再被生产端口当作
   自我授权；独立平台 issuer 的 search-only Admission 明确冻结 binding fingerprint、分钟请求/成本
-  上限、单次最坏成本、reservation TTL、到期时间，并强制 `max_source_fetches = 0`、客户写操作为 0；
+  上限、单次最坏成本、reservation TTL、到期时间；该历史 Search-only Admission 强制
+  `max_source_fetches = 0`、客户写操作为 0；
 - `SearchAttempt` 的生产形态新增服务端派生的 canonical `operation_key`、
   `reservation_expires_at`、`ledger_completed_at` 和 Admission 引用。reserve/begin/fail/ambiguous/finalize
   不接受 Workflow/Activity 提供的账本时间，配额分钟窗和终态时间均来自 PostgreSQL
@@ -449,22 +453,25 @@ allowlist 不得加入 Channel、Page publish、message、Webhook 或 send Activ
   Search-only Activity surface 不注册 Search result commit 或任何 SourceFetch attempt/commit Activity；
 - 新增 `NoSocketConformanceLiveShadowNetworkPortV1`。它只验证已经携带一次性 grant 的请求并返回固定
   `NO_SOCKET_CONFORMANCE_PROVIDER` 终态，代码不建立 DNS/TCP/TLS/HTTP 连接；SourceFetch 永久抛出
-  non-retryable hard block。
+  non-retryable 固定拒绝。
 
 这一切只证明 Workflow → 独立 Ledger Worker port → Django/PostgreSQL 的
 reserve → begin → fixed failure/ambiguous → finalize 账本形态可以在零外网条件下测试。以下门禁没有解除：
 
-- `max_source_fetches` 仍必须为 0；
+以下列表记录该 Slice 验收当时未完成的事项，不是 2026-08-19 后通用公开读取的当前开关：
+
+- 该历史 Search-only Admission 的 `max_source_fetches` 必须为 0；
 - Search success/transfer-store commit 未在生产端口注册；
-- production Network adapter、SourceFetch、locator capability、真实 DNS/HTTP、LIVE Canary 和发送仍
-  HARD-BLOCK；
+- production Network adapter、SourceFetch、locator capability、真实 DNS/HTTP 在当时均未开放；
+  2026-08-19 起改由受控只读路径承接，LIVE Canary 和发送仍需独立授权；
 - 0011 已用事务绑定 tenant capability 替换 organization GUC，但尚未应用到实际库，且该项单独通过也
   不能形成真实 Search `LiveAdmissionDecision`；
 - Admission 撤销、迟到 success receipt、transfer store、强杀/对账和完整 fresh PostgreSQL 并发证据仍
   属于后续门禁。
 
-因此当前结论只能写成 `SLICE_7A_SEARCH_ONLY_LEDGER_NO_SOCKET_IMPLEMENTED`，不能替换既有
-`FOUNDATION_ACCEPTED`，也不能表述为 Slice 7 完成或真实研究已获准。
+因此该 Slice 的历史结论只能写成 `SLICE_7A_SEARCH_ONLY_LEDGER_NO_SOCKET_IMPLEMENTED`，不能替换
+既有 `FOUNDATION_ACCEPTED`，也不能单凭该证据表述为 Slice 7 完成。当前受控公开读取依据的是
+2026-08-19 产品决策和逐次运行规则，不是把这项历史验收改写为已完成。
 
 ## 下一次可接受的里程碑
 

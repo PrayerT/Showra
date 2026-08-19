@@ -39,9 +39,16 @@ x-growth-environment: &growth-environment
   GROWTH_CATALOG_TLS_REQUIRED: "false"
   GROWTH_CATALOG_ALLOWED_PLAIN_HTTP_HOSTS: ${GROWTH_CATALOG_ALLOWED_PLAIN_HTTP_HOSTS:-catalog-api}
   GROWTH_SHOWROOM_PUBLIC_ORIGIN: https://showra.yisuitec.com
-  GROWTH_LIVE_PAGE_CONTENT_ENABLED: "false"
+  GROWTH_LIVE_PAGE_CONTENT_ENABLED: "true"
+  GROWTH_DOWNSTREAM_TARGET_ENABLED: "true"
   GROWTH_CANONICAL_QUALIFICATION_JOURNEY_ENABLED: "false"
   GROWTH_OFFICIAL_CANONICAL_SINK_READINESS_ENABLED: "false"
+  GROWTH_LIVE_PUBLIC_WEB_SOURCE_FETCH_RECEIPT_HMAC_KEY: ${GROWTH_LIVE_CNINFO_SOURCE_FETCH_RECEIPT_HMAC_KEY:?required}
+  GROWTH_LIVE_SOURCE_FETCH_ADMISSION_ISSUER_HMAC_KEY: ${GROWTH_LIVE_SOURCE_FETCH_ADMISSION_ISSUER_HMAC_KEY:?required}
+  GROWTH_LIVE_SOURCE_FETCH_ADMISSION_ISSUER_REF: ${GROWTH_LIVE_SOURCE_FETCH_ADMISSION_ISSUER_REF:?required}
+  GROWTH_LIVE_SOURCE_FETCH_ADMISSION_KEY_ID: ${GROWTH_LIVE_SOURCE_FETCH_ADMISSION_KEY_ID:?required}
+  GROWTH_LIVE_SOURCE_FETCH_ADMISSION_KEY_VERSION: ${GROWTH_LIVE_SOURCE_FETCH_ADMISSION_KEY_VERSION:?required}
+  GROWTH_LIVE_SOURCE_FETCH_ADMISSION_REVOCATION_EPOCH: ${GROWTH_LIVE_SOURCE_FETCH_ADMISSION_REVOCATION_EPOCH:?required}
   GROWTH_SMTP_ENABLED: "false"
   GROWTH_SMTP_LIVE_SEND_ENABLED: "false"
 
@@ -146,6 +153,45 @@ services:
         condition: service_healthy
     restart: always
 
+  growth-beat:
+    image: showra/growth-api:pilot-arm64
+    command: ["celery", "-A", "config", "beat", "-l", "warning"]
+    environment: *growth-environment
+    depends_on:
+      growth-redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    restart: always
+
+  downstream-target-worker:
+    image: showra/growth-api:pilot-arm64
+    command: ["python", "manage.py", "run_growth_downstream_target_worker"]
+    environment:
+      <<: *growth-environment
+      GROWTH_DATABASE_URL: ${GROWTH_LIVE_DATABASE_URL:?required}
+    depends_on:
+      growth-redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    restart: always
+
+  live-page-content-worker:
+    image: showra/growth-api:pilot-arm64
+    command: ["python", "manage.py", "run_growth_live_page_content_worker"]
+    environment:
+      <<: *growth-environment
+      GROWTH_DATABASE_URL: ${GROWTH_LIVE_DATABASE_URL:?required}
+    depends_on:
+      growth-redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+      catalog-api:
+        condition: service_healthy
+    restart: always
+
   live-research-worker:
     image: showra/growth-api:pilot-arm64
     command: ["python", "manage.py", "run_growth_live_research_worker"]
@@ -162,6 +208,7 @@ services:
       GROWTH_LIVE_CNINFO_LOOKUP_RECEIPT_HMAC_KEY: ${GROWTH_LIVE_CNINFO_LOOKUP_RECEIPT_HMAC_KEY:?required}
       GROWTH_LIVE_CNINFO_SEARCH_RECEIPT_HMAC_KEY: ${GROWTH_LIVE_CNINFO_SEARCH_RECEIPT_HMAC_KEY:?required}
       GROWTH_LIVE_CNINFO_SOURCE_FETCH_RECEIPT_HMAC_KEY: ${GROWTH_LIVE_CNINFO_SOURCE_FETCH_RECEIPT_HMAC_KEY:?required}
+      GROWTH_LIVE_PUBLIC_WEB_SOURCE_FETCH_RECEIPT_HMAC_KEY: ${GROWTH_LIVE_CNINFO_SOURCE_FETCH_RECEIPT_HMAC_KEY:?required}
       GROWTH_LIVE_JIANGSU_IDENTIFIER_DISCOVERY_RECEIPT_HMAC_KEY: ${GROWTH_LIVE_JIANGSU_IDENTIFIER_DISCOVERY_RECEIPT_HMAC_KEY:?required}
       GROWTH_LIVE_JIANGSU_IDENTIFIER_DISCOVERY_RECEIPT_HMAC_KEY_ID: ${GROWTH_LIVE_JIANGSU_IDENTIFIER_DISCOVERY_RECEIPT_HMAC_KEY_ID:?required}
       GROWTH_LIVE_JIANGSU_IDENTIFIER_DISCOVERY_RECEIPT_HMAC_KEY_VERSION: ${GROWTH_LIVE_JIANGSU_IDENTIFIER_DISCOVERY_RECEIPT_HMAC_KEY_VERSION:?required}

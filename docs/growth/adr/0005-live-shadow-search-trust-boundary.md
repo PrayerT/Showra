@@ -1,8 +1,13 @@
 # ADR-0005：LIVE Shadow Search 的零发送信任边界
 
-- 状态：已接受用于 Slice 7B；不授权真实网络、SourceFetch、Canary 或发送
+- 状态：已接受用于 Slice 7B；2026-08-19 起由受控公开读取决策部分取代
 - 日期：2026-08-07
 - 影响：LIVE Mandate、LIVE_SHADOW runtime、Search Ledger、transfer store 与租户隔离
+
+> **部分取代说明（2026-08-19）：** 本 ADR 冻结的三 Worker、加密 transfer store、一次性 locator、
+> OS egress 和密钥隔离继续作为生产加固目标，但不再是通用公开企业网页只读 Search/SourceFetch 的
+> 整体前置。公开读取可在 Mandate/Study、Provider/来源政策、预算及只读网络规则内受控运行；甲方
+> 不逐 Provider、逐网站审批。本文关于 Canary、发送和第三方写操作保持零授权的决策继续有效。
 
 ## 背景
 
@@ -12,8 +17,8 @@ Slice 7A 已证明 Search-only Ledger 可以在 PostgreSQL 中完成
 职责没有隔离，原始 Search 响应没有加密且不可恢复的 transfer store，生产 Network 也没有 OS 级
 deny-by-default、DNS/IP pin 与工作负载身份。
 
-本 ADR 只冻结真实只读搜索前的安全边界。它不改变“未获独立授权前任何客户侧写操作和外发均为零”
-的约束。
+本 ADR 原先冻结真实只读搜索前的安全边界；自 2026-08-19 起，这些要求改为生产加固目标，不阻断
+满足受控规则的公开只读研究。它始终不改变“未获独立授权前任何客户侧写操作和外发均为零”的约束。
 
 ## 决策
 

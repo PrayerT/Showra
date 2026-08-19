@@ -17,7 +17,7 @@
 AccountResearcher（Doubao 全网搜索，已接）
   → SearchCandidateObservation（UNVERIFIED，候选企业名 + 来源 hint）
 
-SourceVerifier（独立复取两个来源，通用 SourceFetch 待解锁）
+SourceVerifier（通过受控只读 SourceFetch 独立复取两个来源）
   ① 官网归属：候选企业名 → 官网 → 验证归属 → 复取产品线/联系页
   ② B2B 黄页：候选企业名/产品词 → 世界工厂网/中国制造网 → 行业分类 + 公开联系方式
 
@@ -110,13 +110,13 @@ decision 规则（确定性服务端，模型不可覆盖）：
 - 不抓受限制个人信息（个人手机/邮箱/微信/QQ）；只保留企业公开渠道。
 - 不绕过验证码、登录墙或自动化无正式接口的平台——已排除 1688（登录墙）、百度爱采购（滑块）、
   顺企网（滑块）、慧聪（IP 封禁）、黄页88（内容低质）。
-- 通用 Network/SourceFetch 解锁后，egress 冻结于精确域名/IP/端口白名单 + 安全重定向，默认 deny。
+- 通用 Network/SourceFetch 按 HTTPS 公网、来源准入、响应限额和安全重定向规则运行；单次不合规则拒绝并换源。
 
 ## 5. 四项抉择（2026-08-17 已定）
 
 | 项 | 决策 |
 | --- | --- |
-| 通用 SourceFetch（官网归属 + B2B 黄页复取） | 不整体绕过 HARD-BLOCK；走通用 canonical SourceFetch 门禁，逐项 Provider 接入 + egress 精确白名单 = 世界工厂网（gongchang.com 域）+ 中国制造网（made-in-china.com 域）+ 候选官网域名（逐域名校验），默认 deny（不再走 CNInfo 窄桥模式） |
+| 通用 SourceFetch（官网归属 + B2B 黄页复取） | 默认允许公开企业只读研究；逐项 Provider/来源准入 = 世界工厂网、中国制造网、候选官网和其他公开企业页面。甲方不逐站审批，单次来源不合规则拒绝并换源 |
 | 平台接入方式 | 公开页复取（两家实测公开无验证码、普通 HTML/SSR），先跑通；生产再签官方接口/数据许可 |
 | 下游匹配模型 | 获准 qwen-plus，结构化输出 verdict + rationale，带 prompt_version + receipt（复用现有 DashScope 配置） |
 | 官网归属判定 | 官网正文含企业全称（确定性字符串匹配）+ 域名归一化，fail-closed，不接 ICP API |
@@ -131,8 +131,8 @@ decision 规则（确定性服务端，模型不可覆盖）：
 - 目标客户示例：济南元懿液压设备有限公司、上海航欧机电设备有限公司、徐州博力乐液压技术有限公司、
   上海航欧机电设备有限公司等。
 
-结论：口径成立，核心三段能真实跑通；剩余为生产接线（Growth 后端模型/迁移/Temporal + egress 白名单窄授权
-+ 官网归属复取仍 HARD-BLOCK）+ 提取去噪（产品标题片段误当企业名、过滤同行粉末冶金厂）。
+结论：口径成立，核心三段能真实跑通；剩余为生产接线（Growth 后端模型/迁移/Temporal + 受控公开网页
+读取）+ 提取去噪（产品标题片段误当企业名、过滤同行粉末冶金厂）。
 
 补充复测（2026-08-17 续，真实只读）：
 - 双源都通：世界工厂网「齿轮泵」6 家（济南元懿液压/上海航欧机电/河南合信矿山…）+ 中国制造网「齿轮泵」6 家
@@ -167,7 +167,7 @@ decision 规则（确定性服务端，模型不可覆盖）：
 > `market_research/selectors.list_downstream_targets`（只读目标候选短列表）；3 项编排测试；全链 24 项测试全绿。
 
 1. 契约落账（部分完成）：已落 `DownstreamMatchReceipt` 模型 + 迁移 + 服务；剩余
-   `WebsiteAttributionEvidence` / `B2bDirectoryEvidence` 证据模型（依赖官网+B2B 复取，HARD-BLOCK）。
+   `WebsiteAttributionEvidence` / `B2bDirectoryEvidence` 证据模型（依赖官网+B2B 复取，现按受控只读路径接入）。
 2. SourceFetch 通用执行器：官网归属复取（精确域名白名单）+ B2B 黄页复取（世界工厂网/中国制造网）。
 3. 下游匹配 Agent（已完成）：`growth_runtime/downstream_match.py` 结构化输出 + receipt 落账。
 4. 资格门服务（已完成）：`evaluate_downstream_target_account` 编排 + `derive_target_decision` 三 AND。

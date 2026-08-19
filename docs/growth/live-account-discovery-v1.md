@@ -1,6 +1,6 @@
 # LIVE Account Discovery V1
 
-状态：`PROVIDER_CAPABILITY_ACCEPTED / PRODUCTION_INGEST_HARD-BLOCKED`
+状态：`PROVIDER_CAPABILITY_ACCEPTED / PUBLIC_WEB_INGEST_ALLOWED`
 日期：2026-08-08
 
 当前 P2 总状态仍为 `P2_NOT_ACCEPTED`；生产接线、SourceVerifier、确定性准入和 UI 计划见
@@ -78,8 +78,9 @@ receipt_verified    = true
 8. 验收：历史 V1 Replay、跨版本 receipt 负向、双消费、post-commit crash、租户隔离、PostgreSQL trigger、
    Worker 强杀恢复与零 Journey/零 DeliveryAttempt。
 
-预计完整代码接线 `8～12` 个有效开发小时，PostgreSQL、Replay 和恢复门禁另需 `2～3` 小时。完成前保持
-`PRODUCTION_INGEST_HARD-BLOCKED`。
+预计完整三 Worker 代码接线 `8～12` 个有效开发小时，PostgreSQL、Replay 和恢复验证另需 `2～3` 小时。
+从 2026-08-19 起，公开企业信息可先走已准入的只读 Provider 路径；这些工作转为生产加固，不再关闭
+production ingest。
 
 ## 5. 当前验证
 

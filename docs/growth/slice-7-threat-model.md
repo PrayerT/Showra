@@ -3,12 +3,15 @@
 > 状态：FROZEN（S2 完成；2026-08-15 按甲方「7B 直接做」指令自评审冻结，独立 release reviewer 可随后复核）
 > 前置：docs/growth/adr/0005-live-shadow-search-trust-boundary.md
 > 本文件冻结 S2：HMAC、capability delivery、egress/DNS 的威胁模型；不新增任何网络或发送授权。
+> **2026-08-19 边界更新：** 本模型描述完整三 Worker 生产加固，不再是受控公开企业网页只读采集的
+> 整体前置；公开读取按 Mandate/Study、Provider/来源政策、预算和只读网络规则执行。Canary、发送和
+> 第三方写操作仍不因本模型获准。
 
 ## 1. 目标
 
-在实现 production Network adapter（S5）、加密 transfer store（S4）与 opaque locator（S3/S4）之前，
-冻结书面 threat model，明确每个信任区的边界与密钥职责，并区分「第三方原生签名」与「Showra adapter
-attestation」。本文件只描述模型，不改变任何 HARD-BLOCK。
+为 production Network adapter（S5）、加密 transfer store（S4）与 opaque locator（S3/S4）的后续
+加固冻结书面 threat model，明确每个信任区的边界与密钥职责，并区分「第三方原生签名」与「Showra
+adapter attestation」。本文件只描述完整隔离目标，不改变当前受控公开读取或外发的产品授权边界。
 
 ## 2. 信任区与密钥职责
 

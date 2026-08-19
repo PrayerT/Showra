@@ -1,18 +1,28 @@
 # Showra Growth 甲方真实试点交付计划
 
 状态：`ACTIVE`  
-修订日期：2026-08-11
+修订日期：2026-08-19
 交付性质：`CLIENT PILOT / LIMITED LIVE`  
 核心原则：范围可以小，但甲方看到的业务值必须真实
 
 当前事实、运行快照和续接任务以 [`CURRENT_STATUS_AND_PLAN.md`](./CURRENT_STATUS_AND_PLAN.md) 为准；
 本文件保留详细交付顺序和验收边界。
 
+> **2026-08-19 公开读取边界更新：** 通用公开企业网页的只读 Search/SourceFetch 已按
+> Mandate/Study、Provider/来源政策、预算和只读网络规则受控开放，不再等待完整三 Worker、transfer
+> store 或 opaque locator 基础设施。甲方不选择底层 Provider，也不逐站授权；平台负责来源合规和
+> 运行审计。该变化不授权 Canary、发送或任何第三方写操作。
+>
+> **检查点 A 当前实现状态：** 产品内 LIVE 启动、结果投影、`PUBLIC_READ` 独立复取准入、通用 HTML
+> SourceFetch V2、后台有界复取/图册物化和生产 Worker 配置已实现；本地 PostgreSQL 已实际应用迁移。
+> 在两个差异产品—市场垂类形成真实 LIVE lineage、部署并完成甲方可见验收前，状态仍是“待验收”，
+> 不得标记为 Demo/Pilot 完成。
+>
 > **2026-08-10 ownership 与正式接线纠偏：** 本文原有“P0～P6 全部完成”只能视为历史组件与
 > DRY_RUN/局部 conformance 记录，不代表 Agent-led 真实买家链或甲方真实 Pilot 已完成。正式控制面、
 > ProductTruth、六个 proposal Agent、Mandate-bound official bridge 和 SourceVerifier child 已完成一次
-> 正式真实运行；它只验收 receipt-bound buyer-evidence proposal，不等于主体/地域资格、canonical 通用
-> SourceFetch、Journey 或真实 Pilot 已完成。当前状态以
+> 正式真实运行；它只验收 receipt-bound buyer-evidence proposal，不等于主体/地域资格、在该 lineage
+> 中完成通用 SourceFetch、Journey 或真实 Pilot。当前状态以
 > [`CURRENT_STATUS_AND_PLAN.md`](./CURRENT_STATUS_AND_PLAN.md) §4.11、§6 为准。
 
 ## 0. 当前交付预估（2026-08-10 接线复审）
@@ -24,7 +34,7 @@ Showra 页面、真实渠道与事件。停止新增与首个 Pilot 无关的安
 | --- | --- | --- |
 | 正式控制面与产品事实 | **已接线** | 授权 API → Supervisor → ProductTruth → TeamRun V2；零 READY 九岗位 BLOCK；生产 Django port/Replay 已验证 |
 | Agent 团队 | **有限真实主链已验收** | 正式 qwen-max TeamRun 中 7 个研究岗位成功，Content/Engagement 按门禁 DEFER；7 Artifact/Application 落账 |
-| 真实 Account Discovery | **official one-shot 已验收；通用路径未接** | 无企业 seed 的 CNInfo 1 次检索、签名 receipt 与有界 PDF 复取通过；通用 exact-operation Network Worker 仍未准入 |
+| 真实 Account Discovery | **公开只读路径已开放；两垂类 E2E 待验收** | 无企业 seed 的 CNInfo 1 次检索、签名 receipt 与有界 PDF 复取已通过；通用公开页可走受控直连，完整三 Worker exact-operation 路径属于后续生产加固 |
 | 真实买家证据 | **proposal 已验收；qualification 未完成** | SourceVerifier 的 DIRECT_ACCOUNT_ROLE/MAKE_OR_BUY 为 SUPPORTED；issuer/region/active signal 仍 UNVERIFIED/UNKNOWN，零 Journey |
 | 展示公司切换 | **新正式 history 已运行；旧 legacy binding 保留** | SINTERA 新 binding/TeamRun 已通过；另一个展示组织的旧 binding 仍需独立退休，不能混为同一 lineage |
 
@@ -223,8 +233,9 @@ EffectiveCapacity = min(
   不启动。本轮尚未产生新的正式 LIVE model run。
 - Root 已能通过 `authorize-and-start` 进入 Experiment、Graduation、GrowthProgram 和后续 Campaign；
   仍需将长期 Program 控制、停止和 LIVE Pilot 状态完整暴露到甲方控制面。
-- QueryPlan 与确定性 Risk gate 已接入，但 TeamRun→exact-operation Search、真实 Network/SourceFetch
-  和 evidence sink 尚未形成生产准入链；真实 Showra 页面服务边界和 SANDBOX
+- QueryPlan 与确定性 Risk gate 已接入；通用公开页 Search/SourceFetch 已按受控只读规则开放，但
+  TeamRun→两个垂类→evidence sink 的正式 E2E lineage 尚未验收，完整三 Worker exact-operation 路径
+  继续作为生产加固；真实 Showra 页面服务边界和 SANDBOX
   `CHANNEL_READY→PAGE_READY` 已接入，LIVE verifier-PASS Journey 仍未接入。
 - Journey 详情/时间线和 Handoff 接受/解决已实现；当前缺口是让它们承载真实、独立验证后的 LIVE 数据。
 
@@ -234,16 +245,16 @@ EffectiveCapacity = min(
 | --- | --- | --- |
 | P0 | 已完成 | `43dd194`、`a6e2b32`：运行基线与可 review Git 基线 |
 | P1 | 组件完成；新 LIVE 运行证据待验收 | 真实 Catalog 契约、ProductTruth 与授权启动链已接线 |
-| P2 | 有限主链已验收 / `QUALIFICATION_NOT_READY` | official one-shot→PDF→SourceVerifier proposal 已正式通过；主体/地域/active signal、canonical 通用 SourceFetch 与多轮研究未完成 |
+| P2 | 有限主链已验收 / `QUALIFICATION_NOT_READY` | official one-shot→PDF→SourceVerifier proposal 已正式通过；通用公开页只读路径已开放，仍需完成两个垂类 E2E、主体/地域与确定性 qualification 验收 |
 | P3 | 组件完成 / LIVE 主链未准入 | `DELIVERY_READY` 服务存在，但没有 verifier-PASS 新链 Journey |
-| P4 | 组件完成 / 真实 Canary HARD-BLOCK | Campaign 活动级授权与提交门禁存在，未授权发送为 0 |
+| P4 | 组件完成 / 真实 Canary 待独立授权 | Campaign 活动级授权与提交门禁存在，未授权发送为 0 |
 | P5 | 组件完成 / LIVE 事件链未验收 | 事件、跟进、Handoff 规则存在，尚无真实 Pilot event lineage |
 | P6 | Web 组件完成 / 甲方真实 Pilot 未验收 | 控制页面与历史 smoke 存在，未展示新 Agent-led canonical buyer lineage |
 
 ### P0：Git 与运行基线
 
 - 停止扩展与首个 Pilot 无关的未来协议和通用平台能力。当前 encrypted transfer V3 只用于冻结
-  `SEARCH/ACCOUNT_DISCOVERY` 显式路由 conformance，且不解锁生产网络。
+  `SEARCH/ACCOUNT_DISCOVERY` 显式路由 conformance，不作为受控公开页只读采集的交付前置。
 - 盘点 tracked/untracked 改动，按可审查边界建立基线提交。
 - 在一次性 PostgreSQL 17 环境完成现有 P0 安全迁移测试，但不让 P1 证明矩阵阻塞业务主线。
 - 运行 Ruff、迁移漂移、后端测试、Growth Web 门禁和当前 DRY_RUN 回归。
@@ -502,13 +513,15 @@ CANONICAL_APPLICATION_BLOCKED / RUNTIME_NO_GO / ZERO_SEND`。
 
 新增 `providers/dashscope_loader.py`：env → `DashScopeWebSearchProvider` 装载 + `execute_real_search`
 执行入口，把生产搜索执行链（`load_frozen_search_execution_request` → provider.search →
-`commit_search_page_receipt`）的装载缺口补上。未配置 `GROWTH_LIVE_SEARCH_PROVIDER` 保持 HARD-BLOCK；
+`commit_search_page_receipt`）的装载缺口补上。未配置 `GROWTH_LIVE_SEARCH_PROVIDER` 时报告当前部署没有
+真实 Search Provider；
 启用后缺 `DASHSCOPE_API_KEY`/两条独立 ≥32 字节 HMAC key/terms 内容哈希任一显式失败，绝不静默回退。
-`LIVE_SHADOW_PRODUCTION_NETWORK_HARD_BLOCKED_V1` 与 Network port 白名单未触碰（Slice 7B HARD-BLOCK
-保持）。13 个定向 fail-closed 测试 + Growth 后端 1831 全过（MockTransport，无真实调用）。Pilot 交付物
+当时的全局 Network 关闭开关与 Network port 白名单未触碰（Slice 7B 尚未开放）。13 个定向 fail-closed
+测试 + Growth 后端 1831 全过（MockTransport，无真实调用）。该全局开关已由 2026-08-19 的受控公开读取
+决策删除。Pilot 交付物
 这只证明旧 Search provider loader 与 ledger sink 的工程基础。剩余不只是填入凭据与甲方授权：正式
 TeamRun 仍缺 QueryPlan→exact-operation materializer、隔离 Network worker/生产 Provider registry、
-locator/evidence preparation 与 SourceFetch；在这些完成前继续 HARD-BLOCK。
+locator/evidence preparation 与 SourceFetch；这些现在属于完整三 Worker 加固，不再整体关闭公开企业读取。
 
 ### 2026-08-10：正式 Agent-led buyer-evidence proposal E2E
 
@@ -520,8 +533,10 @@ locator/evidence preparation 与 SourceFetch；在这些完成前继续 HARD-BLO
 
 TeamRun 正确以 `COMPLETED / NOOP` 收口，因为 issuer=`UNVERIFIED`、region=`UNKNOWN`；qualification、
 Journey、DeliveryAttempt 和客户侧副作用全部为 0。PostgreSQL `READ ONLY` + Temporal 只读验收返回
-`accepted=true / failures=[]`。该里程碑只接受 Mandate-bound official bridge，不解锁通用 Network/
-canonical SourceFetch、Campaign Canary 或发送。详细证据见 `CURRENT_STATUS_AND_PLAN.md` §4.11 和
+`accepted=true / failures=[]`。按 2026-08-10 当时边界，该里程碑只接受 Mandate-bound official
+bridge，不包含通用 Network/canonical SourceFetch、Campaign Canary 或发送。自 2026-08-19 起，
+前两项已改为受控公开读取；Canary 和发送仍未因此获准。详细证据见
+`CURRENT_STATUS_AND_PLAN.md` §4.11 和
 `real-buyer-evidence-test-2026-08-10.md` §5.3。
 
 ### 2026-08-09：历史 P0～P6 组件验收记录（2026-08-10 已纠偏）
