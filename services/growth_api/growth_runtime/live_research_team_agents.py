@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import uuid
 from datetime import timedelta
 from typing import Annotated, Any, Literal
 
@@ -902,43 +901,22 @@ def _is_official_public_disclosure_one_shot_v2(
     )
 
 
-def _organization_uuid_from_lineage(value: str) -> str | None:
-    """Return a canonical organization UUID from a lineage ref, else None.
-
-    Production lineage refs are always ``organization:<uuid>``.  Test and
-    replay fixtures may use a synthetic organization marker that is not a UUID;
-    those callers still resolve the static source directory, so fail open to
-    ``None`` rather than rejecting the whole bounded proposal.
-    """
-
-    marker = "organization:"
-    if not value.startswith(marker):
-        return None
-    candidate = value[len(marker) :].split(":", 1)[0]
-    try:
-        parsed = uuid.UUID(candidate)
-    except (AttributeError, TypeError, ValueError):
-        return None
-    if candidate != str(parsed):
-        return None
-    return str(parsed)
-
-
 def _derive_variant_source_types(
     selected_source_ids: tuple[str, ...],
     *,
     allowed: tuple[AccountDiscoverySourceTypeV2, ...],
-    organization_id: str | None,
 ) -> tuple[AccountDiscoverySourceTypeV2, ...]:
     """从所选 source_ids 派生 variant.source_types（并集 ∩ allowed）。
 
     Agent 选择「具体用哪些来源」后，variant.source_types 应由所选来源的类型并集
     与 lane 允许类型取交派生，而不是始终等于整条 lane 的 allowed_source_types，
     这样 provider 解析会精确跟随 Agent 的来源选择（维护/选择闭环）。
+
+    这里只解析已冻结到 Agent input 的进程级 Provider 目录，不读取
+    control-plane-private ResearchSourceAdmission 表。
     """
     provider_types = derive_source_types_for_selection(
         selected_source_ids,
-        organization_id=organization_id,
     )
     selected = tuple(
         AccountDiscoverySourceTypeV2(value.value)
@@ -983,7 +961,6 @@ def materialize_account_discovery_query_plan_v2(
     selected_source_types = _derive_variant_source_types(
         selected_source_ids,
         allowed=prompt.allowed_source_types,
-        organization_id=_organization_uuid_from_lineage(prompt.lineage.organization_id),
     )
 
     variants = tuple(

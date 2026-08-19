@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-20 02:20 CST（UTC+08:00）
+更新时间：2026-08-20 02:48 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -31,7 +31,7 @@ AccountResearcher 自主搜索
 
 截至本次记录（2026-08-19）：
 
-- 2026-08-20（生产双垂类验收续接：发现两个真实部署缺口并完成本地修复）提交
+- 2026-08-20（生产双垂类验收续接：发现三个真实部署缺口并完成本地修复）提交
   `228e5e7` 已部署到北京 ECS，API/Web/Worker health 与公开端点均为 200，生产
   `DeliveryAttempt=0`。首次斜齿轮产品—电动工具 OEM 组合被真实 Catalog 门禁以
   `NO_APPROVED_CLAIMS` 拒绝，该结果保留为产品事实不足，不冒充检查点成功。随后使用唯一
@@ -46,8 +46,13 @@ AccountResearcher 自主搜索
   `control_team(WAKE)` 要求 DEGRADED binding 对应 DEGRADED team，ProductTruth 恢复门却只允许
   ACTIVE team，导致 `LIVE_OPERATIONAL_SCOPE_INVALID`。本地已改为只在 binding/team 均为
   DEGRADED、desired=RUNNING、V2 roster 与专用 Supervisor queue 全部成立时允许恢复；普通物化
-  仍拒绝 DEGRADED。修复后完整 `make growth-check` 再次通过：后端
-  `2924 passed / 294 skipped`，Web `31 passed`，类型检查与生产构建通过。该状态门修复待重新部署；
+  仍拒绝 DEGRADED。`c306768` 已部署，恢复 WAKE 成功越过 ProductTruth 并返回 RUNNING，
+  但 AccountResearcher 输入投影和来源类型派生仍有两处间接读取租户
+  `ResearchSourceAdmission`，产生相同 permission denied。第三处修复统一要求 LIVE Worker
+  只使用进程中已部署的静态 Provider 目录生成本次冻结输入；租户来源提案继续以 Artifact
+  保留，只有控制面完成准入/绑定并启动新冻结输入后才可执行，不给 Worker 增加表权限。
+  修复后完整 `make growth-check` 第三次通过：后端 `2925 passed / 294 skipped`，Web
+  `31 passed`，类型检查与生产构建通过。该静态目录修复待重新部署；
   因此本条仍不宣称双垂类检查点已验收。
 
 - 2026-08-20（通用公开网页读取从实现能力升级为 Mandate 显式授权）新增闭合

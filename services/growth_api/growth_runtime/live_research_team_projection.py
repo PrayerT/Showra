@@ -1144,9 +1144,13 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
                 )
                 allowed_source_ids = tuple(
                     entry.source_id
+                    # LIVE Workers cannot read the control-plane-private tenant
+                    # admission ledger.  Freeze only source adapters already
+                    # deployed in the process registry into this role input;
+                    # tenant proposals become executable only after a later
+                    # control-plane bind and a new frozen runtime input.
                     for entry in select_research_sources(
                         industry=hypothesis.downstream_industry,
-                        organization_id=str(mandate.organization_id),
                     )
                     if entry.source_id
                     in {

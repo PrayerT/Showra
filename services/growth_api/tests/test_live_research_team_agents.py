@@ -9,6 +9,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import UsageLimits
 
+from growth_runtime import live_research_team_agents as agents_module
 from growth_runtime.live_research_agent_contracts import (
     AccountDiscoveryQueryPlanV2,
     AccountDiscoverySourceTypeV2,
@@ -936,6 +937,29 @@ async def test_query_plan_narrows_source_types_to_selected_sources() -> None:
     # B2B 黄页只覆盖 OFFICIAL_WEBSITE，故 source_types 被收窄（provider 解析跟随来源选择）。
     assert plan.variants[0].source_ids == ("b2b-directory-public-web",)
     assert plan.variants[0].source_types == (AccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,)
+
+
+async def test_query_plan_source_type_resolution_never_reads_tenant_admission_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[tuple[str, ...], object]] = []
+
+    def derive(source_ids, *, organization_id=None):
+        calls.append((source_ids, organization_id))
+        return (AccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,)
+
+    monkeypatch.setattr(agents_module, "derive_source_types_for_selection", derive)
+    run_input = _account_input()
+    plan = materialize_account_discovery_query_plan_v2(
+        run_input,
+        AccountResearchSemanticDecisionV2(
+            research_strategy=AccountResearchStrategyV2.APPROVED_BOUNDED_DISCOVERY,
+            selected_source_ids=("b2b-directory-public-web",),
+        ),
+    )
+
+    assert plan.variants[0].source_types == (AccountDiscoverySourceTypeV2.OFFICIAL_WEBSITE,)
+    assert calls == [(("b2b-directory-public-web",), None)]
 
 
 async def test_query_plan_rejects_source_outside_admitted_pool() -> None:
