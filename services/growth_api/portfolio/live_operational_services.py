@@ -386,14 +386,18 @@ def _assert_binding_scope(
 ) -> None:
     _assert_research_only_mandate(mandate, checked_at=checked_at)
     team = binding.team
-    observed_state_allowed = binding.observed_state in ALLOWED_BINDING_STATES or (
+    agent_led_degraded_recovery = (
         allow_degraded_recovery
         and binding.observed_state == RuntimeObservedState.DEGRADED
         and binding.desired_state == RuntimeDesiredState.RUNNING
         and binding.task_queue == LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1
         and team.agent_roster_version == COMPANY_GROWTH_ROSTER_VERSION_V2
-        and team.status == TeamStatus.ACTIVE
+        and team.status == TeamStatus.DEGRADED
     )
+    observed_state_allowed = (
+        binding.observed_state in ALLOWED_BINDING_STATES or agent_led_degraded_recovery
+    )
+    team_status_allowed = team.status == TeamStatus.ACTIVE or agent_led_degraded_recovery
     if (
         binding.organization_id != mandate.organization_id
         or binding.team_id != mandate.company_growth_team_id
@@ -405,7 +409,7 @@ def _assert_binding_scope(
         or binding.scenario_id is not None
         or binding.desired_state != RuntimeDesiredState.RUNNING
         or not observed_state_allowed
-        or team.status != TeamStatus.ACTIVE
+        or not team_status_allowed
         or team.active_runtime_binding_id != binding.id
     ):
         raise LiveOperationalScopeError("runtime is not the active zero-send LIVE_SHADOW binding")

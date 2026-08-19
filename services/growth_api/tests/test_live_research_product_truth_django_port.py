@@ -442,7 +442,8 @@ async def test_product_truth_port_allows_narrow_agent_led_degraded_recovery() ->
         binding.save(update_fields=["observed_state", "updated_at"])
         team = binding.team
         team.refresh_from_db()
-        assert team.status == TeamStatus.ACTIVE
+        team.status = TeamStatus.DEGRADED
+        team.save(update_fields=["status", "updated_at"])
 
     await sync_to_async(mark_degraded_recovery_window, thread_sensitive=True)()
     port = DjangoCatalogLiveResearchProductTruthPortV1(gateway_factory=lambda: gateway)
@@ -487,7 +488,7 @@ async def test_generic_materialization_rejects_agent_led_degraded_binding() -> N
 
 @pytest.mark.parametrize(
     "invalid_fence",
-    ("LEGACY_QUEUE", "LEGACY_ROSTER", "TEAM_DEGRADED", "DESIRED_PAUSED"),
+    ("LEGACY_QUEUE", "LEGACY_ROSTER", "TEAM_PAUSED", "DESIRED_PAUSED"),
 )
 async def test_product_truth_degraded_recovery_rejects_any_non_agent_led_fence(
     invalid_fence: str,
@@ -511,8 +512,8 @@ async def test_product_truth_degraded_recovery_rejects_any_non_agent_led_fence(
         elif invalid_fence == "LEGACY_ROSTER":
             team.agent_roster_version = "company-growth-roster-v1"
             team.save(update_fields=["agent_roster_version", "updated_at"])
-        elif invalid_fence == "TEAM_DEGRADED":
-            team.status = TeamStatus.DEGRADED
+        elif invalid_fence == "TEAM_PAUSED":
+            team.status = TeamStatus.PAUSED
             team.save(update_fields=["status", "updated_at"])
         else:
             binding.desired_state = RuntimeDesiredState.PAUSED

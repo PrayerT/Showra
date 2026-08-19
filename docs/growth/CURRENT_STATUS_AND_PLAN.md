@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-20 01:48 CST（UTC+08:00）
+更新时间：2026-08-20 02:20 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -41,8 +41,13 @@ AccountResearcher 自主搜索
   Worker 改为只对本次 Agent input 中冻结的 source ids 做确定性校验，已接受的类型化
   Artifact 作为待控制面准入/绑定的可审计提案；同时生产 Worker 启动时在 poller 注册后
   自动按 SourceVerifier → Team → ProductTruth → Supervisor 激活 PINNED Temporal Deployment
-  Version，不再依赖人工切换。本地完整 `make growth-check` 已通过：后端
-  `2924 passed / 294 skipped`，Web `31 passed`，类型检查与生产构建通过。修复版待重新部署；
+  Version，不再依赖人工切换。`d56a355` 已重新部署，生产四个 current version 与新镜像
+  build id 全部一致，证明自动激活生效。之后的恢复 WAKE 又暴露第二个真实状态缺口：
+  `control_team(WAKE)` 要求 DEGRADED binding 对应 DEGRADED team，ProductTruth 恢复门却只允许
+  ACTIVE team，导致 `LIVE_OPERATIONAL_SCOPE_INVALID`。本地已改为只在 binding/team 均为
+  DEGRADED、desired=RUNNING、V2 roster 与专用 Supervisor queue 全部成立时允许恢复；普通物化
+  仍拒绝 DEGRADED。修复后完整 `make growth-check` 再次通过：后端
+  `2924 passed / 294 skipped`，Web `31 passed`，类型检查与生产构建通过。该状态门修复待重新部署；
   因此本条仍不宣称双垂类检查点已验收。
 
 - 2026-08-20（通用公开网页读取从实现能力升级为 Mandate 显式授权）新增闭合
