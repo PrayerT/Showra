@@ -260,3 +260,68 @@ def test_checkpoint_closes_superseded_zero_send_selection_before_reselection(mon
     assert selected.selection_rationale["checkpoint_status"] == (
         "SUPERSEDED_BEFORE_CANONICAL_CHECKPOINT"
     )
+
+
+def test_checkpoint_reuses_exact_study_after_interrupted_network_stage(monkeypatch) -> None:
+    monkeypatch.setenv("DOUBAO_SEARCH_ACCESS_KEY_ID", "AKLTtest")
+    monkeypatch.setenv("DOUBAO_SEARCH_SECRET_ACCESS_KEY", "test-secret")
+    organization, port, run_input, query_plan, risk_review, artifacts = _ready_exact_search_graph(
+        "doubao-checkpoint-study-retry"
+    )
+    binding = build_doubao_binding_from_provider(
+        organization,
+        _provider(lambda _req: _corporate_web_results()),
+    )
+    issue_search_provider_admission(
+        organization_id=organization.id,
+        provider_binding_id=binding.id,
+        admission_key=f"doubao-checkpoint-study-retry:{organization.id}",
+        issuer_id="focused-test-policy",
+        expires_at=timezone.now() + timedelta(days=1),
+        request_limit_per_minute=10,
+        cost_limit_micros_per_minute=2_000_000,
+        max_cost_micros_per_request=2_000_000,
+    )
+    port._doubao_search_executor = DoubaoWholeWebSearchExecutorV1(
+        provider_factory=lambda: _provider(lambda _req: _corporate_web_results())
+    )
+    async_to_sync(port.execute_search_stage)(
+        _search_request(run_input, query_plan, risk_review, artifacts)
+    )
+    team_run = TeamRun.objects.get(id=run_input.team_run_id.removeprefix("team-run:"))
+
+    @contextmanager
+    def mock_loader(*, transport=None, now=None):
+        yield _provider(lambda _req: _corporate_web_results())
+
+    monkeypatch.setattr(
+        "market_research.doubao_production_pilot.load_doubao_account_discovery_provider",
+        mock_loader,
+    )
+    from team_runtime import pilot_checkpoint_materialization as checkpoint_module
+
+    execute = checkpoint_module.execute_doubao_account_discovery_round
+    calls = 0
+
+    def interrupt_once(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("interrupted after Study creation")
+        return execute(**kwargs)
+
+    monkeypatch.setattr(
+        checkpoint_module,
+        "execute_doubao_account_discovery_round",
+        interrupt_once,
+    )
+
+    with pytest.raises(RuntimeError, match="interrupted after Study creation"):
+        materialize_agent_canonical_discovery(team_run=team_run)
+    assert LiveShadowStudy.objects.filter(organization=organization).count() == 1
+
+    result = materialize_agent_canonical_discovery(team_run=team_run)
+
+    assert result["candidate_count"] == 1
+    assert LiveShadowStudy.objects.filter(organization=organization).count() == 1
+    assert SearchRun.objects.filter(organization=organization).count() == 1

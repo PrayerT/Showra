@@ -25,7 +25,12 @@ from growth_runtime.pilot_doubao_account_discovery import (
     build_doubao_account_discovery_query,
 )
 from market_research.doubao_production_pilot import execute_doubao_account_discovery_round
-from market_research.models import SearchProviderAdmission, SearchProviderBinding, SearchRun
+from market_research.models import (
+    LiveShadowStudy,
+    SearchProviderAdmission,
+    SearchProviderBinding,
+    SearchRun,
+)
 from market_research.services import create_live_shadow_study
 from organizations.models import Membership
 from portfolio.models import ProductMarketHypothesis, ProductMarketHypothesisStatus
@@ -94,6 +99,41 @@ def _uuid_ref(value: str, prefix: str) -> UUID:
         return UUID(value.removeprefix(prefix))
     except ValueError as exc:
         raise PilotCheckpointMaterializationError(f"invalid UUID reference: {value}") from exc
+
+
+def _reusable_checkpoint_study(
+    *,
+    team_run: TeamRun,
+    study_key: str,
+    hypothesis: ProductMarketHypothesis,
+    binding: SearchProviderBinding,
+    query_hash: str,
+    budget_limit_micros: int,
+    checked_at,
+) -> LiveShadowStudy | None:
+    study = LiveShadowStudy.objects.filter(
+        organization_id=team_run.organization_id,
+        study_key=study_key,
+    ).first()
+    if study is None:
+        return None
+    if (
+        study.execution_mode != "LIVE"
+        or study.simulation
+        or study.product_snapshot_id != hypothesis.product_snapshot_id
+        or study.product_promotion_assessment_id != hypothesis.product_promotion_assessment_id
+        or study.product_market_hypothesis_id != hypothesis.id
+        or study.search_provider_binding_id != binding.id
+        or study.mandate_id != team_run.mandate_id
+        or study.runtime_binding_id != team_run.runtime_binding_id
+        or study.initial_query_strategy_hash != query_hash
+        or study.budget_limit_micros != budget_limit_micros
+        or study.planned_round_count != 1
+    ):
+        raise PilotCheckpointMaterializationError("canonical checkpoint Study lineage drifted")
+    if study.expires_at <= checked_at:
+        raise PilotCheckpointMaterializationError("canonical checkpoint Study has expired")
+    return study
 
 
 @transaction.atomic
@@ -235,23 +275,35 @@ def materialize_agent_canonical_discovery(*, team_run: TeamRun) -> dict[str, str
         provider_max_page_size=int(binding.source_policy_document["max_page_size"]),
     )
     hypothesis = application.hypothesis
-    study = create_live_shadow_study(
-        organization_id=team_run.organization_id,
-        study_key=f"pilot-checkpoint:{result.result_hash[:40]}",
-        product_snapshot_id=hypothesis.product_snapshot_id,
-        product_promotion_assessment_id=hypothesis.product_promotion_assessment_id,
-        product_market_hypothesis_id=hypothesis.id,
-        provider_binding_id=binding.id,
-        mandate_id=team_run.mandate_id,
-        runtime_binding_id=team_run.runtime_binding_id,
-        planned_round_count=1,
-        schedule_document={"rounds": [{"round_number": 1, "scheduled_for": now.isoformat()}]},
-        initial_query_strategy_hash=canonical_sha256(query),
+    study_key = f"pilot-checkpoint:{result.result_hash[:40]}"
+    query_hash = canonical_sha256(query)
+    study = _reusable_checkpoint_study(
+        team_run=team_run,
+        study_key=study_key,
+        hypothesis=hypothesis,
+        binding=binding,
+        query_hash=query_hash,
         budget_limit_micros=query.max_cost_micros,
-        admitted_at=max(binding.admitted_at, database_admission.issued_at),
-        expires_at=expires_at,
-        correlation_id=team_run.correlation_id,
+        checked_at=now,
     )
+    if study is None:
+        study = create_live_shadow_study(
+            organization_id=team_run.organization_id,
+            study_key=study_key,
+            product_snapshot_id=hypothesis.product_snapshot_id,
+            product_promotion_assessment_id=hypothesis.product_promotion_assessment_id,
+            product_market_hypothesis_id=hypothesis.id,
+            provider_binding_id=binding.id,
+            mandate_id=team_run.mandate_id,
+            runtime_binding_id=team_run.runtime_binding_id,
+            planned_round_count=1,
+            schedule_document={"rounds": [{"round_number": 1, "scheduled_for": now.isoformat()}]},
+            initial_query_strategy_hash=query_hash,
+            budget_limit_micros=query.max_cost_micros,
+            admitted_at=max(binding.admitted_at, database_admission.issued_at),
+            expires_at=expires_at,
+            correlation_id=team_run.correlation_id,
+        )
     outcome = execute_doubao_account_discovery_round(
         organization=team_run.organization,
         study=study,
