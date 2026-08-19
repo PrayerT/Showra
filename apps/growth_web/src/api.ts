@@ -859,19 +859,88 @@ export async function getGrowthControlPlaneView(
 export interface TeamRunDetail {
   workItems: TeamWorkItem[];
   artifacts: AgentArtifact[];
+  checkpoint: PilotCheckpoint;
+}
+
+export interface PilotCheckpointProduct {
+  product_snapshot_id: string;
+  product_name: string;
+  model_number: string;
+  category: string;
+  application_scenario: string;
+  downstream_industry: string;
+  target_account_type: string;
+  geographic_region: string;
+  selection_rationale: Record<string, unknown>;
+  unknowns: unknown[];
+  status: string;
+}
+
+export interface PilotCheckpointCandidate {
+  id: string;
+  company_name: string;
+  jurisdiction: string;
+  qualification_status: string;
+  reason_codes: string[];
+  downstream_fit: string;
+  downstream_rationale: string;
+  public_channel_count: number;
+  source_urls: string[];
+  source_fetch_count: number;
+  verified_source_fetch_count: number;
+  latest_source_captured_at: string | null;
+}
+
+export interface PilotCheckpointCatalog {
+  candidate_id?: string;
+  page_version_id?: string;
+  preview_ref?: string;
+}
+
+export interface PilotCheckpoint {
+  checkpoint: "PILOT_PREVIEW_A" | "NOT_APPLICABLE";
+  pilot_completed: false;
+  execution_mode: ExecutionMode;
+  simulation: boolean;
+  team_run_id: string;
+  products: PilotCheckpointProduct[];
+  candidates: PilotCheckpointCandidate[];
+  catalogs: PilotCheckpointCatalog[];
+  next_gate: string;
+  provider_send_count: number;
+  customer_side_effect_count: number;
 }
 
 export async function getTeamRunDetail(
   runId: string,
   signal?: AbortSignal,
 ): Promise<TeamRunDetail> {
-  const workItems = await getJson<TeamWorkItem[]>("/team-runs/" + runId + "/work-items", signal);
+  const [workItems, checkpoint] = await Promise.all([
+    getJson<TeamWorkItem[]>("/team-runs/" + runId + "/work-items", signal),
+    getJson<PilotCheckpoint>("/team-runs/" + runId + "/pilot-checkpoint", signal),
+  ]);
   const artifactPages = await Promise.all(
     workItems
       .slice(0, 16)
       .map((item) => getJson<AgentArtifact[]>("/team-work-items/" + item.id + "/artifacts", signal)),
   );
-  return { workItems, artifacts: artifactPages.flat() };
+  return { workItems, artifacts: artifactPages.flat(), checkpoint };
+}
+
+export async function materializePilotCheckpoint(
+  runId: string,
+  idempotencyKey: string,
+  signal?: AbortSignal,
+): Promise<{
+  status: "ACCEPTED";
+  team_run_id: string;
+  provider_send_count: 0;
+  customer_side_effect_count: 0;
+}> {
+  return postGrowthCommand(`/team-runs/${runId}/pilot-checkpoint`, {
+    idempotencyKey,
+    signal,
+  });
 }
 
 export async function createGrowthMandateVersion(

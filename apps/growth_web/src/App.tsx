@@ -65,6 +65,7 @@ import {
   getBudgetStatusView,
   getTeamRunDetail,
   loginGrowth,
+  materializePilotCheckpoint,
   onGrowthAuthenticationExpired,
   pollGrowthRuntimeCommand,
   resolveGrowthHandoff,
@@ -3269,9 +3270,10 @@ function RunPage({
   const scenario = portfolio.kind === "ready" ? portfolio.data.dashboard.scenario : null;
   const binding = control.kind === "ready" ? control.data.runtime.runtime_binding : null;
   const mandates = control.kind === "ready" ? control.data.mandates : [];
-  const draft = latestMandate(mandates, "DRY_RUN", "DRAFT");
-  const authorized = currentMandate(mandates, "DRY_RUN");
-  const basis = draft ?? authorized;
+  const liveDraft = latestMandate(mandates, "LIVE", "DRAFT");
+  const dryRunDraft = latestMandate(mandates, "DRY_RUN", "DRAFT");
+  const dryRunAuthorized = currentMandate(mandates, "DRY_RUN");
+  const basis = liveDraft ?? dryRunDraft ?? dryRunAuthorized;
   const openBinding = binding !== null && binding.observed_state !== "STOPPED";
   const startProfile =
     scenario?.status === "ACTIVE" && scenario.execution_profile === "OFFLINE_REPLAY"
@@ -3279,7 +3281,11 @@ function RunPage({
       : scenario === null
         ? { execution_profile: "RUNTIME_PROBE" as const }
         : null;
-  const startable = basis?.execution_mode === "DRY_RUN" && startProfile !== null && !openBinding;
+  const liveStartable =
+    basis?.execution_mode === "LIVE" && isReadOnlyLiveResearchMandate(basis) && !openBinding;
+  const dryRunStartable =
+    basis?.execution_mode === "DRY_RUN" && startProfile !== null && !openBinding;
+  const startable = liveStartable || dryRunStartable;
 
   const [startState, setStartState] = useState<{
     kind: "idle" | "busy" | "success" | "error";
@@ -3287,14 +3293,29 @@ function RunPage({
   }>({ kind: "idle" });
 
   const handleStart = () => {
-    if (!basis || !startProfile) return;
-    setStartState({ kind: "busy", message: "正在启动新一轮…" });
+    if (!basis || !startable) return;
+    setStartState({
+      kind: "busy",
+      message:
+        basis.execution_mode === "LIVE"
+          ? "正在启动真实公开信息研究；外发保持关闭…"
+          : "正在启动新一轮…",
+    });
     const key = idempotencyKey("run-start:" + basis.id);
     void (async () => {
       try {
-        const response = await authorizeAndStartGrowthMandate(basis.id, startProfile, key);
+        const response =
+          basis.execution_mode === "LIVE"
+            ? await authorizeLiveResearchMandate(basis.id, key)
+            : await authorizeAndStartGrowthMandate(basis.id, startProfile!, key);
         await pollGrowthRuntimeCommand(response.command.id);
-        setStartState({ kind: "success", message: "新一轮已启动，正在运行。" });
+        setStartState({
+          kind: "success",
+          message:
+            basis.execution_mode === "LIVE"
+              ? "真实公开信息研究已启动；当前不会联系任何企业。"
+              : "新一轮已启动，正在运行。",
+        });
         onRetry();
       } catch (error) {
         setStartState({ kind: "error", message: errorMessage(error) });
@@ -3374,8 +3395,12 @@ function RunPage({
       )}
 
       <section className="surface-card run-new-action">
-        <h3>开始新一轮</h3>
-        <p>新一轮会沿用当前授权里的产品范围、地区、预算和每日上限。</p>
+        <h3>{basis?.execution_mode === "LIVE" ? "开始本次获客检查" : "开始新一轮"}</h3>
+        <p>
+          {basis?.execution_mode === "LIVE"
+            ? "先用真实产品和公开企业来源找方向、核验企业并生成图册；这一阶段不会联系任何企业。"
+            : "新一轮会沿用当前授权里的产品范围、地区、预算和每日上限。"}
+        </p>
         {basis ? (
           <>
             <button
@@ -3385,11 +3410,17 @@ function RunPage({
               disabled={!startable || startState.kind === "busy"}
             >
               {startState.kind === "busy" && <RefreshCw className="spinning" size={17} aria-hidden="true" />}
-              {startState.kind === "busy" ? "正在启动…" : "开始新一轮"}
+              {startState.kind === "busy"
+                ? "正在启动…"
+                : basis.execution_mode === "LIVE"
+                  ? "开始检查（零外发）"
+                  : "开始新一轮"}
             </button>
             {openBinding && <p className="inline-note">已有运行在进行中，先看上面的进度。</p>}
             {!startable && !openBinding && (
-              <p className="inline-note">当前没有可用的运行任务，请先到经营授权配置。</p>
+              <p className="inline-note">
+                当前授权尚不满足运行条件，请先到经营授权配置确认只读范围。
+              </p>
             )}
           </>
         ) : (
@@ -3456,6 +3487,8 @@ function pageVersionIdsFromRun(run: TeamRun | undefined): string[] {
   for (const ref of run.result_refs) {
     if (ref.startsWith("personalized-page-version:")) {
       ids.push(ref.slice("personalized-page-version:".length));
+    } else if (ref.startsWith("product-catalog-page-version:")) {
+      ids.push(ref.slice("product-catalog-page-version:".length));
     }
   }
   return ids;
@@ -3481,6 +3514,11 @@ function RunDetailPage({
   onRetry: () => void;
 }) {
   const [detail, setDetail] = useState<ResourceState<TeamRunDetail>>({ kind: "loading" });
+  const [detailRevision, setDetailRevision] = useState(0);
+  const [materializeState, setMaterializeState] = useState<{
+    kind: "idle" | "busy" | "success" | "error";
+    message?: string;
+  }>({ kind: "idle" });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -3493,10 +3531,33 @@ function RunDetailPage({
         }
       });
     return () => controller.abort();
-  }, [runId]);
+  }, [runId, detailRevision]);
+
+  const handleMaterialize = () => {
+    setMaterializeState({ kind: "busy", message: "正在核验公开来源并生成图册…" });
+    void materializePilotCheckpoint(runId, idempotencyKey(`pilot-checkpoint:${runId}`))
+      .then(() => {
+        setMaterializeState({
+          kind: "success",
+          message: "任务已接收。单个来源失败不会关闭整轮，请稍后刷新查看结果。",
+        });
+        window.setTimeout(() => setDetailRevision((value) => value + 1), 1500);
+      })
+      .catch((error) => {
+        setMaterializeState({ kind: "error", message: errorMessage(error) });
+      });
+  };
 
   const run = control.kind === "ready" ? control.data.teamRuns.find((r) => r.id === runId) : undefined;
-  const pageVersionIds = pageVersionIdsFromRun(run);
+  const checkpointPageVersionIds =
+    detail.kind === "ready"
+      ? detail.data.checkpoint.catalogs
+          .map((catalog) => catalog.page_version_id)
+          .filter((value): value is string => typeof value === "string" && value.length > 0)
+      : [];
+  const pageVersionIds = Array.from(
+    new Set([...pageVersionIdsFromRun(run), ...checkpointPageVersionIds]),
+  );
   const producedPage = pageVersionIds.length > 0;
 
   const catalogJourneys =
@@ -3523,6 +3584,9 @@ function RunDetailPage({
         <>
           {run && (
             <section className="surface-card run-detail-header">
+              {detail.data.checkpoint.checkpoint === "PILOT_PREVIEW_A" && (
+                <p className="section-kicker">甲方可见交付检查点 A · 尚不代表 Pilot 完成</p>
+              )}
               <dl className="compact-definitions">
                 <div>
                   <dt>状态</dt>
@@ -3539,6 +3603,59 @@ function RunDetailPage({
               </dl>
             </section>
           )}
+
+          <section className="surface-card run-detail-conclusion">
+            <h3>这次选择的产品方向</h3>
+            {detail.data.checkpoint.products.length ? (
+              <ul className="catalog-list">
+                {detail.data.checkpoint.products.map((product) => (
+                  <li key={product.product_snapshot_id}>
+                    <span>
+                      <strong>{product.product_name}</strong>
+                      <small>
+                        {product.downstream_industry} · {product.application_scenario} · {product.geographic_region}
+                      </small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="empty-copy">本轮尚未冻结可展示的产品—市场方向。</p>
+            )}
+          </section>
+
+          <section className="surface-card run-detail-conclusion">
+            <h3>自主发现的企业</h3>
+            {detail.data.checkpoint.candidates.length ? (
+              <ul className="catalog-list">
+                {detail.data.checkpoint.candidates.map((candidate) => (
+                  <li key={candidate.id}>
+                    <span>
+                      <strong>{candidate.company_name}</strong>
+                      <small>
+                        {labelStatus(candidate.qualification_status)} · 下游匹配 {labelStatus(candidate.downstream_fit)} ·
+                        已核验来源 {candidate.verified_source_fetch_count}/{candidate.source_fetch_count} · 企业渠道 {candidate.public_channel_count}
+                      </small>
+                      {candidate.source_urls.length > 0 && (
+                        <details>
+                          <summary>查看来源审计</summary>
+                          <ul>
+                            {candidate.source_urls.map((sourceUrl) => (
+                              <li key={sourceUrl}>
+                                <a href={sourceUrl} target="_blank" rel="noreferrer">{sourceUrl}</a>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="empty-copy">本轮尚未形成自主发现候选。</p>
+            )}
+          </section>
 
           <section className="surface-card run-detail-agents">
             <h3>这一轮的 Agent</h3>
@@ -3570,6 +3687,37 @@ function RunDetailPage({
           <section className="surface-card run-detail-conclusion">
             <h3>得出的结论</h3>
             <p>{runConclusionText(run, producedPage)}</p>
+            <p>{detail.data.checkpoint.next_gate}</p>
+            <small>
+              第三方触达 {detail.data.checkpoint.provider_send_count} 次 · 客户侧副作用 {detail.data.checkpoint.customer_side_effect_count} 次
+            </small>
+            {detail.data.checkpoint.checkpoint === "PILOT_PREVIEW_A" && !producedPage && (
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={handleMaterialize}
+                  disabled={materializeState.kind === "busy"}
+                >
+                  {materializeState.kind === "busy" ? "正在处理…" : "核验来源并生成图册"}
+                </button>
+                {materializeState.kind !== "idle" && (
+                  <p
+                    className={
+                      "form-message " +
+                      (materializeState.kind === "error"
+                        ? "error"
+                        : materializeState.kind === "success"
+                          ? "success"
+                          : "pending")
+                    }
+                    role={materializeState.kind === "error" ? "alert" : "status"}
+                  >
+                    {materializeState.message}
+                  </p>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="surface-card run-detail-catalog">
