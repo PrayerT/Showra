@@ -1992,14 +1992,6 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             role_input=role_input,
             proposal=request.proposal,
         )
-        if (
-            isinstance(request.proposal, QueryPlanRiskReviewV2)
-            and request.proposal.decision is QueryPlanRiskDecisionV2.ALLOW
-        ):
-            self._persist_source_proposals(
-                graph=graph,
-                proposal=role_input.query_plan,
-            )
         artifact_id = _uuid_ref(request.artifact_ref, prefix="agent-artifact", field="artifact_ref")
         try:
             artifact = AgentArtifact.objects.get(
@@ -7314,46 +7306,6 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         )
         return execution_input, load_request
 
-    def _persist_source_proposals(
-        self,
-        graph: _RuntimeGraph,
-        proposal: object,
-    ) -> None:
-        """持久化经确定性准入的来源提案（发掘/维护）。
-
-        仅在 AccountDiscoveryQueryPlanV2 携带 source_proposals 时落账；确定性准入
-        （admit_research_source_proposal）已在 _assert_proposal_inside_input 校验，这里
-        只落账已准入提案（幂等），任何 REJECT 都 fail-closed。
-        """
-        if not isinstance(proposal, AccountDiscoveryQueryPlanV2):
-            return
-        if not proposal.source_proposals:
-            return
-        from market_research.research_source_directory import (
-            ResearchSourceAdmissionDecisionV1,
-            admit_research_source_proposal,
-            list_research_source_ids,
-        )
-        from market_research.services import record_research_source_admission
-
-        admitted_source_ids = frozenset(
-            list_research_source_ids(organization_id=str(graph.organization.id))
-        )
-        for source_proposal in proposal.source_proposals:
-            admission = admit_research_source_proposal(
-                source_proposal,
-                admitted_source_ids=admitted_source_ids,
-            )
-            if admission.decision is ResearchSourceAdmissionDecisionV1.REJECT:
-                _fail(
-                    "LIVE_RESEARCH_SOURCE_PROPOSAL_NOT_ADMITTED",
-                    "QueryPlan source proposal failed deterministic admission",
-                )
-            record_research_source_admission(
-                organization_id=graph.organization.id,
-                proposal=source_proposal,
-            )
-
     @staticmethod
     def _assert_proposal_inside_input(
         *,
@@ -7592,12 +7544,15 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                 from market_research.research_source_directory import (
                     ResearchSourceAdmissionDecisionV1,
                     admit_research_source_proposal,
-                    list_research_source_ids,
                 )
 
-                admitted_source_ids = frozenset(
-                    list_research_source_ids(organization_id=str(graph.organization.id))
-                )
+                # ResearchSourceAdmission is a control-plane-private ledger.
+                # A LIVE Worker must validate Agent proposals only against the
+                # exact source ids frozen into its role input; the accepted
+                # typed Artifact is the durable proposal for later control-plane
+                # review/binding.  Reading or writing that table here would
+                # cross the split-role database boundary.
+                admitted_source_ids = frozenset(role_input.allowed_source_ids)
                 for source_proposal in proposal.source_proposals:
                     admission = admit_research_source_proposal(
                         source_proposal,

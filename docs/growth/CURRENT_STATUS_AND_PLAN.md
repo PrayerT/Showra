@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-20 00:56 CST（UTC+08:00）
+更新时间：2026-08-20 01:48 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,20 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-19）：
+
+- 2026-08-20（生产双垂类验收续接：发现两个真实部署缺口并完成本地修复）提交
+  `228e5e7` 已部署到北京 ECS，API/Web/Worker health 与公开端点均为 200，生产
+  `DeliveryAttempt=0`。首次斜齿轮产品—电动工具 OEM 组合被真实 Catalog 门禁以
+  `NO_APPROVED_CLAIMS` 拒绝，该结果保留为产品事实不足，不冒充检查点成功。随后使用唯一
+  `READY` 的内外转子产品运行“液压设备 OEM”，ProductTruth 及前三个 Agent 成功，
+  AccountResearcher 阶段暴露 Worker 直读 control-plane-private
+  `ResearchSourceAdmission` 表的 PostgreSQL `permission denied`。修复不给 Worker 扩权：
+  Worker 改为只对本次 Agent input 中冻结的 source ids 做确定性校验，已接受的类型化
+  Artifact 作为待控制面准入/绑定的可审计提案；同时生产 Worker 启动时在 poller 注册后
+  自动按 SourceVerifier → Team → ProductTruth → Supervisor 激活 PINNED Temporal Deployment
+  Version，不再依赖人工切换。本地完整 `make growth-check` 已通过：后端
+  `2924 passed / 294 skipped`，Web `31 passed`，类型检查与生产构建通过。修复版待重新部署；
+  因此本条仍不宣称双垂类检查点已验收。
 
 - 2026-08-20（通用公开网页读取从实现能力升级为 Mandate 显式授权）新增闭合
   `public_web_source_fetch` authority：新 Agent-led LIVE research Mandate 必须显式声明

@@ -6,6 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 from django.core.management.base import CommandError
+from temporalio.api.deployment.v1 import WorkerDeploymentVersion
+from temporalio.api.workflowservice.v1 import (
+    DescribeWorkerDeploymentResponse,
+    SetWorkerDeploymentCurrentVersionResponse,
+)
 
 from growth_runtime.config import RuntimeConnectionSettings
 from growth_runtime.live_research_supervisor_names import (
@@ -231,8 +236,8 @@ async def test_command_run_builds_root_and_child_from_one_client(
         )
         return workers
 
-    async def run_worker_set(value: object) -> None:
-        calls.append(("run", value))
+    async def run_worker_set(value: object, *, activate) -> None:
+        calls.append(("run", (value, activate)))
 
     monkeypatch.setattr(command, "connect_live_research_runtime_client_v1", connect)
     monkeypatch.setattr(command, "build_live_research_runtime_workers_v1", build)
@@ -250,8 +255,55 @@ async def test_command_run_builds_root_and_child_from_one_client(
         source_verifier_port=source_verifier_port,
     )
 
-    assert calls == [
+    assert calls[:2] == [
         ("connect", (settings.address, settings.namespace)),
         ("build", (client, team_port, discovery_round_port, source_verifier_port)),
-        ("run", workers),
+    ]
+    assert calls[2][0] == "run"
+    assert calls[2][1][0] is workers
+    assert callable(calls[2][1][1])
+
+
+@pytest.mark.asyncio
+async def test_deployment_activation_sets_leaf_to_root_and_skips_current() -> None:
+    calls: list[tuple[str, str, str]] = []
+
+    class WorkflowService:
+        async def describe_worker_deployment(self, request):
+            calls.append(("describe", request.deployment_name, ""))
+            response = DescribeWorkerDeploymentResponse(conflict_token=b"token")
+            if request.deployment_name == "leaf-current":
+                response.worker_deployment_info.routing_config.current_deployment_version.CopyFrom(
+                    WorkerDeploymentVersion(
+                        deployment_name="leaf-current",
+                        build_id="build-current",
+                    )
+                )
+            return response
+
+        async def set_worker_deployment_current_version(self, request):
+            calls.append(("set", request.deployment_name, request.build_id))
+            assert request.conflict_token == b"token"
+            assert request.allow_no_pollers is False
+            assert request.ignore_missing_task_queues is False
+            return SetWorkerDeploymentCurrentVersionResponse()
+
+    client = SimpleNamespace(namespace="live-namespace", workflow_service=WorkflowService())
+
+    await command._activate_worker_deployments(
+        client,  # type: ignore[arg-type]
+        deployment_versions=(
+            ("leaf-current", "build-current"),
+            ("child", "build-child"),
+            ("root", "build-root"),
+        ),
+        attempts=1,
+    )
+
+    assert calls == [
+        ("describe", "leaf-current", ""),
+        ("describe", "child", ""),
+        ("set", "child", "build-child"),
+        ("describe", "root", ""),
+        ("set", "root", "build-root"),
     ]
