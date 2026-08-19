@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-19 22:33 CST（UTC+08:00）
+更新时间：2026-08-19 23:02 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -31,7 +31,7 @@ AccountResearcher 自主搜索
 
 截至本次记录（2026-08-19）：
 
-- 2026-08-19（检查点 A 本地工程与全门禁完成，待真实双垂类运行与部署验收）已把受控开放决策落到产品主路径：
+- 2026-08-19（检查点 A 工程、全门禁与生产发布完成，待真实双垂类运行和甲方验收）已把受控开放决策落到产品主路径：
   ① `SearchProviderAdmission` 新增独立 `PUBLIC_READ / max_source_fetches=1..5` 准入，PostgreSQL 的
   constraint、不可变触发器、SourceFetch scope guard 与 SECURITY DEFINER 关联锁已同步支持“发现
   Provider + 独立复取 Provider”，`SEARCH_ONLY` 仍保持 `max_source_fetches=0`；迁移 0051 已在本地
@@ -45,10 +45,15 @@ AccountResearcher 自主搜索
   Study 最多 3 个公开来源复取，并生成每个 Study 一份内部产品图册；页面提供幂等重试，全程固定
   `provider_send=0/customer_side_effect=0`，不创建可发送 Journey。
   ④ 部署 compose 已加入 Beat、downstream-target Worker 与 LIVE page-content Worker，并保持 SMTP、
-  Canary、canonical qualification Journey 关闭。当前尚未形成两个不同产品—市场垂类的生产 LIVE
-  lineage，也尚未完成本版阿里云发布和甲方视觉验收，因此检查点 A 仍不能标记为完成。
+  Canary、canonical qualification Journey 关闭。提交 `c170113` 已发布到北京 ECS
+  `<REDACTED_ECS_ID>`：market_research 0043～0051 与 teams 0004 均已应用，Growth API、Web、Beat
+  和四个 Worker 共 7 个容器均为 running、重启数为 0，API health live/ready 与公开 Web 均返回 200；
+  已部署前端包含“开始检查（零外发）”，检查点 API 匿名访问返回 401，证明路由存在且仍受鉴权保护。
   ⑤ 本地完整 `make growth-check` 已通过：后端 `2906 passed / 294 skipped`，Growth Web 类型检查、
   `31 passed` 与生产构建通过；Compose 配置、Shell 语法、Ruff、格式和迁移漂移检查均通过。
+  ⑥ 发布后生产库 `DeliveryAttempt` 为空，SMTP、LIVE send、Canary 与 canonical qualification Journey
+  开关继续为 false；本次发布没有创建真实外发。当前尚未形成两个不同产品—市场垂类的生产 LIVE
+  lineage，也尚未完成甲方视觉验收，因此“代码已部署”不等于检查点 A 业务验收完成。
 
 - 2026-08-19（产品边界变更：公开企业信息受控开放）甲方确认不再把通用 Network/canonical SourceFetch
   整体关闭。Search Provider 返回的公开企业来源、B2B 企业目录、候选官网和其他已准入公开企业页面，
