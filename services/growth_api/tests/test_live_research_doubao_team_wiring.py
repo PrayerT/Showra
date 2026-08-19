@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import timedelta
+from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -17,6 +19,9 @@ from asgiref.sync import async_to_sync
 from django.utils import timezone
 
 from growth_runtime.live_research_doubao_search import DoubaoWholeWebSearchExecutorV1
+from growth_runtime.live_research_hypothesis_application import (
+    apply_live_research_exact_preparation_to_hypothesis_v1,
+)
 from market_research.doubao_production_pilot import build_doubao_binding_from_provider
 from market_research.models import LiveShadowStudy, SearchCandidateObservation, SearchRun
 from market_research.services import issue_search_provider_admission
@@ -25,7 +30,11 @@ from providers.doubao_account_discovery import DoubaoAccountDiscoveryProvider
 from providers.doubao_web_search import DOUBAO_WEB_SEARCH_SOURCE_ID
 from team_runtime.models import TeamRun
 from team_runtime.pilot_checkpoint import resolve_pilot_checkpoint_portfolio
-from team_runtime.pilot_checkpoint_materialization import materialize_agent_canonical_discovery
+from team_runtime.pilot_checkpoint_materialization import (
+    _close_completed_research_selection,
+    materialize_agent_canonical_discovery,
+)
+from teams.models import GrowthMandate, MandateStatus
 from tests.test_live_research_exact_search_django_persistence import (
     _ready_exact_search_graph,
     _search_request,
@@ -193,4 +202,61 @@ def test_checkpoint_projects_agent_result_into_canonical_study(monkeypatch) -> N
     assert study.product_market_hypothesis.status == ProductMarketHypothesisStatus.INCONCLUSIVE
     assert study.product_market_hypothesis.selection_rationale["checkpoint_status"] == (
         "COMPLETED_ZERO_SEND"
+    )
+
+
+def test_checkpoint_closes_superseded_zero_send_selection_before_reselection(monkeypatch) -> None:
+    monkeypatch.setenv("DOUBAO_SEARCH_ACCESS_KEY_ID", "AKLTtest")
+    monkeypatch.setenv("DOUBAO_SEARCH_SECRET_ACCESS_KEY", "test-secret")
+    organization, port, run_input, query_plan, risk_review, artifacts = _ready_exact_search_graph(
+        "doubao-checkpoint-superseded-selection"
+    )
+    binding = build_doubao_binding_from_provider(
+        organization,
+        _provider(lambda _req: _corporate_web_results()),
+    )
+    issue_search_provider_admission(
+        organization_id=organization.id,
+        provider_binding_id=binding.id,
+        admission_key=f"doubao-checkpoint-superseded:{organization.id}",
+        issuer_id="focused-test-policy",
+        expires_at=timezone.now() + timedelta(days=1),
+        request_limit_per_minute=10,
+        cost_limit_micros_per_minute=2_000_000,
+        max_cost_micros_per_request=2_000_000,
+    )
+    port._doubao_search_executor = DoubaoWholeWebSearchExecutorV1(
+        provider_factory=lambda: _provider(lambda _req: _corporate_web_results())
+    )
+    async_to_sync(port.execute_search_stage)(
+        _search_request(run_input, query_plan, risk_review, artifacts)
+    )
+    team_run = TeamRun.objects.get(id=run_input.team_run_id.removeprefix("team-run:"))
+    preparation_hash = team_run.usage["live_research_exact_search_preparations_v1"][0]["receipt"][
+        "preparation_receipt_hash"
+    ]
+    selected = apply_live_research_exact_preparation_to_hypothesis_v1(
+        organization=organization,
+        actor=team_run.mandate.activated_by,
+        research_team_run_id=team_run.id,
+        preparation_receipt_hash=preparation_hash,
+        request_id="checkpoint-superseded-selection",
+    ).hypothesis
+    GrowthMandate.objects.filter(id=team_run.mandate_id).update(status=MandateStatus.SUPERSEDED)
+
+    replacement_run = SimpleNamespace(
+        id=uuid4(),
+        organization_id=organization.id,
+        team_id=team_run.team_id,
+        mandate_id=uuid4(),
+    )
+    assert _close_completed_research_selection(
+        team_run=replacement_run,
+        actor=team_run.mandate.activated_by,
+    )
+
+    selected.refresh_from_db()
+    assert selected.status == ProductMarketHypothesisStatus.INCONCLUSIVE
+    assert selected.selection_rationale["checkpoint_status"] == (
+        "SUPERSEDED_BEFORE_CANONICAL_CHECKPOINT"
     )

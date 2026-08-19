@@ -31,6 +31,7 @@ from organizations.models import Membership
 from portfolio.models import ProductMarketHypothesis, ProductMarketHypothesisStatus
 from providers.contracts import canonical_sha256
 from team_runtime.models import TeamRun
+from teams.models import MandateStatus
 
 _EXACT_KEY = "live_research_exact_search_preparations_v1"
 _DOUBAO_ADMISSION_KEY = "live_research_doubao_execution_admissions_v1"
@@ -99,6 +100,7 @@ def _uuid_ref(value: str, prefix: str) -> UUID:
 def _close_completed_research_selection(*, team_run: TeamRun, actor) -> bool:
     hypothesis = (
         ProductMarketHypothesis.objects.select_for_update()
+        .select_related("mandate")
         .filter(
             team_id=team_run.team_id,
             execution_mode="LIVE",
@@ -113,23 +115,32 @@ def _close_completed_research_selection(*, team_run: TeamRun, actor) -> bool:
     if hypothesis is None:
         return False
     rationale = hypothesis.selection_rationale
+    superseded_research_selection = (
+        hypothesis.mandate_id != team_run.mandate_id
+        and hypothesis.mandate.status == MandateStatus.SUPERSEDED
+    )
+    completed_canonical_search = SearchRun.objects.filter(
+        organization_id=team_run.organization_id,
+        study__product_market_hypothesis=hypothesis,
+        status="COMPLETED",
+    ).exists()
     if (
         hypothesis.preferred_channel != "NO_OUTBOUND_CHANNEL"
         or not isinstance(rationale, dict)
         or rationale.get("research_only") is not True
         or rationale.get("delivery_authorization") != "NONE"
-        or not SearchRun.objects.filter(
-            organization_id=team_run.organization_id,
-            study__product_market_hypothesis=hypothesis,
-            status="COMPLETED",
-        ).exists()
+        or not (completed_canonical_search or superseded_research_selection)
     ):
         return False
     before = hypothesis.status
     updated_rationale = dict(rationale)
     updated_rationale.update(
         {
-            "checkpoint_status": "COMPLETED_ZERO_SEND",
+            "checkpoint_status": (
+                "COMPLETED_ZERO_SEND"
+                if completed_canonical_search
+                else "SUPERSEDED_BEFORE_CANONICAL_CHECKPOINT"
+            ),
             "commercial_result": "INCONCLUSIVE",
         }
     )
@@ -147,7 +158,7 @@ def _close_completed_research_selection(*, team_run: TeamRun, actor) -> bool:
         before={"status": before},
         after={
             "status": ProductMarketHypothesisStatus.INCONCLUSIVE,
-            "checkpoint_status": "COMPLETED_ZERO_SEND",
+            "checkpoint_status": updated_rationale["checkpoint_status"],
             "commercial_result": "INCONCLUSIVE",
             "provider_send_count": 0,
             "customer_side_effect_count": 0,
