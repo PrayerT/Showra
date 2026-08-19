@@ -324,4 +324,10 @@ def test_checkpoint_reuses_exact_study_after_interrupted_network_stage(monkeypat
 
     assert result["candidate_count"] == 1
     assert LiveShadowStudy.objects.filter(organization=organization).count() == 1
+    study = LiveShadowStudy.objects.get(organization=organization)
+    assert study.study_key.startswith("pilot-checkpoint-v2:")
+    assert study.research_scope_document["schema_version"] == "live-shadow-research-scope-v2"
+    assert study.research_scope_document["product_terms"] == list(
+        study.multiround_authority_document["approved_query_plan_scope_document"]["product_terms"]
+    )
     assert SearchRun.objects.filter(organization=organization).count() == 1
