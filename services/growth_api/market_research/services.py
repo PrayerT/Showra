@@ -1818,6 +1818,35 @@ def issue_search_provider_admission(
     )
 
 
+def _live_shadow_study_budget_ceiling_micros(mandate) -> int:
+    """Resolve the monetary ceiling for a canonical read-only Study.
+
+    A controlled private-page Mandate deliberately keeps the legacy
+    ``total_budget`` field at zero because that field is also consumed by the
+    send graph.  Its closed ``official_research_cycle`` authority carries the
+    separate, bounded budget for paid Search calls.  Other Mandates retain the
+    original total-budget ceiling, additionally narrowed by a cycle authority
+    when one exists.
+    """
+
+    mandate_budget_micros = int(mandate.total_budget * 1_000_000)
+    try:
+        from growth_runtime.live_research_official_document_authority import (
+            resolve_controlled_private_page_authority_v1,
+            resolve_live_research_official_authorities_v1,
+        )
+
+        _document, cycle = resolve_live_research_official_authorities_v1(mandate.portfolio_scope)
+        private_page = resolve_controlled_private_page_authority_v1(mandate.portfolio_scope)
+    except ValueError:
+        return mandate_budget_micros
+    if cycle is None:
+        return mandate_budget_micros
+    if private_page is not None:
+        return cycle.monetary_cost_limit_micros
+    return min(mandate_budget_micros, cycle.monetary_cost_limit_micros)
+
+
 @transaction.atomic
 def create_live_shadow_study(
     *,
@@ -1936,7 +1965,7 @@ def create_live_shadow_study(
         and provider_binding.source_policy_expires_at < expires_at
     ):
         raise MarketResearchConflict("LIVE_SHADOW_SOURCE_POLICY_DOES_NOT_COVER_STUDY")
-    mandate_budget_micros = int(mandate.total_budget * 1_000_000)
+    mandate_budget_micros = _live_shadow_study_budget_ceiling_micros(mandate)
     if (
         not isinstance(budget_limit_micros, int)
         or isinstance(budget_limit_micros, bool)

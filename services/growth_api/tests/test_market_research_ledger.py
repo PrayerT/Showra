@@ -195,6 +195,7 @@ def _study(
     now,
     exact_two_rounds: bool = False,
     controlled_private_page: bool = False,
+    controlled_research_budget_micros: int = 0,
 ):
     from growth_runtime.live_research_official_document_authority import (
         build_live_research_controlled_private_page_scope_v1,
@@ -255,6 +256,7 @@ def _study(
         portfolio_scope = build_live_research_controlled_private_page_scope_v1(
             allowed_regions=("CN-JS",),
             allowed_account_types=("电动工具整机厂",),
+            monetary_cost_limit_micros=controlled_research_budget_micros,
         )
         official_cycle = dict(portfolio_scope["official_research_cycle"])
     else:
@@ -709,11 +711,33 @@ def _study(
         multiround_authority_document=multiround_authority_document,
         multiround_authority_hash=multiround_authority_hash,
         initial_query_strategy_hash=HASH_A,
-        budget_limit_micros=(0 if exact_two_rounds or controlled_private_page else 10_000_000),
+        budget_limit_micros=(
+            controlled_research_budget_micros
+            if controlled_private_page
+            else (0 if exact_two_rounds else 10_000_000)
+        ),
         admitted_at=now,
         expires_at=now + timedelta(days=3),
     )
     return study, scheduled_for
+
+
+def test_controlled_private_page_study_uses_separate_research_budget() -> None:
+    organization = _organization("controlled-private-page-research-budget")
+    _binding(organization)
+    now = timezone.now()
+
+    study, _scheduled_for = _study(
+        organization,
+        now=now,
+        controlled_private_page=True,
+        controlled_research_budget_micros=2_000_000,
+    )
+
+    assert study.budget_limit_micros == 2_000_000
+    assert study.mandate.total_budget == 0
+    assert study.mandate.allowed_channels == []
+    assert study.mandate.daily_delivery_limit == 0
 
 
 def _query(study, *, source_id: str, now, cursor=None):
