@@ -24,6 +24,7 @@ RUN uv run playwright install --with-deps chromium \
     && chmod -R a+rX /ms-playwright
 
 COPY --chown=showra-growth:showra-growth services/growth_api/ ./
+RUN chown -R showra-growth:showra-growth /app/services/growth_api
 
 USER showra-growth
 RUN uv sync --frozen --no-dev \
