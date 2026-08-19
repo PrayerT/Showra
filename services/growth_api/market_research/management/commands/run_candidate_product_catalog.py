@@ -15,6 +15,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 from growth_runtime.spu_selection import generate_spu_selection
 from market_research.models import LiveShadowStudy, SearchCandidateObservation
@@ -23,6 +24,7 @@ from portfolio.http_gateway import catalog_portfolio_gateway_from_settings
 from portfolio.models import ProductSnapshot
 from providers.catalog_showra_page import catalog_showra_page_provider_from_settings
 from providers.contracts import ExecutionMode, ProductCatalogCreateRequest
+from team_runtime.models import TeamRun
 
 
 def _uuid(value, *, field_name):
@@ -68,9 +70,11 @@ class Command(BaseCommand):
         ).first()
         if study is None:
             raise CommandError("STUDY_NOT_FOUND")
-        product = ProductSnapshot.objects.select_related(
-            "portfolio_snapshot__catalog_organization_link"
-        ).filter(id=study.product_snapshot_id, organization_id=organization_uuid).first()
+        product = (
+            ProductSnapshot.objects.select_related("portfolio_snapshot__catalog_organization_link")
+            .filter(id=study.product_snapshot_id, organization_id=organization_uuid)
+            .first()
+        )
         if product is None:
             raise CommandError("STUDY_HAS_NO_FROZEN_SPU")
         catalog_organization_id = str(
@@ -86,16 +90,13 @@ class Command(BaseCommand):
             )
         )
         active_products = tuple(
-            item for item in index.products
-            if item.status is CatalogPublicationStatus.PUBLISHED
+            item for item in index.products if item.status is CatalogPublicationStatus.PUBLISHED
         )
         if not active_products:
             raise CommandError("NO_ACTIVE_PRODUCTS")
 
         scope = (
-            study.research_scope_document
-            if isinstance(study.research_scope_document, dict)
-            else {}
+            study.research_scope_document if isinstance(study.research_scope_document, dict) else {}
         )
         selection = generate_spu_selection(
             {
@@ -114,8 +115,10 @@ class Command(BaseCommand):
         snapshot_ids = tuple(selection["selected_snapshot_ids"])
         if not snapshot_ids:
             frozen_ref = str(scope.get("product_snapshot_ref") or "").strip()
-            snapshot_ids = (frozen_ref,) if frozen_ref else tuple(
-                str(item.snapshot_id) for item in active_products
+            snapshot_ids = (
+                (frozen_ref,)
+                if frozen_ref
+                else tuple(str(item.snapshot_id) for item in active_products)
             )
         if not snapshot_ids:
             raise CommandError("SPU_SELECTION_EMPTY")
@@ -163,4 +166,35 @@ class Command(BaseCommand):
             "customer_side_effect_count": 0,
             "provider_send_count": 0,
         }
+        with transaction.atomic():
+            team_run = TeamRun.objects.select_for_update().get(
+                id=study.portfolio_snapshot.team_run_id,
+                organization_id=organization_uuid,
+                execution_mode=ExecutionMode.LIVE,
+                simulation=False,
+            )
+            result_refs = list(
+                dict.fromkeys(
+                    (
+                        *team_run.result_refs,
+                        f"product-catalog-candidate:{candidate.id}",
+                        f"product-catalog-page-version:{result.page_version_id}",
+                        f"product-catalog-preview:{result.controlled_preview_ref}",
+                    )
+                )
+            )
+            usage = dict(team_run.usage) if isinstance(team_run.usage, dict) else {}
+            usage.update(
+                {
+                    "product_catalog_count": sum(
+                        1 for ref in result_refs if ref.startswith("product-catalog-page-version:")
+                    ),
+                    "provider_send_count": 0,
+                    "customer_side_effect_count": 0,
+                }
+            )
+            team_run.result_refs = result_refs
+            team_run.usage = usage
+            team_run.full_clean()
+            team_run.save(update_fields=["result_refs", "usage", "updated_at"])
         self.stdout.write(json.dumps(payload, ensure_ascii=False, sort_keys=True))

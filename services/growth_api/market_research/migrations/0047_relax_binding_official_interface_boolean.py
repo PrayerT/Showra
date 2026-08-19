@@ -58,7 +58,6 @@ def install_relaxed_binding_admission(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("market_research", "0046_alter_searchproviderbinding_access_method_and_more"),
     ]

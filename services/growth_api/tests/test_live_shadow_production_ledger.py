@@ -241,18 +241,54 @@ def _admission(
     *,
     request_limit_per_minute: int = 2,
     max_cost_micros_per_request: int = 1_000,
+    max_source_fetches: int = 0,
 ):
+    scope_key = "public-read" if max_source_fetches else "search"
     return issue_search_provider_admission(
         organization_id=organization.id,
         provider_binding_id=binding.id,
-        admission_key=f"admission:{organization.slug}:search:v1",
+        admission_key=f"admission:{organization.slug}:{scope_key}:v1",
         issuer_id="platform-policy-authority-v1",
         expires_at=timezone.now() + timedelta(days=1),
         request_limit_per_minute=request_limit_per_minute,
         cost_limit_micros_per_minute=(max_cost_micros_per_request * request_limit_per_minute),
         max_cost_micros_per_request=max_cost_micros_per_request,
+        max_source_fetches=max_source_fetches,
         reservation_ttl_seconds=30,
     )
+
+
+def test_provider_admission_can_freeze_bounded_public_read_capacity() -> None:
+    organization = _organization("public-read-provider-admission")
+    binding = _binding(organization)
+
+    admission = _admission(
+        organization,
+        binding,
+        max_source_fetches=3,
+    )
+
+    assert admission.operation_scope == "PUBLIC_READ"
+    assert admission.max_source_fetches == 3
+    assert admission.admission_document["operation_scope"] == "PUBLIC_READ"
+    assert admission.admission_document["max_source_fetches"] == 3
+
+
+def test_provider_admission_rejects_public_read_for_non_fetch_binding() -> None:
+    organization = _organization("public-read-non-fetch-binding")
+    binding = _binding(organization)
+    binding.__class__.objects.filter(id=binding.id).update(supports_fetch=False)
+    binding.refresh_from_db()
+
+    with pytest.raises(
+        MarketResearchConflict,
+        match="SEARCH_PROVIDER_NOT_ADMISSIBLE_READ_ONLY",
+    ):
+        _admission(
+            organization,
+            binding,
+            max_source_fetches=1,
+        )
 
 
 def _production_graph(slug: str):
@@ -343,7 +379,7 @@ def test_quota_window_without_dispatch_headroom_has_zero_ledger_allocation(
     assert study.charged_cost_micros == 0
 
 
-def test_production_search_reserve_succeeds_but_legacy_start_is_hard_blocked() -> None:
+def test_production_search_reserve_succeeds_but_legacy_start_is_disabled() -> None:
     organization, binding, _study_row, run, admission = _production_graph("production-ledger-shape")
 
     attempt, grant = _reserve_production_search_attempt(
@@ -370,7 +406,7 @@ def test_production_search_reserve_succeeds_but_legacy_start_is_hard_blocked() -
 
     with pytest.raises(
         MarketResearchConflict,
-        match="LEGACY_PRODUCTION_SEARCH_START_HARD_BLOCKED_USE_V2",
+        match="LEGACY_PRODUCTION_SEARCH_START_DISABLED_USE_V2",
     ):
         begin_production_search_attempt(
             organization_id=organization.id,
@@ -522,7 +558,7 @@ def _port_fixture():
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
-async def test_postgres_no_socket_port_reserves_but_begin_is_hard_blocked() -> None:
+async def test_postgres_no_socket_port_reserves_but_begin_is_disabled() -> None:
     _wait_for_dispatch_headroom()
     organization, port, _network, run_input = await sync_to_async(
         _port_fixture,
@@ -540,7 +576,7 @@ async def test_postgres_no_socket_port_reserves_but_begin_is_hard_blocked() -> N
     )
     with pytest.raises(
         MarketResearchConflict,
-        match="LEGACY_PRODUCTION_SEARCH_START_HARD_BLOCKED_USE_V2",
+        match="LEGACY_PRODUCTION_SEARCH_START_DISABLED_USE_V2",
     ):
         await port.begin_search_attempt(
             LiveShadowBeginSearchAttemptRequestV1(

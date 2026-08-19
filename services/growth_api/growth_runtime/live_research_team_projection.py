@@ -1146,6 +1146,7 @@ class DjangoLiveResearchAgentInputProjectionServiceV2(LiveResearchAgentInputProj
                     entry.source_id
                     for entry in select_research_sources(
                         industry=hypothesis.downstream_industry,
+                        organization_id=str(mandate.organization_id),
                     )
                     if entry.source_id
                     in {

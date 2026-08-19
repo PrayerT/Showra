@@ -373,9 +373,7 @@ def resolve_downstream_candidate_factory(
             organization_id=organization_id,
             search_term=search_term,
         )
-    raise RuntimeError(
-        f"DOWNSTREAM_CANDIDATE_FACTORY_NOT_REGISTERED:{selected.source_id}"
-    )
+    raise RuntimeError(f"DOWNSTREAM_CANDIDATE_FACTORY_NOT_REGISTERED:{selected.source_id}")
 
 
 __all__ = [

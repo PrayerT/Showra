@@ -225,10 +225,10 @@ def test_postgres_live_shadow_tables_have_exact_rls_and_privilege_matrix() -> No
         cursor.execute("SELECT count(*) FROM market_research_searchproviderbinding")
 
 
-def test_postgres_result_rows_are_hard_blocked_without_verifiable_transfer_receipt() -> None:
+def test_postgres_result_rows_are_rejected_without_verifiable_transfer_receipt() -> None:
     _require_postgresql()
     organization, _binding, _study, _run, _admission, attempt, _grant = _exact_graph(
-        "market-postgres-result-hard-block"
+        "market-postgres-result-rejected"
     )
     issued = _tenant_capability(organization, operation_ref=attempt.operation_key)
     with (

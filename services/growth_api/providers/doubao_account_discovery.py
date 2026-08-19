@@ -21,7 +21,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from pydantic import ValidationError
@@ -69,6 +68,7 @@ from .pii_safety import (
     contains_personal_data,
     is_valid_cn_unified_social_credit_code,
 )
+from .public_web_source_fetch import PUBLIC_WEB_FETCH_TERMS_HASH
 
 DOUBAO_ACCOUNT_DISCOVERY_TERMS_URI = "https://www.volcengine.com/article/38309"
 
@@ -88,9 +88,7 @@ _LEGAL_NAME_PREFIX = re.compile(
 # "CA498柴油机是道依茨一汽(大连)柴油机有限公司").  Strip a leading fragment that
 # ends in a sentence separator, but only when it is long enough to be a fragment
 # (≥4 chars), so region-prefixed names like 如皋/如东/江苏如通 stay intact.
-_LEGAL_NAME_FRAGMENT_PREFIX = re.compile(
-    r"^[\u4e00-\u9fffA-Za-z0-9（）()·&\-]{4,60}[如是为]"
-)
+_LEGAL_NAME_FRAGMENT_PREFIX = re.compile(r"^[\u4e00-\u9fffA-Za-z0-9（）()·&\-]{4,60}[如是为]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -599,7 +597,7 @@ class DoubaoAccountDiscoveryProvider:
         legal_name = self._legal_name_hint(title=title, snippet=snippet)
         if legal_name is None:
             return None, "LEGAL_ENTITY_IDENTITY_HINT_MISSING"
-        source_uri = self._public_origin(source_locator)
+        source_uri = source_locator
         source_locator_receipt = self._source_locator_receipt(
             source_locator,
             privacy_scope_ref=product_snapshot_ref,
@@ -623,7 +621,7 @@ class DoubaoAccountDiscoveryProvider:
         product_snapshot_ref: str,
     ) -> dict[str, object]:
         source_locator = require_safe_source_url(raw.get("url"))
-        source_uri = self._public_origin(source_locator) if source_locator else None
+        source_uri = source_locator
         source_locator_receipt = (
             self._source_locator_receipt(
                 source_locator,
@@ -701,9 +699,12 @@ class DoubaoAccountDiscoveryProvider:
             "document_id": document_id,
             "source_uri": item.source_uri,
             "source_locator_receipt": item.source_locator_receipt,
-            "authorization_basis": DataAuthorizationBasis.AUTHORIZED_COMMERCIAL,
-            "access_method": LiveSourceAccessMethod.AUTHORIZED_COMMERCIAL_API,
-            "terms_content_hash": self._capabilities.source_policies[0].terms_content_hash,
+            # The discovery call itself uses an authorized search API, while
+            # this source ref identifies the independently fetchable public
+            # company page returned by that API.
+            "authorization_basis": DataAuthorizationBasis.PUBLIC_CORPORATE,
+            "access_method": LiveSourceAccessMethod.PUBLIC_WEB,
+            "terms_content_hash": PUBLIC_WEB_FETCH_TERMS_HASH,
             "published_at": None,
             "expires_at": None,
             "captured_at": captured_at,
@@ -752,11 +753,6 @@ class DoubaoAccountDiscoveryProvider:
         digest = str(values["search_metadata_hash"]).removeprefix("sha256:")[:24]
         tag = self._b64(hmac.new(self._hmac_key, encoded, hashlib.sha256).digest())
         return f"dbso1:{digest}:{tag}"
-
-    @staticmethod
-    def _public_origin(source_locator: str) -> str:
-        parsed = urlsplit(source_locator)
-        return urlunsplit(("https", parsed.netloc, "/", "", ""))
 
     def _source_locator_receipt(
         self,

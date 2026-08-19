@@ -1,7 +1,7 @@
 """P2-2 acceptance: account discovery exact-operation ledger and persistence.
 
 Covers the frozen operation discriminator on SearchAttempt, the discovery
-control-plane dispatch, loader hard-blocks, and the discovery commit sink that
+control-plane dispatch, loader operation separation, and the discovery commit sink that
 persists permanently UNVERIFIED candidates without any Journey/Delivery
 side effects.  Buyer-evidence (V1) behaviour must be untouched.
 """
@@ -696,7 +696,7 @@ def test_production_account_discovery_reserve_freezes_discovery_request() -> Non
     assert run.status == SearchRunStatus.RUNNING
 
 
-def test_search_loader_hard_blocks_discovery_attempt() -> None:
+def test_search_loader_rejects_discovery_attempt() -> None:
     organization, _binding_row, _study_row, run, _admission_row = _production_discovery_graph(
         "loader-block-discovery"
     )
@@ -712,7 +712,7 @@ def test_search_loader_hard_blocks_discovery_attempt() -> None:
         )
 
 
-def test_discovery_loader_hard_blocks_search_attempt() -> None:
+def test_discovery_loader_rejects_search_attempt() -> None:
     _require_production_dispatch()
     organization = _organization("loader-block-search")
     binding = _discovery_binding(organization)

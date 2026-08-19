@@ -471,7 +471,7 @@ class SourceFetchRoutePolicyV2(StrictProviderDTO):
 
 
 class SourceFetchProviderConfigV2(StrictProviderDTO):
-    """Transport/provenance-only capabilities for allowlisted public PDFs.
+    """Transport/provenance-only capabilities for allowlisted public documents.
 
     The allowlist proves which network route the adapter was configured to
     use.  It does not prove that the host owns a business, that a PDF was
@@ -496,7 +496,7 @@ class SourceFetchProviderConfigV2(StrictProviderDTO):
     network_policy_hash: ContentHash
     policy_state: SourcePolicyState
     routes: tuple[SourceFetchRoutePolicyV2, ...] = Field(min_length=1, max_length=32)
-    allowed_media_types: tuple[Literal["application/pdf"], ...] = ("application/pdf",)
+    allowed_media_types: tuple[Literal["application/pdf", "text/html"], ...] = ("application/pdf",)
     requires_login: Literal[False] = False
     requires_captcha: Literal[False] = False
     accepts_cookies: Literal[False] = False
@@ -556,9 +556,11 @@ class SourceFetchProviderConfigV2(StrictProviderDTO):
         return values
 
     @model_validator(mode="after")
-    def only_pdf_and_no_semantic_capability(self) -> SourceFetchProviderConfigV2:
-        if self.allowed_media_types != ("application/pdf",):
-            raise ValueError("V2 official-document transport admits only application/pdf")
+    def bounded_documents_and_no_semantic_capability(self) -> SourceFetchProviderConfigV2:
+        if not self.allowed_media_types or self.allowed_media_types != tuple(
+            sorted(set(self.allowed_media_types))
+        ):
+            raise ValueError("V2 document media types must be unique and sorted")
         if self.max_projection_pages > self.max_pdf_pages:
             raise ValueError("projection page limit cannot exceed the PDF page limit")
         return self
@@ -648,7 +650,7 @@ class SourceFetchSnapshotV2(StrictProviderDTO):
     execution_mode: Literal[ExecutionMode.LIVE] = ExecutionMode.LIVE
     scenario_id: Literal[None] = None
     evidence_level: Literal["ADAPTER_FETCH_PROVENANCE_ONLY"] = ADAPTER_FETCH_PROVENANCE_ONLY
-    media_type: Literal["application/pdf"] = "application/pdf"
+    media_type: Literal["application/pdf", "text/html"] = "application/pdf"
     authorization_basis: Literal[DataAuthorizationBasis.PUBLIC_CORPORATE] = (
         DataAuthorizationBasis.PUBLIC_CORPORATE
     )
@@ -738,14 +740,23 @@ class SourceFetchSnapshotV2(StrictProviderDTO):
             raise ValueError("transport/provenance receipts cannot grant semantic facts")
         required_reasons = {
             "ADAPTER_RECEIPT_NOT_UPSTREAM_SIGNATURE",
-            "PDF_TEXT_PROJECTION_NOT_RENDER_VERIFIED",
             "PUBLISHER_IDENTITY_UNVERIFIED",
             "SEMANTIC_EXTRACTION_UNVERIFIED",
             "TRANSPORT_PROVENANCE_ONLY",
         }
+        projection_reason = (
+            "PDF_TEXT_PROJECTION_NOT_RENDER_VERIFIED"
+            if self.media_type == "application/pdf"
+            else "HTML_TEXT_PROJECTION_NOT_RENDER_VERIFIED"
+        )
+        required_reasons.add(projection_reason)
         if not required_reasons.issubset(self.reason_codes):
             raise ValueError("transport/provenance receipt is missing non-grant reasons")
-        truncated_reason = "PDF_TEXT_PROJECTION_TRUNCATED"
+        truncated_reason = (
+            "PDF_TEXT_PROJECTION_TRUNCATED"
+            if self.media_type == "application/pdf"
+            else "HTML_TEXT_PROJECTION_TRUNCATED"
+        )
         if self.projection_truncated != (truncated_reason in self.reason_codes):
             raise ValueError("projection truncation flag and reason code disagree")
         exact_reasons = required_reasons | (

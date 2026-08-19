@@ -1860,10 +1860,6 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             role_input=role_input,
             proposal=request.proposal,
         )
-        self._persist_source_proposals(
-            graph=graph,
-            proposal=request.proposal,
-        )
         predecessor_artifacts = self._load_predecessor_objects(graph, request)
         if work_item.status != TeamWorkItemStatus.RUNNING or work_item.attempt_count != 1:
             _fail(
@@ -1996,6 +1992,14 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             role_input=role_input,
             proposal=request.proposal,
         )
+        if (
+            isinstance(request.proposal, QueryPlanRiskReviewV2)
+            and request.proposal.decision is QueryPlanRiskDecisionV2.ALLOW
+        ):
+            self._persist_source_proposals(
+                graph=graph,
+                proposal=role_input.query_plan,
+            )
         artifact_id = _uuid_ref(request.artifact_ref, prefix="agent-artifact", field="artifact_ref")
         try:
             artifact = AgentArtifact.objects.get(
@@ -4926,14 +4930,11 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             == ("PILOT_FETCH_VERIFIED_OFFICIAL_EVIDENCE_READY",)
         )
         evidence_search_run_refs = tuple(
-            dict.fromkeys(
-                bundle.evidence_index.search_run_ref for bundle in evidence_bundles_tuple
-            )
+            dict.fromkeys(bundle.evidence_index.search_run_ref for bundle in evidence_bundles_tuple)
         )
         evidence_candidate_refs = tuple(
             dict.fromkeys(
-                bundle.evidence_index.candidate_observation_ref
-                for bundle in evidence_bundles_tuple
+                bundle.evidence_index.candidate_observation_ref for bundle in evidence_bundles_tuple
             )
         )
         receipt = LiveResearchSearchStageReceiptV2(
@@ -7335,7 +7336,9 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
         )
         from market_research.services import record_research_source_admission
 
-        admitted_source_ids = frozenset(list_research_source_ids())
+        admitted_source_ids = frozenset(
+            list_research_source_ids(organization_id=str(graph.organization.id))
+        )
         for source_proposal in proposal.source_proposals:
             admission = admit_research_source_proposal(
                 source_proposal,
@@ -7592,7 +7595,9 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                     list_research_source_ids,
                 )
 
-                admitted_source_ids = frozenset(list_research_source_ids())
+                admitted_source_ids = frozenset(
+                    list_research_source_ids(organization_id=str(graph.organization.id))
+                )
                 for source_proposal in proposal.source_proposals:
                     admission = admit_research_source_proposal(
                         source_proposal,

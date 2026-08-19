@@ -244,9 +244,7 @@ def test_build_doubao_cninfo_refetch_providers_builds(monkeypatch) -> None:
     )
     monkeypatch.setenv("GROWTH_LIVE_SEARCH_RECEIPT_HMAC_KEY", "a" * 32)
     monkeypatch.setenv("GROWTH_LIVE_CNINFO_SOURCE_FETCH_RECEIPT_HMAC_KEY", "b" * 32)
-    lookup, fetch = build_doubao_cninfo_refetch_providers_v1(
-        source_fetch_authority=authority
-    )
+    lookup, fetch = build_doubao_cninfo_refetch_providers_v1(source_fetch_authority=authority)
     assert lookup is not None
     config = fetch.capabilities()
     assert config.max_response_bytes == 5_000_000

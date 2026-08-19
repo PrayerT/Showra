@@ -8,10 +8,10 @@ PostgreSQL broker 形态下执行，产出 ``UNVERIFIED`` 候选落账本。
 
 边界（与 slice-7-live-shadow-foundation.md 一致）：
 
-- 默认未启用：``GROWTH_LIVE_SEARCH_PROVIDER`` 未配置时，绑定/轮次均显式失败
-  （fail-closed），真实网络保持 HARD-BLOCK。
-- 本模块是控制面+网络执行合一（demo 形态）；``LIVE_SHADOW_PRODUCTION_NETWORK_
-  HARD_BLOCKED_V1`` 与 live_shadow 三 Worker 的 Network port 白名单未触碰。
+- 默认未配置：``GROWTH_LIVE_SEARCH_PROVIDER`` 未配置时，绑定/轮次均显式报告 Provider 缺失，
+  不回退到 simulation 或 fixture。
+- 本模块是控制面+网络执行合一（demo 形态）；只允许已配置的只读公开网页 Search Provider，
+  不注册发送能力。
 - 不产生任何外发（无邮件/消息/表单）；只读搜索，candidate 一律 UNVERIFIED。
 - ``transport`` 参数仅供测试注入（``httpx.MockTransport``）；测试不产生真实调用。
 """
@@ -99,7 +99,7 @@ def _require_provider_enabled() -> None:
     from providers.dashscope_loader import live_search_provider_name
 
     if not live_search_provider_name():
-        raise ProductionPilotError("GROWTH_LIVE_SEARCH_PROVIDER 未启用；真实搜索保持 HARD-BLOCK")
+        raise ProductionPilotError("GROWTH_LIVE_SEARCH_PROVIDER 未配置；当前部署无法执行真实搜索")
 
 
 def _now() -> datetime:

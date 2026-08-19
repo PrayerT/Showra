@@ -78,7 +78,7 @@ def test_discover_and_verify_receipt_roundtrip():
     # 同行粉末冶金被过滤，只剩济南元懿液压。
     assert page.accepted_hit_count == 1
     assert page.observations[0].legal_name_hint == "济南元懿液压设备有限公司"
-    assert page.observations[0].source_refs[0].source_uri == "https://qiye.gongchang.com/"
+    assert page.observations[0].source_refs[0].source_uri == "https://qiye.gongchang.com/jinanyy/"
     assert provider.verify_account_discovery_receipt_v2(page) is True
 
 

@@ -10,6 +10,7 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer
 
+import growth_runtime.live_shadow_runtime as live_shadow_runtime
 from growth_runtime.live_shadow_activities import InMemoryLiveShadowRuntimePortV1
 from growth_runtime.live_shadow_contracts import (
     LiveShadowControlCommandV1,
@@ -27,7 +28,6 @@ from growth_runtime.live_shadow_runtime import (
     LIVE_SHADOW_ACTIVITY_ALLOWLIST_V1,
     LIVE_SHADOW_LEDGER_ACTIVITY_ALLOWLIST_V1,
     LIVE_SHADOW_NETWORK_ACTIVITY_ALLOWLIST_V1,
-    LIVE_SHADOW_PRODUCTION_NETWORK_HARD_BLOCKED_V1,
     assert_live_shadow_activity_allowlist,
     build_live_shadow_network_worker,
     build_live_shadow_worker,
@@ -153,7 +153,6 @@ def test_live_shadow_contract_and_activity_allowlist_are_fail_closed() -> None:
         == 3
     )
     assert LIVE_SHADOW_TASK_QUEUE_V1 == LIVE_SHADOW_WORKFLOW_TASK_QUEUE_V1
-    assert LIVE_SHADOW_PRODUCTION_NETWORK_HARD_BLOCKED_V1
     assert not any(
         forbidden in name.casefold()
         for name in LIVE_SHADOW_ACTIVITY_ALLOWLIST_V1
@@ -193,8 +192,38 @@ def test_live_shadow_contract_and_activity_allowlist_are_fail_closed() -> None:
         LiveShadowRoundInputV1.model_validate(
             {**_round_input(run_input).model_dump(), "cost_limit_microunits": -1}
         )
-    with pytest.raises(RuntimeError, match="production network is hard-blocked"):
+    with pytest.raises(RuntimeError, match="customer_side_effects=False"):
         build_live_shadow_network_worker(object(), port=object())  # type: ignore[arg-type]
+
+
+def test_network_worker_accepts_declared_public_web_read_only_port(monkeypatch) -> None:
+    class _PublicWebReadOnlyPort:
+        customer_side_effects = False
+        public_web_read_only = True
+
+        async def execute_search(self, request, **kwargs):
+            del request, kwargs
+            raise AssertionError("worker construction must not execute Search")
+
+        async def fetch_source(self, request, **kwargs):
+            del request, kwargs
+            raise AssertionError("worker construction must not execute SourceFetch")
+
+    captured: dict[str, object] = {}
+
+    def _worker(client, **kwargs):
+        captured["client"] = client
+        captured.update(kwargs)
+        return captured
+
+    monkeypatch.setattr(live_shadow_runtime, "Worker", _worker)
+    client = object()
+    worker = build_live_shadow_network_worker(client, port=_PublicWebReadOnlyPort())
+
+    assert worker is captured
+    assert captured["client"] is client
+    assert captured["task_queue"] == LIVE_SHADOW_NETWORK_TASK_QUEUE_V1
+    assert len(captured["activities"]) == 2
 
 
 @pytest.mark.asyncio

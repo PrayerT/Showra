@@ -19,6 +19,7 @@ from .models import (
     TeamRun,
     TeamWorkItem,
 )
+from .pilot_checkpoint import build_pilot_checkpoint_projection
 from .selectors import (
     get_artifact,
     get_artifact_lineage,
@@ -106,6 +107,45 @@ class TeamRunDetailView(OrganizationAPIView):
             team_run_id=team_run_id,
         )
         return Response(TeamRunSerializer(team_run).data)
+
+
+class TeamRunPilotCheckpointView(OrganizationAPIView):
+    def get(self, request, team_run_id):
+        team_run = _get_or_not_found(
+            get_team_run,
+            organization_id=request.organization.id,
+            team_run_id=team_run_id,
+        )
+        return Response(build_pilot_checkpoint_projection(team_run=team_run))
+
+    def post(self, request, team_run_id):
+        _require_operator(request)
+        if request.data:
+            raise serializers.ValidationError("此操作不接受请求字段。")
+        require_idempotency_key(request)
+        team_run = _get_or_not_found(
+            get_team_run,
+            organization_id=request.organization.id,
+            team_run_id=team_run_id,
+        )
+        if team_run.execution_mode != "LIVE" or team_run.simulation:
+            raise serializers.ValidationError("只有 LIVE 零外发运行可以生成甲方检查点。")
+        from .tasks import materialize_pilot_checkpoint_task
+
+        materialize_pilot_checkpoint_task.delay(
+            str(request.organization.id),
+            str(team_run.id),
+            retry_partial=True,
+        )
+        return Response(
+            {
+                "status": "ACCEPTED",
+                "team_run_id": str(team_run.id),
+                "provider_send_count": 0,
+                "customer_side_effect_count": 0,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
 
 
 class TeamRunTimelineView(OrganizationAPIView):

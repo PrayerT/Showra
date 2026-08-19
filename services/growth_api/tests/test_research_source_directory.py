@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
+from django.core.management import call_command
 
 from market_research.research_source_directory import (
     B2B_DIRECTORY_SOURCE_ID,
@@ -20,9 +23,21 @@ from market_research.research_source_directory import (
     lookup_research_source,
     select_research_sources,
 )
-from providers.contracts import DataAuthorizationBasis
+from providers.contracts import (
+    DataAuthorizationBasis,
+    ProviderDescriptor,
+    ProviderKind,
+    canonical_sha256,
+)
+from providers.contracts import ExecutionMode as ProviderExecutionMode
 from providers.live_account_discovery_contracts import LiveAccountDiscoverySourceTypeV2
-from providers.live_search_contracts import LiveSourceAccessMethod
+from providers.live_search_contracts import (
+    LiveEvidenceLevel,
+    LiveSearchCapabilitiesV1,
+    LiveSourceAccessMethod,
+    LiveSourcePolicyV1,
+)
+from providers.registry import ProviderRegistry, RegistryPurpose
 
 
 def test_directory_has_unique_admitted_sources() -> None:
@@ -122,6 +137,7 @@ def test_select_industry_and_type_intersection() -> None:
     assert DOUBAO_WEB_SEARCH_SOURCE_ID in ids
     assert CNINFO_DISCLOSURE_SOURCE_ID not in ids  # 不支持 OFFICIAL_WEBSITE
 
+
 def _proposal(**overrides):
     fields = {
         "proposed_source_id": "industry-directory-auto-parts",
@@ -135,6 +151,86 @@ def _proposal(**overrides):
     }
     fields.update(overrides)
     return ResearchSourceProposalV1(**fields)
+
+
+def _search_provider_registry_snapshot(
+    *,
+    provider_id: str = "generic-public-web-v1",
+    provider_version: str = "adapter-v1",
+    sealed: bool = True,
+    purpose: RegistryPurpose = RegistryPurpose.LIVE_SHADOW_READ_ONLY,
+    live_send_enabled: bool = False,
+    execution_mode: ProviderExecutionMode = ProviderExecutionMode.LIVE,
+):
+    """Build a provider registry snapshot for one LIVE Shadow SEARCH provider."""
+
+    policy = LiveSourcePolicyV1(
+        source_id="dynamic-source",
+        policy_version="policy-v1",
+        access_method=LiveSourceAccessMethod.PUBLIC_WEB,
+        authorization_basis=DataAuthorizationBasis.PUBLIC_CORPORATE,
+        official_or_authorized_interface=False,
+        terms_uri="https://example.test/terms",
+        terms_content_hash=f"sha256:{'a' * 64}",
+        allowed_purposes=("buyer-evidence-research",),
+        prohibited_purposes=("personal-contact-enrichment",),
+        regions=("CN",),
+        languages=("zh-CN",),
+        retention_days=30,
+        max_requests_per_minute=10,
+        max_page_size=20,
+        max_response_bytes=100_000,
+        requires_login=False,
+        requires_captcha=False,
+        upstream_may_return_personal_data=True,
+        persisted_personal_data=False,
+        redaction_policy_version="test-redaction-v1",
+        allowed_evidence_levels=(LiveEvidenceLevel.SEARCH_METADATA_HINT,),
+    )
+    capabilities = LiveSearchCapabilitiesV1(
+        descriptor=ProviderDescriptor(
+            provider_id=provider_id,
+            provider_version=provider_version,
+            provider_kind=ProviderKind.SEARCH,
+            supported_modes=(ProviderExecutionMode.LIVE,),
+            simulation=False,
+            network_access=True,
+            customer_side_effects=False,
+        ),
+        source_policies=(policy,),
+        supports_fetch=False,
+        customer_write_operations=False,
+        response_receipt_key_id="test-search-receipt-key",
+        response_receipt_key_version="v1",
+    )
+
+    class _Provider:
+        def capabilities(self):
+            return capabilities
+
+        def search(self, query):  # pragma: no cover - binding-only test double
+            raise NotImplementedError
+
+        def verify_search_receipt(self, page):  # pragma: no cover - binding-only test double
+            raise NotImplementedError
+
+        def fetch(self, source):  # pragma: no cover - binding-only test double
+            raise NotImplementedError
+
+    registry = ProviderRegistry(
+        execution_mode=execution_mode,
+        live_send_enabled=live_send_enabled,
+        purpose=purpose,
+        network_policy_hash=(
+            canonical_sha256({"contract_version": "test-network-policy-v1"})
+            if purpose is RegistryPurpose.LIVE_SHADOW_READ_ONLY
+            else None
+        ),
+    )
+    registry.register_live_search(_Provider())
+    if sealed:
+        return registry.seal()
+    return registry.snapshot()
 
 
 def test_admit_valid_public_web_proposal() -> None:
@@ -193,6 +289,7 @@ def test_registry_admits_and_dedups_proposals() -> None:
     assert duplicate.decision is ResearchSourceAdmissionDecisionV1.REJECT
     assert len(registry.proposed_sources()) == 1
 
+
 @pytest.mark.django_db(transaction=True)
 def test_record_research_source_admission_persists_and_is_idempotent() -> None:
     from market_research.models import ResearchSourceAdmission
@@ -221,3 +318,251 @@ def test_record_research_source_admission_persists_and_is_idempotent() -> None:
     assert record.customer_side_effects is False
 
 
+@pytest.mark.django_db(transaction=True)
+def test_tenant_directory_includes_only_provider_bound_admissions() -> None:
+    from market_research.services import (
+        bind_research_source_provider,
+        record_research_source_admission,
+    )
+    from tests.test_market_research_ledger import _organization
+
+    organization = _organization("research-source-dynamic-directory")
+    proposal = _proposal()
+    record_research_source_admission(
+        organization_id=str(organization.id),
+        proposal=proposal,
+    )
+
+    # 未绑定 Provider 前不能进入可执行租户目录。
+    ids = list_research_source_ids(organization_id=str(organization.id))
+    assert proposal.proposed_source_id not in ids
+
+    bound = bind_research_source_provider(
+        organization_id=str(organization.id),
+        proposed_source_id=proposal.proposed_source_id,
+        provider_id="generic-public-web-v1",
+        provider_registry_snapshot=_search_provider_registry_snapshot(),
+    )
+    assert bound.provider_id == "generic-public-web-v1"
+
+    ids = list_research_source_ids(organization_id=str(organization.id))
+    assert proposal.proposed_source_id in ids
+    entry = lookup_research_source(
+        proposal.proposed_source_id,
+        organization_id=str(organization.id),
+    )
+    assert entry.provider_id == "generic-public-web-v1"
+    assert entry.access_method is LiveSourceAccessMethod.PUBLIC_WEB
+    assert entry.official_or_authorized_interface is False
+
+
+@pytest.mark.django_db(transaction=True)
+def test_research_source_admission_rejects_hash_conflict() -> None:
+    from market_research.services import (
+        MarketResearchConflict,
+        record_research_source_admission,
+    )
+    from tests.test_market_research_ledger import _organization
+
+    organization = _organization("research-source-hash-conflict")
+    first = record_research_source_admission(
+        organization_id=str(organization.id),
+        proposal=_proposal(),
+    )
+    assert first.proposed_source_id == "industry-directory-auto-parts"
+
+    with pytest.raises(MarketResearchConflict, match="HASH_CONFLICT"):
+        record_research_source_admission(
+            organization_id=str(organization.id),
+            proposal=_proposal(display_name="同名但不同内容"),
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_research_source_provider_binding_is_immutable() -> None:
+    from market_research.services import (
+        MarketResearchConflict,
+        bind_research_source_provider,
+        record_research_source_admission,
+    )
+    from tests.test_market_research_ledger import _organization
+
+    organization = _organization("research-source-provider-rebind")
+    proposal = _proposal()
+    record_research_source_admission(
+        organization_id=str(organization.id),
+        proposal=proposal,
+    )
+    bound = bind_research_source_provider(
+        organization_id=str(organization.id),
+        proposed_source_id=proposal.proposed_source_id,
+        provider_id="provider-a-v1",
+        provider_registry_snapshot=_search_provider_registry_snapshot(
+            provider_id="provider-a-v1",
+        ),
+    )
+    assert bound.provider_id == "provider-a-v1"
+
+    with pytest.raises(MarketResearchConflict, match="ALREADY_BOUND"):
+        bind_research_source_provider(
+            organization_id=str(organization.id),
+            proposed_source_id=proposal.proposed_source_id,
+            provider_id="provider-b-v1",
+            provider_registry_snapshot=_search_provider_registry_snapshot(
+                provider_id="provider-b-v1",
+            ),
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_bind_research_source_provider_command() -> None:
+    from market_research.models import ResearchSourceAdmission
+    from market_research.services import record_research_source_admission
+    from tests.test_market_research_ledger import _organization
+
+    organization = _organization("research-source-bind-command")
+    proposal = _proposal()
+    record_research_source_admission(
+        organization_id=str(organization.id),
+        proposal=proposal,
+    )
+
+    call_command(
+        "bind_research_source_provider",
+        organization_id=str(organization.id),
+        proposed_source_id=proposal.proposed_source_id,
+        provider_id="generic-public-web-v1",
+        registry_snapshot_json=_search_provider_registry_snapshot().model_dump_json(),
+    )
+
+    record = ResearchSourceAdmission.objects.get(organization=organization)
+    assert record.provider_id == "generic-public-web-v1"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_bind_research_source_provider_rejects_unknown_provider() -> None:
+    from market_research.services import (
+        MarketResearchConflict,
+        bind_research_source_provider,
+        record_research_source_admission,
+    )
+    from tests.test_market_research_ledger import _organization
+
+    organization = _organization("research-source-bind-unknown-provider")
+    proposal = _proposal()
+    record_research_source_admission(
+        organization_id=str(organization.id),
+        proposal=proposal,
+    )
+
+    with pytest.raises(MarketResearchConflict, match="NOT_REGISTERED"):
+        bind_research_source_provider(
+            organization_id=str(organization.id),
+            proposed_source_id=proposal.proposed_source_id,
+            provider_id="unregistered-provider-v1",
+            provider_registry_snapshot=_search_provider_registry_snapshot(
+                provider_id="registered-provider-v1",
+            ),
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_bind_research_source_provider_rejects_unsealed_registry() -> None:
+    from market_research.services import (
+        MarketResearchConflict,
+        bind_research_source_provider,
+        record_research_source_admission,
+    )
+    from tests.test_market_research_ledger import _organization
+
+    organization = _organization("research-source-bind-unsealed")
+    proposal = _proposal()
+    record_research_source_admission(
+        organization_id=str(organization.id),
+        proposal=proposal,
+    )
+
+    with pytest.raises(MarketResearchConflict, match="UNSEALED"):
+        bind_research_source_provider(
+            organization_id=str(organization.id),
+            proposed_source_id=proposal.proposed_source_id,
+            provider_id="generic-public-web-v1",
+            provider_registry_snapshot=_search_provider_registry_snapshot(sealed=False),
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_bind_research_source_provider_rejects_non_live_shadow_scope() -> None:
+    from market_research.services import (
+        MarketResearchConflict,
+        bind_research_source_provider,
+        record_research_source_admission,
+    )
+    from tests.test_market_research_ledger import _organization
+
+    organization = _organization("research-source-bind-wrong-scope")
+    proposal = _proposal()
+    record_research_source_admission(
+        organization_id=str(organization.id),
+        proposal=proposal,
+    )
+    snapshot = _search_provider_registry_snapshot().model_copy(
+        update={"registry_purpose": RegistryPurpose.EXECUTION}
+    )
+
+    with pytest.raises(MarketResearchConflict, match="SCOPE_INVALID"):
+        bind_research_source_provider(
+            organization_id=str(organization.id),
+            proposed_source_id=proposal.proposed_source_id,
+            provider_id="generic-public-web-v1",
+            provider_registry_snapshot=snapshot,
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_bind_research_source_provider_rejects_version_mismatch() -> None:
+    from market_research.services import (
+        MarketResearchConflict,
+        bind_research_source_provider,
+        record_research_source_admission,
+    )
+    from tests.test_market_research_ledger import _organization
+
+    organization = _organization("research-source-bind-version-mismatch")
+    proposal = _proposal()
+    record_research_source_admission(
+        organization_id=str(organization.id),
+        proposal=proposal,
+    )
+
+    with pytest.raises(MarketResearchConflict, match="VERSION_MISMATCH"):
+        bind_research_source_provider(
+            organization_id=str(organization.id),
+            proposed_source_id=proposal.proposed_source_id,
+            provider_id="generic-public-web-v1",
+            provider_registry_snapshot=_search_provider_registry_snapshot(),
+            provider_version="adapter-v2",
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_record_research_source_admission_command() -> None:
+    from market_research.models import ResearchSourceAdmission
+    from tests.test_market_research_ledger import _organization
+
+    organization = _organization("research-source-admission-command")
+    proposal = _proposal()
+
+    call_command(
+        "record_research_source_admission",
+        organization_id=str(organization.id),
+        proposal_json=json.dumps(
+            proposal.model_dump(mode="json"),
+            ensure_ascii=False,
+            sort_keys=True,
+        ),
+    )
+
+    record = ResearchSourceAdmission.objects.get(organization=organization)
+    assert record.proposed_source_id == proposal.proposed_source_id
+    assert record.provider_id == ""

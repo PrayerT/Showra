@@ -105,9 +105,7 @@ def test_discover_task_uses_default_candidate_factory(settings, monkeypatch):
     )
     study.refresh_from_db()
 
-    result = runtime_tasks.discover_downstream_targets_task(
-        "齿轮泵", str(organization.id)
-    )
+    result = runtime_tasks.discover_downstream_targets_task("齿轮泵", str(organization.id))
 
     assert result["candidate_count"] == 1
     assert result["enqueued_count"] == 1

@@ -59,7 +59,7 @@ def test_provider_off_by_default(monkeypatch) -> None:
 
 def test_load_without_switch_fails_closed(monkeypatch) -> None:
     _clear_search_env(monkeypatch)
-    with pytest.raises(RuntimeError, match="GROWTH_LIVE_SEARCH_PROVIDER 未启用"):
+    with pytest.raises(RuntimeError, match="GROWTH_LIVE_SEARCH_PROVIDER 未配置"):
         load_dashscope_web_search_provider()
 
 
@@ -123,7 +123,7 @@ def test_optional_regions_and_languages_custom(monkeypatch) -> None:
 def test_execute_real_search_without_switch_fails_closed(monkeypatch) -> None:
     _clear_search_env(monkeypatch)
     request = _execution_request(_provider(lambda _r: _response([])))
-    with pytest.raises(RuntimeError, match="GROWTH_LIVE_SEARCH_PROVIDER 未启用"):
+    with pytest.raises(RuntimeError, match="GROWTH_LIVE_SEARCH_PROVIDER 未配置"):
         execute_real_search(request, transport=httpx.MockTransport(_handler))
 
 

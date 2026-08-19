@@ -980,7 +980,7 @@ def search_provider_binding_fingerprint(binding: SearchProviderBinding) -> str:
 
 
 class SearchProviderAdmission(LiveShadowLedgerModel):
-    """Independent platform permission for one search-only Provider binding."""
+    """Independent platform permission for one bounded read-only Provider binding."""
 
     provider_binding = models.ForeignKey(
         SearchProviderBinding,
@@ -1012,7 +1012,14 @@ class SearchProviderAdmission(LiveShadowLedgerModel):
                 name="market_research_search_admission_key_uniq",
             ),
             models.CheckConstraint(
-                condition=Q(operation_scope="SEARCH_ONLY", max_source_fetches=0),
+                condition=(
+                    Q(operation_scope="SEARCH_ONLY", max_source_fetches=0)
+                    | Q(
+                        operation_scope="PUBLIC_READ",
+                        max_source_fetches__gte=1,
+                        max_source_fetches__lte=5,
+                    )
+                ),
                 name="market_research_search_admission_scope_only",
             ),
             models.CheckConstraint(
@@ -1055,8 +1062,17 @@ class SearchProviderAdmission(LiveShadowLedgerModel):
                 ),
             )
         )
-        if self.operation_scope != "SEARCH_ONLY" or self.max_source_fetches != 0:
-            errors["operation_scope"] = "Production admission is search-only."
+        if not (
+            (self.operation_scope == "SEARCH_ONLY" and self.max_source_fetches == 0)
+            or (
+                self.operation_scope == "PUBLIC_READ"
+                and 1 <= self.max_source_fetches <= 5
+                and self.provider_binding.supports_fetch
+            )
+        ):
+            errors["operation_scope"] = (
+                "Provider admission must be SEARCH_ONLY or a bounded fetch-capable PUBLIC_READ."
+            )
         if self.customer_side_effects or self.customer_write_operations:
             errors["customer_side_effects"] = "Search admission cannot permit writes."
         if self.expires_at <= self.issued_at:
@@ -3965,9 +3981,18 @@ class SourceFetchAttempt(LiveShadowLedgerModel):
             errors["source_ref"] = "Fetch source ref must be frozen on the candidate."
         else:
             try:
+                from providers.live_account_discovery_contracts import (
+                    LiveAccountDiscoverySourceRefV1,
+                )
                 from providers.live_search_contracts import LiveSearchSourceRefV1
 
-                parsed_ref = LiveSearchSourceRefV1.model_validate_json(
+                source_ref_type = (
+                    LiveAccountDiscoverySourceRefV1
+                    if candidate.page_receipt.search_attempt.operation_kind
+                    == SearchOperationKind.ACCOUNT_DISCOVERY
+                    else LiveSearchSourceRefV1
+                )
+                parsed_ref = source_ref_type.model_validate_json(
                     json.dumps(frozen_ref, ensure_ascii=False, allow_nan=False, sort_keys=True)
                 )
             except (TypeError, ValueError):
@@ -9216,7 +9241,9 @@ class ResearchSourceAdmission(LiveShadowLedgerModel):
     )
     display_name = models.CharField(max_length=200)
     source_type = models.CharField(max_length=64)
+    source_types = models.JSONField(default=list)
     access_method = models.CharField(max_length=64)
+    provider_id = models.CharField(max_length=160, blank=True, default="")
     industries = models.JSONField(default=list)
     regions = models.JSONField(default=list)
     terms_uri = models.CharField(max_length=2048, validators=[validate_https_uri])
@@ -9261,6 +9288,22 @@ class ResearchSourceAdmission(LiveShadowLedgerModel):
             "PUBLIC_WEB",
         }:
             errors["access_method"] = "Invalid research source access method."
+        if not isinstance(self.source_types, list) or not self.source_types:
+            errors["source_types"] = "Research source admission must declare source types."
+        elif any(
+            value
+            not in {
+                "OFFICIAL_REGISTRY",
+                "OFFICIAL_WEBSITE",
+                "REGULATORY_DISCLOSURE",
+                "PUBLIC_PROCUREMENT",
+                "INDUSTRY_STANDARD",
+            }
+            for value in self.source_types
+        ):
+            errors["source_types"] = "Research source admission contains an invalid source type."
+        if self.provider_id and not self.provider_id.strip():
+            errors["provider_id"] = "Provider id must be empty or non-blank canonical text."
         errors.update(
             _immutable_errors(
                 self,
@@ -9269,4 +9312,3 @@ class ResearchSourceAdmission(LiveShadowLedgerModel):
         )
         if errors:
             raise ValidationError(errors)
-

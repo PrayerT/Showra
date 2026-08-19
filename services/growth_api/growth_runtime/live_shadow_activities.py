@@ -354,6 +354,8 @@ def _hash(value: str) -> str:
 class InMemoryLiveShadowRuntimePortV1:
     """Deterministic test port with an immutable, signed transfer boundary."""
 
+    customer_side_effects = False
+    public_web_read_only = True
     _TRANSFER_KEY = b"showra-live-shadow-in-memory-transfer-key-v1"
 
     def __init__(

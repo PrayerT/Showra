@@ -6,6 +6,11 @@ durably RUNNING, is passed directly to the allowlisted Provider in memory, and
 appears only inside the isolated staged transfer object.  Canonical
 ``SourceEvidenceSnapshot`` rows deliberately project the origin URI instead.
 
+For allowlisted public HTML, the same receipt commit path also accepts an
+explicit direct-public-read mode whose full URL was frozen on the discovery
+observation.  It keeps every admission, budget, receipt and redaction gate but
+does not require the optional encrypted locator/transfer hardening.
+
 The legacy V1 loader and commit service are not changed by this module.
 """
 
@@ -164,7 +169,12 @@ def _validated_registry_authority(
         or snapshot.execution_mode is not ExecutionMode.LIVE
         or snapshot.live_send_enabled
         or snapshot.network_policy_hash != binding.network_policy_hash
-        or snapshot.source_policy_set_hash != binding.source_policy_set_hash
+        or (
+            snapshot.source_fetch_policy_set_hash
+            if binding.provider_contract_version == "live-source-fetch-contract-v2"
+            else snapshot.source_policy_set_hash
+        )
+        != binding.source_policy_set_hash
         or len(fetch_registrations) != 1
         or fetch_registrations[0].provider_id != config.provider_id
         or fetch_registrations[0].provider_version != config.provider_version
@@ -554,7 +564,8 @@ def commit_source_fetch_receipt_v2(
     staged_result: dict[str, str | int],
     transfer_store: Any,
     receipt_verifier: LiveSourceFetchProviderV2,
-    source_locator_encryption_key: bytes,
+    source_locator_encryption_key: bytes | None,
+    direct_public_read: bool = False,
     actual_cost_micros: int | None = None,
 ) -> SourceEvidenceSnapshot:
     """Verify a signed V2 transfer and project only its frozen origin to DB."""
@@ -621,16 +632,28 @@ def commit_source_fetch_receipt_v2(
         raise MarketResearchScopeError("SOURCE_FETCH_V2_SNAPSHOT_BINDING_MISMATCH")
     if attempt.network_started_at is None or snapshot.captured_at < attempt.network_started_at:
         _fail("SOURCE_FETCH_V2_RECEIPT_PREDATES_NETWORK")
-    try:
-        verify_source_fetch_snapshot_locator_v2(
-            organization_id=organization_uuid,
-            source_fetch_attempt_id=attempt.id,
-            exact_source_uri=snapshot.source_uri,
-            encryption_key=source_locator_encryption_key,
-            captured_at=snapshot.captured_at,
-        )
-    except PersistentSourceLocatorError as error:
-        raise CanonicalSourceFetchV2Conflict(error.code) from None
+    if direct_public_read:
+        if (
+            source_locator_encryption_key is not None
+            or binding.provider_contract_version != "live-source-fetch-contract-v2"
+            or binding.access_method != SourceAccessMethod.PUBLIC_WEB
+            or admission.operation_scope != "PUBLIC_READ"
+            or snapshot.source_uri != frozen_ref.source_uri
+        ):
+            _fail("SOURCE_FETCH_V2_DIRECT_PUBLIC_READ_INVALID")
+    else:
+        if source_locator_encryption_key is None:
+            _fail("SOURCE_FETCH_V2_LOCATOR_KEY_MISSING")
+        try:
+            verify_source_fetch_snapshot_locator_v2(
+                organization_id=organization_uuid,
+                source_fetch_attempt_id=attempt.id,
+                exact_source_uri=snapshot.source_uri,
+                encryption_key=source_locator_encryption_key,
+                captured_at=snapshot.captured_at,
+            )
+        except PersistentSourceLocatorError as error:
+            raise CanonicalSourceFetchV2Conflict(error.code) from None
     try:
         verifier_config = SourceFetchProviderConfigV2.model_validate(
             receipt_verifier.capabilities().model_dump(mode="python")

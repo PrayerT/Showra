@@ -340,7 +340,7 @@ class DjangoPostgresLiveShadowLedgerPortV1:
         request: LiveShadowBeginSearchAttemptRequestV1,
     ) -> SearchAttemptRefV1:
         del request
-        raise MarketResearchConflict("LEGACY_PRODUCTION_SEARCH_START_HARD_BLOCKED_USE_V2")
+        raise MarketResearchConflict("LEGACY_PRODUCTION_SEARCH_START_DISABLED_USE_V2")
 
     async def commit_search_result(
         self,
@@ -348,8 +348,8 @@ class DjangoPostgresLiveShadowLedgerPortV1:
     ) -> SearchReceiptRefV1:
         del request
         raise ApplicationError(
-            "Search result commit is hard-blocked in the no-socket Slice 7A port",
-            type="LiveShadowSearchCommitHardBlocked",
+            "Search result commit is unavailable in the no-socket Slice 7A conformance port",
+            type="LiveShadowSearchCommitUnavailable",
             non_retryable=True,
         )
 
@@ -812,7 +812,9 @@ class DjangoPostgresLiveShadowLedgerPortV1:
 class NoSocketConformanceLiveShadowNetworkPortV1:
     """Fixed failure Provider: validates grant shape and performs zero I/O."""
 
+    customer_side_effects = False
     no_socket = True
+    public_web_read_only = True
     max_source_fetches = 5
 
     async def execute_search(

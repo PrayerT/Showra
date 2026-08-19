@@ -4143,7 +4143,7 @@ BEGIN
                 USING ERRCODE = '23514';
         END IF;
     ELSIF NEW.operation_phase = '{ATTEMPT_RESULT_INGEST}' THEN
-        RAISE EXCEPTION 'ATTEMPT_RESULT_INGEST remains hard blocked'
+        RAISE EXCEPTION 'ATTEMPT_RESULT_INGEST is disabled; use exact commit'
             USING ERRCODE = '42501';
     ELSIF NEW.operation_phase = '{ATTEMPT_RECONCILE}' THEN
         -- Read-only recovery after a lost commit response. RLS grants no DML

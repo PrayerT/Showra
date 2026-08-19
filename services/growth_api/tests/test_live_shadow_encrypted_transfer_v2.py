@@ -2018,7 +2018,7 @@ def test_wrong_token_signature_tenant_and_v1_production_boundary_fail_closed(
         byte_size=staged.request_ref.byte_size,
         object_epoch=staged.request_ref.object_epoch,
     )
-    with pytest.raises(EncryptedTransferError, match="TRANSFER_V1_PRODUCTION_HARD_BLOCKED"):
+    with pytest.raises(EncryptedTransferError, match="TRANSFER_V1_PATH_DISABLED_USE_V2"):
         verify_network_dispatch_binding_for_request_v2(
             request_ref=v1_ref,
             binding=staged.binding,

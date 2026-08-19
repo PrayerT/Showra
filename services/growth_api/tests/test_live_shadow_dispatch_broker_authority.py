@@ -664,10 +664,10 @@ def test_claim_and_issue_database_failures_are_sanitized(monkeypatch) -> None:
         assert raised.value.__context__ is None
 
 
-def test_legacy_production_begin_is_unconditionally_hard_blocked() -> None:
+def test_legacy_production_begin_is_unconditionally_disabled() -> None:
     with pytest.raises(
         MarketResearchConflict,
-        match="LEGACY_PRODUCTION_SEARCH_START_HARD_BLOCKED_USE_V2",
+        match="LEGACY_PRODUCTION_SEARCH_START_DISABLED_USE_V2",
     ):
         services.begin_production_search_attempt(
             organization_id=uuid4(),

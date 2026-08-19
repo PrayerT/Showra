@@ -12,6 +12,7 @@ from growth_runtime.live_research_official_document_authority import (
     resolve_live_research_official_authorities_v1,
 )
 
+from .mandate_auto_expand import AutoExpandBlocked, normalize_auto_expand_policy
 from .models import CompanyGrowthTeam, ExecutionMode, GrowthMandate
 
 
@@ -128,6 +129,7 @@ class GrowthMandateWritableSerializer(RejectUnknownFieldsMixin, serializers.Seri
         min_value=0,
         required=False,
     )
+    auto_expand_policy = serializers.JSONField(required=False)
     effective_from = serializers.DateTimeField(required=False)
     expires_at = serializers.DateTimeField(allow_null=True, required=False)
 
@@ -217,6 +219,15 @@ class GrowthMandateWritableSerializer(RejectUnknownFieldsMixin, serializers.Seri
                         ]
                     }
                 ) from exc
+        if "auto_expand_policy" in attrs:
+            try:
+                attrs["auto_expand_policy"] = normalize_auto_expand_policy(
+                    attrs["auto_expand_policy"]
+                )
+            except AutoExpandBlocked as exc:
+                raise serializers.ValidationError(
+                    {"auto_expand_policy": list(exc.reason_codes)}
+                ) from exc
         effective_from = attrs.get(
             "effective_from",
             getattr(instance, "effective_from", None) or timezone.now(),
@@ -274,6 +285,7 @@ class GrowthMandateReadSerializer(serializers.ModelSerializer):
             "max_active_programs",
             "experiment_budget_cap",
             "program_budget_cap",
+            "auto_expand_policy",
             "effective_from",
             "expires_at",
             "status",

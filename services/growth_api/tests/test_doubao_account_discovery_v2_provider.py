@@ -142,7 +142,7 @@ def test_v2_result_is_unverified_with_legal_name_and_receipt_verifies() -> None:
     assert observation.legal_name_hint == "苏州真实工具制造有限公司"
     assert observation.buyer_signal_type_hint is LiveBuyerSignalType.UNKNOWN
     source = observation.source_refs[0]
-    assert source.source_uri == "https://buyer.example.com/"
+    assert source.source_uri == "https://buyer.example.com/company/profile"
     assert source.source_locator_receipt.startswith("hmac-sha256:")
     assert source.published_at is None and source.expires_at is None
 
@@ -194,8 +194,10 @@ def test_pii_is_redacted_from_serialized_page() -> None:
     with _provider(lambda _req: _response([result])) as provider:
         page = provider.discover_accounts_v2(_request(provider))
     serialized = page.model_dump_json()
-    for forbidden in ("张三", "13800138000", "buyer@example.com", "/company/profile"):
+    for forbidden in ("张三", "13800138000", "buyer@example.com"):
         assert forbidden not in serialized
+    source_url = page.observations[0].source_refs[0].source_uri
+    assert source_url == "https://buyer.example.com/company/profile?ref=public"
 
 
 def test_auth_failure_maps_to_live_provider_error() -> None:

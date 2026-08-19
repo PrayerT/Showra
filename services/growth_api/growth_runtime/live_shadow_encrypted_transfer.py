@@ -2121,10 +2121,10 @@ def verify_network_dispatch_binding_for_request_v2(
     verifier_keyring: NetworkDispatchBindingVerifierKeyringV2,
     now: datetime,
 ) -> NetworkDispatchEnvelopeBindingRefV2:
-    """Fail closed before decrypt/I/O; V1 is no-socket-only and production-blocked."""
+    """Reject the retired V1 route before decrypt/I/O; new work must use V2."""
 
     if not isinstance(request_ref, EncryptedSearchTransferRefV2):
-        raise EncryptedTransferError("TRANSFER_V1_PRODUCTION_HARD_BLOCKED")
+        raise EncryptedTransferError("TRANSFER_V1_PATH_DISABLED_USE_V2")
     validated_now = _validate_now(now)
     try:
         validated_ref = EncryptedSearchTransferRefV2.model_validate_json(
@@ -2167,7 +2167,7 @@ def verify_started_network_dispatch_for_request_v2(
         now=validated_now,
     )
     if not isinstance(request_ref, EncryptedSearchTransferRefV2):
-        raise EncryptedTransferError("TRANSFER_V1_PRODUCTION_HARD_BLOCKED")
+        raise EncryptedTransferError("TRANSFER_V1_PATH_DISABLED_USE_V2")
     lineage = request_ref.lineage
     if (
         validated_start.started_at > validated_now
@@ -5241,7 +5241,7 @@ class AuthorizedEncryptedSearchNetworkV2:
             now=now,
         )
         if not isinstance(request_ref, EncryptedSearchTransferRefV2):
-            raise EncryptedTransferError("TRANSFER_V1_PRODUCTION_HARD_BLOCKED")
+            raise EncryptedTransferError("TRANSFER_V1_PATH_DISABLED_USE_V2")
         try:
             validated_ref = EncryptedSearchTransferRefV2.model_validate_json(
                 request_ref.model_dump_json()
@@ -5533,7 +5533,7 @@ class AuthorizedEncryptedSearchNetworkV2:
         request_ref: EncryptedSearchTransferRefV1 | EncryptedSearchTransferRefV2,
         started_binding: StartedNetworkDispatchBindingEvidenceV2,
     ) -> NetworkDispatchSearchOutcomeV2:
-        """The sole provider owner; LIVE/socket providers remain hard-blocked."""
+        """The sole provider owner for this pinned V2 conformance route."""
 
         admission = self._admit_execution(
             request_ref=request_ref,
@@ -6690,17 +6690,17 @@ class NetworkDispatchOutcomeV3(_StrictTransferDTO):
 
 
 class NetworkDispatchWorkflowPolicyV3(_StrictTransferDTO):
-    """Workflow-owned retry setting; no Network Worker is enabled by this DTO."""
+    """Workflow-owned retry setting for read-only public-web dispatch."""
 
     schema_version: Literal["showra.growth.network-dispatch-workflow-policy.v3"] = (
         "showra.growth.network-dispatch-workflow-policy.v3"
     )
     maximum_attempts: StrictInt = Field(default=1, ge=1, le=1)
-    production_network_hard_blocked: Literal[True] = True
+    public_web_read_only: Literal[True] = True
 
 
 class NetworkDispatchProviderV3(Protocol):
-    """Read-only union Provider shape; this slice supplies no production registration."""
+    """Read-only union Provider shape used by admitted public-web adapters."""
 
     def search(
         self,
@@ -6733,7 +6733,7 @@ def account_discovery_source_policy_set_hash_v3(
 
 @dataclass(frozen=True, slots=True)
 class NetworkDispatchProviderRuntimeV3:
-    """V3 union runtime; only the pinned no-socket implementation is admitted here."""
+    """V3 conformance runtime pinned to its exact read-only implementation."""
 
     binding_manifest: NetworkDispatchSearchProviderBindingManifestV2
     provider: NetworkDispatchProviderV3 = field(repr=False)
@@ -6741,11 +6741,11 @@ class NetworkDispatchProviderRuntimeV3:
         default=None,
         repr=False,
     )
-    production_network_enabled: Literal[False] = False
+    public_web_read_only: Literal[True] = True
 
     def __post_init__(self) -> None:
         if type(self.provider) is not DeterministicNoSocketSearchProviderV1:
-            raise ValueError("V3 production Provider registration remains hard-blocked")
+            raise ValueError("V3 conformance runtime requires its pinned Provider implementation")
         v2_runtime = NetworkDispatchSearchProviderRuntimeV2(
             binding_manifest=self.binding_manifest,
             provider=self.provider,
@@ -6826,11 +6826,11 @@ def _network_dispatch_account_discovery_runtime_pin_v3(
 
 @dataclass(frozen=True, slots=True)
 class NetworkDispatchProviderRegistryV3:
-    """Explicit V3 routes over the already pinned no-socket V2 registry only."""
+    """Explicit V3 conformance routes over the pinned V2 registry."""
 
     registrations: tuple[NetworkDispatchProviderRuntimeV3, ...] = field(repr=False)
     no_socket_registry: NetworkDispatchSearchProviderRegistryV2 = field(repr=False)
-    production_provider_registration_enabled: Literal[False] = False
+    external_provider_registration_supported: Literal[False] = False
     _account_discovery_pins: tuple[tuple[int, int, str | None, int, str], ...] = field(
         init=False,
         repr=False,
@@ -7570,11 +7570,11 @@ class LedgerAuthorizedEncryptedNetworkTransferV3:
 
 
 class AuthorizedEncryptedNetworkV3:
-    """No-socket V3 dispatcher with an enum route and one durable execution claim."""
+    """Read-only V3 conformance dispatcher with one durable execution claim."""
 
     customer_side_effects = False
     database_access = False
-    production_network_hard_blocked = True
+    public_web_read_only = True
 
     def __init__(
         self,

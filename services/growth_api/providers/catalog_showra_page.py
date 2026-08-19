@@ -239,13 +239,9 @@ class CatalogShowraPageProvider:
         """Create one Catalog-native multi-product 产品图册 (zero send)."""
 
         if request.execution_mode is not self._execution_mode:
-            raise input_error(
-                "PAGE_EXECUTION_MODE_MISMATCH", "page request mode is not admitted"
-            )
+            raise input_error("PAGE_EXECUTION_MODE_MISMATCH", "page request mode is not admitted")
         if self._execution_mode is not ExecutionMode.LIVE:
-            raise input_error(
-                "PRODUCT_CATALOG_LIVE_ONLY", "product catalog is LIVE-only"
-            )
+            raise input_error("PRODUCT_CATALOG_LIVE_ONLY", "product catalog is LIVE-only")
         payload = {
             "contract_version": "3.0",
             "execution_mode": "LIVE",

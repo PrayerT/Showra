@@ -254,11 +254,11 @@ def test_round_is_idempotent_on_retry(monkeypatch) -> None:
 def test_round_fails_closed_without_provider_switch(monkeypatch) -> None:
     # 建图需要真实 provider 装载（binding/admission）；图建好后关掉
     # GROWTH_LIVE_SEARCH_PROVIDER，验证 execute 在创建任何 run 之前
-    # fail closed（HARD-BLOCK）。
+    # fail closed（明确报告 Provider 未配置）。
     _set_full_search_env(monkeypatch)
     graph = _pilot_graph(slug="pilot-fail-closed")
     _clear_search_env(monkeypatch)
-    with pytest.raises(ProductionPilotError, match="HARD-BLOCK"):
+    with pytest.raises(ProductionPilotError, match="未配置"):
         execute_production_search_round(
             organization=graph["organization"],
             study=graph["study"],

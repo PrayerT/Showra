@@ -146,6 +146,7 @@ class GrowthMandate(TimeStampedUUIDModel):
     max_active_programs = models.PositiveSmallIntegerField(default=1)
     experiment_budget_cap = models.DecimalField(max_digits=18, decimal_places=2, default=0)
     program_budget_cap = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    auto_expand_policy = models.JSONField(default=dict, blank=True)
 
     effective_from = models.DateTimeField(default=timezone.now)
     expires_at = models.DateTimeField(null=True, blank=True)

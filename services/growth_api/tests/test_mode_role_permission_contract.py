@@ -673,6 +673,11 @@ def test_live_only_health_check_matches_exact_market_research_migration_contract
         qualification_related_migration.TABLE,
         identifier_discovery_migration.IDENTIFIER_TABLE,
         short_name_validation_migration.VALIDATION_TABLE,
+        "market_research_downstreammatchreceipt",
+        "market_research_b2bdirectoryevidence",
+        "market_research_websiteattributionevidence",
+        "market_research_downstreamtargetdispatchintent",
+        "market_research_researchsourceadmission",
     )
     assert set(locator_migration.DENIED_WORKER_ROLES) == {
         "showra_growth_dry_run",

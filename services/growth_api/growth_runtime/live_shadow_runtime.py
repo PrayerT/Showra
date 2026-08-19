@@ -44,7 +44,6 @@ from .live_shadow_names import (
     RESERVE_LIVE_SHADOW_SEARCH_ATTEMPT_ACTIVITY_V1,
     RESERVE_LIVE_SOURCE_FETCH_ATTEMPT_ACTIVITY_V1,
 )
-from .live_shadow_postgres_port import NoSocketConformanceLiveShadowNetworkPortV1
 from .live_shadow_workflows import (
     LiveShadowRoundWorkflowV1,
     LiveShadowSupervisorWorkflowV1,
@@ -81,12 +80,6 @@ LIVE_SHADOW_ACTIVITY_ALLOWLIST_V1 = (
     *LIVE_SHADOW_LEDGER_ACTIVITY_ALLOWLIST_V1,
     *LIVE_SHADOW_NETWORK_ACTIVITY_ALLOWLIST_V1,
 )
-
-# Search results still lack the encrypted, tenant-bound locator sidecar needed
-# to hand a full source URL to SourceFetch without exposing it in Temporal or
-# PostgreSQL.  Until that production transfer store exists, only the
-# socket-free in-memory conformance port may be registered.
-LIVE_SHADOW_PRODUCTION_NETWORK_HARD_BLOCKED_V1 = True
 
 _FORBIDDEN_CAPABILITY_TERMS = (
     "channel",
@@ -238,14 +231,14 @@ def build_live_shadow_network_worker(
 ) -> Worker:
     if task_queue != LIVE_SHADOW_NETWORK_TASK_QUEUE_V1:
         raise ValueError("LIVE Shadow network worker must use its dedicated task queue")
-    if LIVE_SHADOW_PRODUCTION_NETWORK_HARD_BLOCKED_V1 and type(port) not in {
-        InMemoryLiveShadowRuntimePortV1,
-        NoSocketConformanceLiveShadowNetworkPortV1,
-    }:
-        raise RuntimeError(
-            "LIVE Shadow production network is hard-blocked until the signed "
-            "transfer store and source-locator capability path are complete"
-        )
+    if getattr(port, "customer_side_effects", None) is not False:
+        raise RuntimeError("LIVE Shadow network port must declare customer_side_effects=False")
+    if getattr(port, "public_web_read_only", None) is not True:
+        raise RuntimeError("LIVE Shadow network port must declare public_web_read_only=True")
+    if not callable(getattr(port, "execute_search", None)) or not callable(
+        getattr(port, "fetch_source", None)
+    ):
+        raise RuntimeError("LIVE Shadow network port must implement Search and SourceFetch")
     assert_live_shadow_activity_allowlist()
     activities = LiveShadowNetworkActivitiesV1(port)
     resolved_build_id = _resolved_build_id(build_id)

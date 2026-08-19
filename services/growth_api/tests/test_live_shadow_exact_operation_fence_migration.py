@@ -343,7 +343,7 @@ def test_begin_scope_uses_one_association_quota_attempt_lease_lock_order() -> No
     assert "Attempt first is the global lock order" not in sql
 
 
-def test_result_ingest_and_strategy_writes_are_hard_blocked() -> None:
+def test_direct_result_ingest_and_strategy_writes_are_disabled() -> None:
     migration = _migration()
 
     assert migration.ATTEMPT_RESULT_INGEST in migration.OPERATION_PHASES

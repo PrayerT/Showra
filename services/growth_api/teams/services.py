@@ -42,6 +42,7 @@ from team_runtime.models import (
     TeamWorkItemStatus,
 )
 
+from .mandate_auto_expand import evaluate_auto_expand, normalize_auto_expand_policy
 from .models import (
     CompanyGrowthTeam,
     ExecutionMode,
@@ -87,6 +88,7 @@ MANDATE_COPY_FIELDS = (
     "max_active_programs",
     "experiment_budget_cap",
     "program_budget_cap",
+    "auto_expand_policy",
     "effective_from",
     "expires_at",
 )
@@ -96,6 +98,14 @@ MANDATE_COPY_FIELDS = (
 class MandateStatusChange:
     mandate: GrowthMandate
     runtime_command: RuntimeCommand | None
+
+
+@dataclass(frozen=True, slots=True)
+class MandateAutoExpandResult:
+    mandate: GrowthMandate
+    activated: bool
+    reason_codes: tuple[str, ...]
+    created: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -500,6 +510,123 @@ def activate_growth_mandate(
         operation_type="ACTIVATE_GROWTH_MANDATE",
     )
     return mandate
+
+
+@transaction.atomic
+def propose_mandate_auto_expand(
+    *,
+    organization: Organization,
+    mandate_id: uuid.UUID | str,
+    actor=None,
+    overrides: Mapping[str, Any] | None = None,
+    idempotency_key: str = "",
+    request_id: str = "",
+) -> MandateAutoExpandResult:
+    """Apply a bounded Agent scope proposal against the user meta-boundary.
+
+    Inside the user-approved auto-expand policy the new Mandate version is
+    activated automatically (actor is recorded as SYSTEM).  Outside the policy
+    the change is materialized as a DRAFT that only ORG_ADMIN may activate.
+    """
+
+    _lock_organization_control_plane(organization)
+    requested = dict(overrides or {})
+    request_hash = canonical_request_hash(
+        operation="growth_mandate.auto_expand.v1",
+        payload={"source_mandate_id": str(mandate_id), "overrides": requested},
+    )
+    replay = _find_mandate_replay(
+        organization=organization,
+        idempotency_key=idempotency_key,
+        request_hash=request_hash,
+        operation_type="GROWTH_MANDATE_AUTO_EXPAND",
+    )
+    if replay is not None:
+        return MandateAutoExpandResult(
+            mandate=replay,
+            activated=replay.status == MandateStatus.ACTIVE,
+            reason_codes=("IDEMPOTENT_REPLAY",),
+            created=False,
+        )
+
+    source = GrowthMandate.objects.select_for_update().get(
+        pk=mandate_id,
+        organization=organization,
+    )
+    if source.status not in {MandateStatus.ACTIVE, MandateStatus.PAUSED}:
+        raise GrowthConflict(
+            "只有 ACTIVE 或 PAUSED Mandate 可以自动扩展。",
+            code="mandate_auto_expand_state_invalid",
+        )
+
+    policy = normalize_auto_expand_policy(source.auto_expand_policy)
+    current = {
+        field: getattr(source, field)
+        for field in (
+            "allowed_regions",
+            "blocked_regions",
+            "blocked_industries",
+            "allowed_account_types",
+            "allowed_channels",
+            "allowed_product_ids",
+            "daily_delivery_limit",
+            "max_followups",
+            "total_budget",
+            "experiment_budget_cap",
+            "program_budget_cap",
+            "max_active_experiments",
+            "max_active_programs",
+        )
+    }
+    decision = evaluate_auto_expand(
+        current=current,
+        proposed=requested,
+        policy=policy,
+    )
+
+    draft = create_mandate_version(
+        organization=organization,
+        mandate_id=source.id,
+        actor=actor,
+        overrides=requested,
+        idempotency_key=(f"{idempotency_key}:auto-expand-version" if idempotency_key else ""),
+        request_id=request_id,
+    )
+    if not decision.allowed:
+        _record_mandate_idempotency(
+            organization=organization,
+            mandate=draft,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+            operation_type="GROWTH_MANDATE_AUTO_EXPAND",
+        )
+        return MandateAutoExpandResult(
+            mandate=draft,
+            activated=False,
+            reason_codes=decision.reason_codes,
+            created=True,
+        )
+
+    activated = activate_growth_mandate(
+        organization=organization,
+        mandate_id=draft.id,
+        actor=None,
+        idempotency_key=(f"{idempotency_key}:auto-expand-activate" if idempotency_key else ""),
+        request_id=request_id,
+    )
+    _record_mandate_idempotency(
+        organization=organization,
+        mandate=activated,
+        idempotency_key=idempotency_key,
+        request_hash=request_hash,
+        operation_type="GROWTH_MANDATE_AUTO_EXPAND",
+    )
+    return MandateAutoExpandResult(
+        mandate=activated,
+        activated=True,
+        reason_codes=decision.reason_codes,
+        created=True,
+    )
 
 
 @transaction.atomic
@@ -1288,8 +1415,8 @@ def _create_command_and_outbox(
         expected_state=expected_state,
         status=RuntimeCommandStatus.OUTBOXED,
         domain_revision=binding.last_domain_revision,
-        actor_type=CommandActorType.USER,
-        actor_id=str(actor.pk),
+        actor_type=CommandActorType.USER if actor is not None else CommandActorType.SYSTEM,
+        actor_id=str(actor.pk) if actor is not None else "growth-control-plane",
     )
     command.full_clean()
     command.save()

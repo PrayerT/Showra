@@ -209,6 +209,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "growth.runtime.materialize_pending_live_research_rounds",
         "schedule": 2.0,
     },
+    "growth-runtime-materialize-pilot-checkpoints": {
+        "task": "growth.runtime.materialize_pending_pilot_checkpoints",
+        "schedule": 30.0,
+    },
     "growth-runtime-reconcile-live-page-content-orphans": {
         "task": "growth.runtime.reconcile_live_page_content_orphans",
         "schedule": 30.0,

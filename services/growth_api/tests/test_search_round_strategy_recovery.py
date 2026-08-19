@@ -90,7 +90,7 @@ def _round_graph(slug: str, *, now):
 
 
 def _failed_attempt(*, organization, run, now, status, reservation_key, attempt_ordinal=1):
-    # The no-socket Slice 7A port hard-blocks the network begin activity, so
+    # The no-socket Slice 7A conformance port rejects the network begin activity, so
     # the settlement transition (status/completed_at/ledger_completed_at) is
     # written exactly as ``fail_production_search_attempt`` would after the
     # network worker reports the terminal outcome; this test targets the

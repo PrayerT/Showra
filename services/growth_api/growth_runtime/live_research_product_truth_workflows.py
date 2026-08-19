@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from temporalio import workflow
-from temporalio.common import RetryPolicy
+from temporalio.common import RetryPolicy, VersioningBehavior
 from temporalio.exceptions import ApplicationError
 
 from .live_research_product_truth_contracts import (
@@ -41,6 +41,7 @@ NON_RETRYABLE_PRODUCT_TRUTH_ACTIVITY_ERRORS_V1 = (
 
 @workflow.defn(
     name=LIVE_RESEARCH_PRODUCT_TRUTH_WORKFLOW_V1,
+    versioning_behavior=VersioningBehavior.PINNED,
 )
 class LiveResearchProductTruthWorkflowV1:
     """Prepare current Catalog truth; never call an Agent or customer provider."""

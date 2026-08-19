@@ -921,9 +921,7 @@ async def test_query_plan_hydrates_agent_selected_source_ids() -> None:
     plan = materialize_account_discovery_query_plan_v2(run_input, semantic_decision)
 
     assert plan.variants[0].source_ids == ("cninfo-official-disclosure",)
-    assert plan.variants[0].source_types == (
-        AccountDiscoverySourceTypeV2.REGULATORY_DISCLOSURE,
-    )
+    assert plan.variants[0].source_types == (AccountDiscoverySourceTypeV2.REGULATORY_DISCLOSURE,)
 
 
 async def test_query_plan_narrows_source_types_to_selected_sources() -> None:

@@ -256,6 +256,12 @@ def _qualification_graph(
         binding,
         max_cost_micros_per_request=(0 if controlled_private_page else 1_000),
     )
+    _admission(
+        organization,
+        binding,
+        max_cost_micros_per_request=(0 if controlled_private_page else 1_000),
+        max_source_fetches=5,
+    )
     origin_evidence = _commit_fetched_evidence(
         organization=organization,
         run=run,

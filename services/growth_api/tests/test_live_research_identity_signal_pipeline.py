@@ -320,7 +320,7 @@ def _canonical_graph(slug: str, tmp_path):
         sanitized_snippet=None,
         source_refs=(notice_ref, registry_ref),
     )
-    _admission(organization, binding)
+    _admission(organization, binding, max_source_fetches=5)
     origin = _commit_text_evidence(
         organization=organization,
         binding=binding,

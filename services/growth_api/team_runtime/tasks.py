@@ -64,6 +64,7 @@ from .models import (
     RuntimeDesiredState,
     RuntimeObservedState,
     RuntimeOutboxMessage,
+    TeamRun,
     TeamRunStatus,
     TeamRuntimeBinding,
     TeamWorkItemStatus,
@@ -379,6 +380,185 @@ def materialize_pending_live_research_rounds(*, batch_size: int = 100) -> int:
     )
 
     return reconcile_pending_live_research_round_intents_v2(batch_size=batch_size)
+
+
+def _pilot_source_ref(candidate) -> tuple[str, str, str, str] | None:
+    for item in candidate.source_ref_documents:
+        if not isinstance(item, dict):
+            continue
+        source_ref = item.get("source_ref")
+        source_uri = item.get("source_uri")
+        source_id = item.get("source_id")
+        terms_content_hash = item.get("terms_content_hash")
+        if (
+            isinstance(source_ref, str)
+            and source_ref
+            and isinstance(source_uri, str)
+            and source_uri.startswith("https://")
+            and isinstance(source_id, str)
+            and source_id
+            and isinstance(terms_content_hash, str)
+            and terms_content_hash.startswith("sha256:")
+        ):
+            return source_ref, source_uri, source_id, terms_content_hash
+    return None
+
+
+@shared_task(name="growth.runtime.materialize_pilot_checkpoint")
+def materialize_pilot_checkpoint_task(
+    organization_id: str,
+    team_run_id: str,
+    *,
+    retry_partial: bool = False,
+) -> dict[str, int | str]:
+    """Finish bounded A-checkpoint evidence and one internal catalog per Study."""
+
+    from django.core.management import call_command
+
+    from market_research.models import SearchCandidateObservation
+    from market_research.public_web_source_fetch import (
+        execute_public_web_source_fetch,
+        load_public_web_source_fetch_authority,
+    )
+
+    with transaction.atomic():
+        run = TeamRun.objects.select_for_update(of=("self",)).get(
+            id=uuid.UUID(team_run_id),
+            organization_id=uuid.UUID(organization_id),
+            execution_mode="LIVE",
+            simulation=False,
+        )
+        usage = dict(run.usage) if isinstance(run.usage, dict) else {}
+        state = str(usage.get("pilot_checkpoint_materialization_status", ""))
+        if state in {"RUNNING", "COMPLETED"} or (state == "PARTIAL" and not retry_partial):
+            return {
+                "status": "noop",
+                "source_fetch_count": 0,
+                "catalog_count": 0,
+                "failure_count": 0,
+            }
+        usage["pilot_checkpoint_materialization_status"] = "RUNNING"
+        usage["provider_send_count"] = 0
+        usage["customer_side_effect_count"] = 0
+        run.usage = usage
+        run.save(update_fields=["usage", "updated_at"])
+
+    candidates = list(
+        SearchCandidateObservation.objects.select_related("search_run__study")
+        .filter(
+            organization_id=organization_id,
+            search_run__study__portfolio_snapshot__team_run_id=team_run_id,
+        )
+        .order_by("search_run__study_id", "created_at", "id")
+    )
+    by_study: dict[uuid.UUID, list] = {}
+    for candidate in candidates:
+        by_study.setdefault(candidate.search_run.study_id, []).append(candidate)
+
+    fetch_count = 0
+    catalog_count = 0
+    failure_count = 0
+    for study_candidates in by_study.values():
+        fetch_targets = [
+            (candidate, source)
+            for candidate in study_candidates
+            if not candidate.source_evidence_snapshots.filter(fetch_receipt_verified=True).exists()
+            and (source := _pilot_source_ref(candidate)) is not None
+        ][:3]
+        if fetch_targets:
+            study = study_candidates[0].search_run.study
+            for candidate, (
+                source_ref,
+                source_uri,
+                source_id,
+                terms_content_hash,
+            ) in fetch_targets:
+                authority = None
+                try:
+                    authority = load_public_web_source_fetch_authority(
+                        organization=run.organization,
+                        source_id=source_id,
+                        source_urls=(source_uri,),
+                        max_source_fetches=1,
+                        terms_content_hash=terms_content_hash,
+                        network_policy_hash=study.network_policy_hash,
+                    )
+                    try:
+                        execute_public_web_source_fetch(
+                            organization=run.organization,
+                            candidate=candidate,
+                            source_ref=source_ref,
+                            authority=authority,
+                        )
+                        fetch_count += 1
+                    except Exception:
+                        failure_count += 1
+                except Exception:
+                    failure_count += 1
+                finally:
+                    if authority is not None:
+                        authority.provider.close()
+
+        if study_candidates:
+            try:
+                call_command(
+                    "run_candidate_product_catalog",
+                    organization_id=str(run.organization_id),
+                    candidate_id=str(study_candidates[0].id),
+                    study_id=str(study_candidates[0].search_run.study_id),
+                    execute_approved_read_only=True,
+                    verbosity=0,
+                )
+                catalog_count += 1
+            except Exception:
+                failure_count += 1
+
+    with transaction.atomic():
+        run = TeamRun.objects.select_for_update(of=("self",)).get(id=run.id)
+        usage = dict(run.usage) if isinstance(run.usage, dict) else {}
+        usage.update(
+            {
+                "pilot_checkpoint_materialization_status": (
+                    "COMPLETED" if failure_count == 0 else "PARTIAL"
+                ),
+                "pilot_checkpoint_source_fetch_count": fetch_count,
+                "pilot_checkpoint_catalog_count": catalog_count,
+                "pilot_checkpoint_failure_count": failure_count,
+                "provider_send_count": 0,
+                "customer_side_effect_count": 0,
+            }
+        )
+        run.usage = usage
+        run.save(update_fields=["usage", "updated_at"])
+    return {
+        "status": "completed" if failure_count == 0 else "partial",
+        "source_fetch_count": fetch_count,
+        "catalog_count": catalog_count,
+        "failure_count": failure_count,
+    }
+
+
+@shared_task(name="growth.runtime.materialize_pending_pilot_checkpoints")
+def materialize_pending_pilot_checkpoints_task(*, batch_size: int = 20) -> int:
+    run_ids = list(
+        TeamRun.objects.filter(
+            execution_mode="LIVE",
+            simulation=False,
+            status=TeamRunStatus.COMPLETED,
+        )
+        .exclude(
+            usage__pilot_checkpoint_materialization_status__in=[
+                "RUNNING",
+                "COMPLETED",
+                "PARTIAL",
+            ]
+        )
+        .order_by("completed_at", "created_at")
+        .values_list("organization_id", "id")[:batch_size]
+    )
+    for organization_id, run_id in run_ids:
+        materialize_pilot_checkpoint_task.delay(str(organization_id), str(run_id))
+    return len(run_ids)
 
 
 @transaction.atomic

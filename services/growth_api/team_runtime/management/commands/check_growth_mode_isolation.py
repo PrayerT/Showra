@@ -149,6 +149,14 @@ LIVE_SHADOW_LOCATOR_PRIVATE_TABLES = (
     "market_research_qualificationrelatedentityevidencelink",
     "market_research_jiangsuregistryidentifierdiscoveryattempt",
     "market_research_relatedentityshortnamevalidationattempt",
+    # Control-plane-private discovery receipts and the tenant source-admission
+    # ledger.  Like locator capabilities, no Worker identity may read these
+    # directly; the control plane owns them through its own private policy.
+    "market_research_downstreammatchreceipt",
+    "market_research_b2bdirectoryevidence",
+    "market_research_websiteattributionevidence",
+    "market_research_downstreamtargetdispatchintent",
+    "market_research_researchsourceadmission",
 )
 
 LIVE_SHADOW_LOCATOR_PRIVATE_EXTRA_TRIGGERS = {
@@ -287,6 +295,26 @@ LIVE_SHADOW_LOCATOR_PRIVATE_POLICIES = {
         "name": "growth_related_short_name_validation_control_plane",
         "expression": RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION,
     },
+    "market_research_downstreammatchreceipt": {
+        "name": "growth_downstream_match_control_plane",
+        "expression": RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION,
+    },
+    "market_research_b2bdirectoryevidence": {
+        "name": "growth_b2b_directory_control_plane",
+        "expression": RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION,
+    },
+    "market_research_websiteattributionevidence": {
+        "name": "growth_website_attribution_control_plane",
+        "expression": RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION,
+    },
+    "market_research_downstreamtargetdispatchintent": {
+        "name": "growth_downstream_dispatch_control_plane",
+        "expression": RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION,
+    },
+    "market_research_researchsourceadmission": {
+        "name": "growth_research_source_admission_control_plane",
+        "expression": RELATED_TARGET_CONTROL_PLANE_POLICY_EXPRESSION,
+    },
 }
 
 LIVE_ONLY_TENANT_TABLES = tuple(
@@ -326,7 +354,7 @@ LIVE_ONLY_APPEND_ONLY_TABLES = tuple(
     }
 )
 # Migration 0012 replaced the organization-wide ledger write surface with an
-# exact-operation fence.  Result ingest remains hard blocked until it can be
+# exact-operation fence. Direct result ingest remains disabled; results must be
 # tied to a DB-verifiable transfer receipt, so the Worker must have no direct
 # INSERT privilege on any LIVE Shadow table.
 LIVE_ONLY_LEDGER_INSERT_TABLES: set[str] = set()

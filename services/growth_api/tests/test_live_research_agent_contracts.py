@@ -298,6 +298,7 @@ def test_closed_schema_rejects_provider_credentials() -> None:
     with pytest.raises(ValidationError, match="Extra inputs"):
         AccountDiscoveryQueryPlanV2.model_validate(document)
 
+
 def _source_proposal(**updates: object) -> ResearchSourceProposalV1:
     values: dict[str, object] = {
         "proposed_source_id": "industry-directory-auto-parts",
@@ -325,4 +326,3 @@ def test_query_plan_rejects_duplicate_source_proposal_ids() -> None:
     proposal = _source_proposal()
     with pytest.raises(ValidationError, match="source proposal ids must be unique"):
         _plan(source_proposals=(proposal, proposal))
-

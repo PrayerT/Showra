@@ -1597,8 +1597,8 @@ def test_reconcile_scope_is_exact_and_guc_or_connection_reuse_cannot_expand_it()
     own, _binding_row, _study_row, own_run, _admission, exact, _grant = _graph(
         "exact-fence-scope-own"
     )
-    # Legacy begin/fail services are HARD-BLOCKed
-    # (LEGACY_PRODUCTION_SEARCH_START_HARD_BLOCKED_USE_V2); drive the exact
+    # Legacy begin/fail services are disabled
+    # (LEGACY_PRODUCTION_SEARCH_START_DISABLED_USE_V2); drive the exact
     # broker dispatch + ledger failure settle instead, mirroring the demo
     # execution chain.
     dispatch = _issue(exact, LiveShadowOperationPhase.ATTEMPT_DISPATCH)
@@ -1742,7 +1742,7 @@ def test_dispatch_scope_commits_only_intent_and_direct_ledger_start_is_rejected(
     assert LiveShadowTenantScopeAudit.objects.filter(lease_id=issued.lease_id).count() == 1
 
 
-def test_phase_transition_attacks_and_result_ingest_remain_hard_blocked() -> None:
+def test_phase_transition_attacks_and_direct_result_ingest_remain_disabled() -> None:
     _require_postgresql()
     _org, _binding, _study, _run, _admission, attempt, _grant = _graph("exact-fence-phase-attacks")
     dispatch = _issue(attempt, LiveShadowOperationPhase.ATTEMPT_DISPATCH)
@@ -1801,7 +1801,7 @@ def test_phase_transition_attacks_and_result_ingest_remain_hard_blocked() -> Non
             [attempt.id],
         )
 
-    with pytest.raises(MarketResearchConflict, match="RESULT_INGEST_HARD_BLOCKED"):
+    with pytest.raises(MarketResearchConflict, match="RESULT_INGEST_DISABLED_USE_EXACT_COMMIT"):
         _issue(attempt, LiveShadowOperationPhase.ATTEMPT_RESULT_INGEST)
 
     _settle_failure(failure)

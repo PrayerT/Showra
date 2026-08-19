@@ -327,19 +327,22 @@ class ProviderRegistrySnapshot(StrictProviderDTO):
             if self.network_policy_hash is None:
                 raise ValueError("LIVE Shadow registry requires a network policy hash")
             if self.sealed:
-                if self.source_policy_set_hash is None:
-                    raise ValueError("sealed LIVE Shadow registry requires source policies")
                 search_count = sum(
                     item.provider_kind is ProviderKind.SEARCH for item in self.registrations
                 )
                 source_fetch_count = sum(
                     item.provider_kind is ProviderKind.SOURCE_FETCH for item in self.registrations
                 )
-                if search_count != 1 or source_fetch_count > 1:
+                if (
+                    search_count > 1
+                    or source_fetch_count > 1
+                    or search_count + source_fetch_count < 1
+                ):
                     raise ValueError(
-                        "sealed LIVE Shadow registry requires one SEARCH and at most one "
-                        "SOURCE_FETCH provider"
+                        "sealed LIVE Shadow registry requires one read provider per kind"
                     )
+                if (search_count == 1) != (self.source_policy_set_hash is not None):
+                    raise ValueError("SEARCH registration and policy-set hash must appear together")
                 if any(
                     item.provider_kind not in (ProviderKind.SEARCH, ProviderKind.SOURCE_FETCH)
                     for item in self.registrations
@@ -1255,11 +1258,11 @@ class ProviderRegistry:
     def seal(self) -> ProviderRegistrySnapshot:
         if (
             self.purpose is RegistryPurpose.LIVE_SHADOW_READ_ONLY
-            and len(self._search.providers) != 1
+            and len(self._search.providers) + len(self._source_fetch.providers) < 1
         ):
             raise ProviderRegistryError(
-                "LIVE_SHADOW_SEARCH_PROVIDER_REQUIRED",
-                "LIVE Shadow must contain exactly one versioned Search provider",
+                "LIVE_SHADOW_READ_PROVIDER_REQUIRED",
+                "LIVE Shadow must contain an admitted read provider",
             )
         if self._source_fetch_admissions:
             verifier = self._source_fetch_admission_verifier

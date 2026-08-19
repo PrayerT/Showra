@@ -85,6 +85,7 @@ def _search_graph(slug: str, *, controlled_private_page: bool = True):
         candidate.search_run.provider_binding,
         request_limit_per_minute=10,
         max_cost_micros_per_request=0,
+        max_source_fetches=5,
     )
     return organization, candidate
 

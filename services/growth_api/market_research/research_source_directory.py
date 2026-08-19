@@ -182,8 +182,67 @@ RESEARCH_SOURCE_DIRECTORY_HASH = canonical_sha256(
 _SOURCE_BY_ID = {entry.source_id: entry for entry in RESEARCH_SOURCE_DIRECTORY_V1}
 
 
+def _admission_to_entry(admission) -> ResearchSourceEntryV1:
+    source_types = tuple(
+        LiveAccountDiscoverySourceTypeV2(value) for value in admission.source_types
+    )
+    access_method = LiveSourceAccessMethod(admission.access_method)
+    if access_method is LiveSourceAccessMethod.AUTHORIZED_COMMERCIAL_API:
+        authorization_basis = DataAuthorizationBasis.AUTHORIZED_COMMERCIAL
+        official_or_authorized_interface = True
+    elif access_method is LiveSourceAccessMethod.PUBLIC_WEB:
+        authorization_basis = DataAuthorizationBasis.PUBLIC_CORPORATE
+        official_or_authorized_interface = False
+    else:
+        authorization_basis = DataAuthorizationBasis.PUBLIC_CORPORATE
+        official_or_authorized_interface = True
+    return ResearchSourceEntryV1(
+        source_id=admission.proposed_source_id,
+        display_name=admission.display_name,
+        source_types=source_types,
+        access_method=access_method,
+        authorization_basis=authorization_basis,
+        official_or_authorized_interface=official_or_authorized_interface,
+        industries=tuple(admission.industries),
+        regions=tuple(admission.regions),
+        provider_id=admission.provider_id,
+        terms_uri=admission.terms_uri,
+    )
+
+
+def load_research_source_directory(
+    *, organization_id: str | None = None
+) -> tuple[ResearchSourceEntryV1, ...]:
+    """Return the static base plus tenant-admitted, Provider-bound sources.
+
+    An Agent source proposal only becomes executable after a platform-deployed
+    Provider id has been bound to the admission row.  Rows with an empty
+    provider_id remain ledger records but are never projected here.
+    """
+
+    if organization_id is None:
+        return RESEARCH_SOURCE_DIRECTORY_V1
+    from .models import ResearchSourceAdmission
+
+    rows = (
+        ResearchSourceAdmission.objects.filter(organization_id=organization_id)
+        .exclude(provider_id="")
+        .order_by("admitted_at", "id")
+    )
+    return (*RESEARCH_SOURCE_DIRECTORY_V1, *(_admission_to_entry(row) for row in rows))
+
+
+def _source_map(*, organization_id: str | None) -> dict[str, ResearchSourceEntryV1]:
+    return {
+        entry.source_id: entry
+        for entry in load_research_source_directory(organization_id=organization_id)
+    }
+
+
 def derive_source_types_for_selection(
     source_ids: tuple[str, ...],
+    *,
+    organization_id: str | None = None,
 ) -> tuple[LiveAccountDiscoverySourceTypeV2, ...]:
     """返回所选来源的 source_type 并集（稳定顺序）。
 
@@ -192,33 +251,42 @@ def derive_source_types_for_selection(
     始终等于整条 lane 的 allowed_source_types。
     """
     result: list[LiveAccountDiscoverySourceTypeV2] = []
+    source_map = _source_map(organization_id=organization_id)
     for source_id in source_ids:
-        entry = lookup_research_source(source_id)
+        try:
+            entry = source_map[source_id]
+        except KeyError:
+            raise KeyError(f"research source not admitted: {source_id}") from None
         for source_type in entry.source_types:
             if source_type not in result:
                 result.append(source_type)
     return tuple(result)
 
 
-def lookup_research_source(source_id: str) -> ResearchSourceEntryV1:
+def lookup_research_source(
+    source_id: str, *, organization_id: str | None = None
+) -> ResearchSourceEntryV1:
     """按 source_id 查找目录条目；未登记即 fail-closed。"""
 
     try:
-        return _SOURCE_BY_ID[source_id]
+        return _source_map(organization_id=organization_id)[source_id]
     except KeyError:
         raise KeyError(f"research source not admitted: {source_id}") from None
 
 
-def list_research_source_ids() -> tuple[str, ...]:
+def list_research_source_ids(*, organization_id: str | None = None) -> tuple[str, ...]:
     """返回目录中全部获准来源 id（稳定顺序）。"""
 
-    return tuple(entry.source_id for entry in RESEARCH_SOURCE_DIRECTORY_V1)
+    return tuple(
+        entry.source_id for entry in load_research_source_directory(organization_id=organization_id)
+    )
 
 
 def select_research_sources(
     *,
     industry: str | None = None,
     source_type: LiveAccountDiscoverySourceTypeV2 | None = None,
+    organization_id: str | None = None,
 ) -> tuple[ResearchSourceEntryV1, ...]:
     """按行业/来源类型从获准池选择来源。
 
@@ -227,15 +295,13 @@ def select_research_sources(
     """
 
     selected: list[ResearchSourceEntryV1] = []
-    for entry in RESEARCH_SOURCE_DIRECTORY_V1:
+    for entry in load_research_source_directory(organization_id=organization_id):
         if industry is not None and entry.industries and industry not in entry.industries:
             continue
         if source_type is not None and source_type not in entry.source_types:
             continue
         selected.append(entry)
     return tuple(selected)
-
-
 
 
 RESEARCH_SOURCE_PROPOSAL_SCHEMA_V1 = "showra.growth.research-source-proposal.v1"
@@ -392,7 +458,7 @@ __all__ = [
     "admit_research_source_proposal",
     "derive_source_types_for_selection",
     "list_research_source_ids",
+    "load_research_source_directory",
     "lookup_research_source",
     "select_research_sources",
 ]
-

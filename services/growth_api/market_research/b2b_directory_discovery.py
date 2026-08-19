@@ -13,7 +13,6 @@ import hmac
 import json
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
@@ -21,7 +20,7 @@ from market_research.b2b_directory_search_parse import (
     B2bSearchCandidate,
     parse_b2b_gongchang_search_results,
 )
-from providers.b2b_directory import build_b2b_gongchang_search_url
+from providers.b2b_directory import assert_b2b_profile_url, build_b2b_gongchang_search_url
 from providers.browser_fetch import fetch_rendered_html
 from providers.contracts import (
     DataAuthorizationBasis,
@@ -294,14 +293,14 @@ class B2bDirectoryDiscoveryProvider:
             {
                 "observation_kind": "ACCOUNT_DISCOVERY",
                 "legal_name_hint": candidate.company_name,
-                "source_uri": self._public_origin(candidate.profile_url),
+                "source_uri": assert_b2b_profile_url(candidate.profile_url),
             }
         )
         digest = stable_hash.removeprefix("sha256:")
         source_values = {
             "source_id": B2B_DIRECTORY_DISCOVERY_SOURCE_ID,
             "document_id": f"b2bdirectorydoc:{digest}",
-            "source_uri": self._public_origin(candidate.profile_url),
+            "source_uri": assert_b2b_profile_url(candidate.profile_url),
             "source_locator_receipt": self._source_locator_receipt(
                 candidate.profile_url,
                 privacy_scope_ref=query.product_snapshot_ref,
@@ -354,11 +353,6 @@ class B2bDirectoryDiscoveryProvider:
     def _sign_source(self, values: Mapping[str, object]) -> str:
         encoded = self._canonical_bytes(values)
         return "hmac-sha256:" + hmac.new(self._hmac_key, encoded, hashlib.sha256).hexdigest()
-
-    @staticmethod
-    def _public_origin(source_locator: str) -> str:
-        parsed = urlsplit(source_locator)
-        return urlunsplit(("https", parsed.netloc, "/", "", ""))
 
     def _source_locator_receipt(self, source_locator: str, *, privacy_scope_ref: str) -> str:
         digest = hmac.new(

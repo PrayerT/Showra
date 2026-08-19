@@ -11,15 +11,12 @@
   Continue-As-New、Replay、模式隔离、Worker 强杀恢复与 OS deny-egress 验收，结论为
   `DRY_RUN_E2E_ACCEPTED`。Slice 5A fresh 与 Slice 5B 三租户/50 产品/多轮稳定重放也已通过，Slice 5B
   结论为 `SLICE5B_MULTITENANT_DRY_RUN_ACCEPTED`；它不证明真实买家、长期公平或无限持续运行。
-  LIVE Shadow 本地基础门禁当前结论为 `FOUNDATION_ACCEPTED`，但 Slice 7 尚未完成；production
-  adapter、加密 transfer store、locator capability 与安全威胁门禁完成前，通用真实 Network/
-  canonical SourceFetch 继续 HARD-BLOCK。当前仅有 Mandate-bound TeamRun official bridge 获准执行
-  一次 CNInfo 公开披露查询和有界官方 PDF 只读复取，以形成 receipt-bound SourceVerifier proposal；
-  2026-08-12 当前甲方 Pilot 指令进一步授权：在 ACTIVE Mandate/BOUND Study、对应 P0 门禁、Provider
-  公开数据许可、事前 `check-only=READY` 和 durable exact-operation ledger 全部成立时，可逐项执行
-  canonical SourceFetch 与江苏官方登记的有界公开只读 GET。该授权不解锁任意通用网络、登录/验证码
-  绕过、个人信息、主体/地域资格自动授予、Journey、Canary、发送或任何第三方写操作；未获独立真实
-  外发授权前，后述能力必须保持 fail closed。
+  LIVE Shadow 本地基础门禁当前结论为 `FOUNDATION_ACCEPTED`。通用公开企业 Network/canonical
+  SourceFetch 不再使用全局关闭开关：在 ACTIVE Mandate/BOUND Study、Provider 与来源准入、预算和
+  只读网络策略成立时，可以读取 Search Provider 返回的公开企业来源、B2B 企业目录、候选官网和其他
+  已准入公开企业页面。缺少某项准入时只拒绝该次操作，不关闭其他行业、来源或 Provider。
+  读取不得绕过登录/验证码或访问控制，不得访问内网/本机地址，不得持久化受限制个人信息，也不得自动
+  授予主体/地域/下游资格。Journey、Canary、发送和任何第三方写操作仍需独立授权并保持 fail closed。
   新 LIVE Study 还必须冻结 `STRICT_V2` READY 产品评估、全部 PASS gate、SELECTED 非 stale 市场假设、
   唯一 Provider binding 与精确 research scope；历史 `LEGACY_BLOCKED` Study 不得恢复执行。
   严格边界见 `docs/growth/slice-7-live-shadow-foundation.md`。

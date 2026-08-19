@@ -6,8 +6,8 @@ choose signing/KDF identity, binding UUID, capability token/hash, B signature,
 or committed START timestamps.
 
 This module does not own a Provider and does not perform network I/O.  Its
-output is ref-only input for ``AuthorizedEncryptedSearchNetworkV2.execute_search_once``;
-real socket-backed providers remain hard blocked.
+output is ref-only input for ``AuthorizedEncryptedSearchNetworkV2.execute_search_once``.
+This conformance broker does not decide which public-web Provider is enabled in a deployment.
 """
 
 from __future__ import annotations

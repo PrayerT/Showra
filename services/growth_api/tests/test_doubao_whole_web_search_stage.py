@@ -169,5 +169,5 @@ def test_executor_returns_unverified_candidates() -> None:
     assert len(result.discovery.candidates) == 1
     candidate = result.discovery.candidates[0]
     assert candidate.legal_name_hint == "常州精研粉末冶金有限公司"
-    assert candidate.source_uri == "https://buyer.example.com/"
+    assert candidate.source_uri == "https://buyer.example.com/company/profile"
     assert candidate.variant_id == "query-variant:whole-web"

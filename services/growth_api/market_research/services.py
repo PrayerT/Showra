@@ -25,6 +25,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from pydantic import ValidationError as PydanticValidationError
 
+from providers.contracts import DataAuthorizationBasis, ProviderKind
 from providers.contracts import canonical_sha256 as provider_canonical_sha256
 from providers.live_account_discovery_contracts import (
     LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION,
@@ -53,6 +54,7 @@ from providers.live_search_contracts import (
     LiveSearchProviderV1,
     LiveSearchResultPageV1,
     LiveSearchSourceRefV1,
+    LiveSourceAccessMethod,
     LiveSourceDocumentV1,
     LiveSourcePolicyV1,
 )
@@ -61,6 +63,7 @@ from providers.live_source_fetch_contracts import (
     REGISTRY_RECORD,
     LiveSourceFetchProviderV1,
     SourceFetchProviderConfigV1,
+    SourceFetchProviderConfigV2,
     SourceFetchRequestV1,
     SourceFetchSnapshotV1,
 )
@@ -572,7 +575,7 @@ def issue_live_shadow_tenant_access_lease(
     if operation_phase not in LiveShadowOperationPhase.values:
         raise MarketResearchConflict("LIVE_SHADOW_TENANT_OPERATION_PHASE_INVALID")
     if operation_phase == LiveShadowOperationPhase.ATTEMPT_RESULT_INGEST:
-        raise MarketResearchConflict("LIVE_SHADOW_RESULT_INGEST_HARD_BLOCKED")
+        raise MarketResearchConflict("LIVE_SHADOW_RESULT_INGEST_DISABLED_USE_EXACT_COMMIT")
     if _rotate_active_unconsumed and (operation_phase != LiveShadowOperationPhase.ATTEMPT_DISPATCH):
         raise MarketResearchConflict("LIVE_SHADOW_TENANT_ROTATION_PHASE_INVALID")
     if (
@@ -1542,6 +1545,130 @@ def create_search_provider_binding(
 
 
 @transaction.atomic
+def create_source_fetch_provider_binding(
+    *,
+    organization_id: UUID | str,
+    registry_snapshot: ProviderRegistrySnapshot,
+    registration: ProviderRegistrationRecord,
+    capabilities: SourceFetchProviderConfigV2,
+    source_policy_document: dict[str, Any],
+    binding_version: str,
+    admitted_at: datetime,
+    expires_at: datetime | None = None,
+    correlation_id: UUID | None = None,
+) -> SearchProviderBinding:
+    """Persist a canonical V2 fetch-only binding without inventing a new ledger.
+
+    ``SearchProviderBinding`` is the existing immutable read-provider binding
+    used by ``SourceFetchAttempt``.  This constructor freezes a SOURCE_FETCH
+    registry/config into that row while keeping search admission independent.
+    """
+
+    if (
+        not registry_snapshot.sealed
+        or registry_snapshot.registry_purpose is not RegistryPurpose.LIVE_SHADOW_READ_ONLY
+        or registry_snapshot.execution_mode.value != ExecutionMode.LIVE
+        or registry_snapshot.live_send_enabled
+        or registry_snapshot.network_policy_hash is None
+        or registry_snapshot.source_fetch_policy_set_hash is None
+        or registry_snapshot.source_fetch_admission_set_hash is None
+        or registry_snapshot.source_policy_set_hash is not None
+    ):
+        raise MarketResearchConflict("SEALED_LIVE_SOURCE_FETCH_REGISTRY_REQUIRED")
+    registry_document = {
+        "execution_mode": registry_snapshot.execution_mode.value,
+        "live_send_enabled": registry_snapshot.live_send_enabled,
+        "sealed": registry_snapshot.sealed,
+        "registrations": [item.model_dump(mode="json") for item in registry_snapshot.registrations],
+        "registry_purpose": registry_snapshot.registry_purpose.value,
+        "source_policy_set_hash": registry_snapshot.source_policy_set_hash,
+        "source_fetch_policy_set_hash": registry_snapshot.source_fetch_policy_set_hash,
+        "source_fetch_admission_set_hash": registry_snapshot.source_fetch_admission_set_hash,
+        "network_policy_hash": registry_snapshot.network_policy_hash,
+    }
+    if provider_canonical_sha256(registry_document) != registry_snapshot.content_hash:
+        raise MarketResearchConflict("REGISTRY_SNAPSHOT_HASH_MISMATCH")
+    if registration not in registry_snapshot.registrations:
+        raise MarketResearchConflict("REGISTRATION_NOT_IN_REGISTRY_SNAPSHOT")
+    capability_hash = provider_canonical_sha256(capabilities)
+    if (
+        registration.provider_kind is not ProviderKind.SOURCE_FETCH
+        or registration.provider_id != capabilities.provider_id
+        or registration.provider_version != capabilities.provider_version
+        or registration.capabilities_hash != capability_hash
+        or capabilities.network_policy_hash != registry_snapshot.network_policy_hash
+        or capabilities.source_policy_hash != canonical_sha256(source_policy_document)
+        or source_policy_document.get("source_id") != capabilities.origin_source_id
+        or source_policy_document.get("policy_version") != capabilities.source_policy_version
+        or source_policy_document.get("terms_content_hash") != capabilities.terms_content_hash
+        or source_policy_document.get("authorization_basis")
+        != capabilities.authorization_basis.value
+        or source_policy_document.get("access_method") != "PUBLIC_WEB"
+        or source_policy_document.get("persisted_personal_data") is not False
+        or source_policy_document.get("requires_login") is not False
+        or source_policy_document.get("requires_captcha") is not False
+        or source_policy_document.get("redaction_policy_version")
+        != capabilities.redaction_policy_version
+    ):
+        raise MarketResearchConflict("SOURCE_FETCH_REGISTRATION_CAPABILITIES_MISMATCH")
+
+    existing = SearchProviderBinding.objects.filter(
+        organization_id=organization_id,
+        provider_id=capabilities.provider_id,
+        binding_version=binding_version,
+    ).first()
+    if existing is not None:
+        if (
+            existing.provider_version == capabilities.provider_version
+            and existing.source_policy_hash == capabilities.source_policy_hash
+            and existing.capability_hash == capability_hash
+            and existing.network_policy_hash == capabilities.network_policy_hash
+            and existing.registry_snapshot_hash == registry_snapshot.content_hash
+            and existing.source_policy_set_hash == registry_snapshot.source_fetch_policy_set_hash
+            and existing.response_receipt_key_id == capabilities.receipt_key_id
+            and existing.response_receipt_key_version == capabilities.receipt_key_version
+        ):
+            return existing
+        raise MarketResearchConflict("PROVIDER_BINDING_VERSION_CONFLICT")
+
+    return _clean_save(
+        SearchProviderBinding(
+            organization_id=organization_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            correlation_id=correlation_id or uuid.uuid4(),
+            provider_id=capabilities.provider_id,
+            provider_version=capabilities.provider_version,
+            provider_contract_version=capabilities.contract_version,
+            binding_version=binding_version,
+            source_id=capabilities.origin_source_id,
+            source_policy_id=(
+                f"{capabilities.origin_source_id}:{capabilities.source_policy_version}"
+            ),
+            source_policy_version=capabilities.source_policy_version,
+            source_policy_document=source_policy_document,
+            source_policy_hash=capabilities.source_policy_hash,
+            source_policy_set_hash=registry_snapshot.source_fetch_policy_set_hash,
+            source_policy_expires_at=None,
+            network_policy_hash=capabilities.network_policy_hash,
+            capability_hash=capability_hash,
+            response_receipt_key_id=capabilities.receipt_key_id,
+            response_receipt_key_version=capabilities.receipt_key_version,
+            registry_snapshot_hash=registry_snapshot.content_hash,
+            supports_fetch=True,
+            persisted_personal_data=False,
+            redaction_policy_version=capabilities.redaction_policy_version,
+            authorization_basis=capabilities.authorization_basis.value,
+            access_method="PUBLIC_WEB",
+            admitted_at=admitted_at,
+            expires_at=expires_at,
+            customer_side_effects=False,
+            customer_write_operations=False,
+        )
+    )
+
+
+@transaction.atomic
 def issue_search_provider_admission(
     *,
     organization_id: UUID | str,
@@ -1552,6 +1679,7 @@ def issue_search_provider_admission(
     request_limit_per_minute: int,
     cost_limit_micros_per_minute: int,
     max_cost_micros_per_request: int,
+    max_source_fetches: int = 0,
     reservation_ttl_seconds: int = 30,
     admission_version: int = 1,
 ) -> SearchProviderAdmission:
@@ -1579,6 +1707,9 @@ def issue_search_provider_admission(
         or not isinstance(max_cost_micros_per_request, int)
         or isinstance(max_cost_micros_per_request, bool)
         or max_cost_micros_per_request < 0
+        or not isinstance(max_source_fetches, int)
+        or isinstance(max_source_fetches, bool)
+        or not 0 <= max_source_fetches <= 5
         or not isinstance(reservation_ttl_seconds, int)
         or isinstance(reservation_ttl_seconds, bool)
         or not 10 <= reservation_ttl_seconds <= 60
@@ -1608,8 +1739,10 @@ def issue_search_provider_admission(
         or binding.customer_side_effects
         or binding.customer_write_operations
         or binding.persisted_personal_data
+        or (max_source_fetches > 0 and not binding.supports_fetch)
     ):
-        raise MarketResearchConflict("SEARCH_PROVIDER_NOT_ADMISSIBLE_SEARCH_ONLY")
+        raise MarketResearchConflict("SEARCH_PROVIDER_NOT_ADMISSIBLE_READ_ONLY")
+    operation_scope = "PUBLIC_READ" if max_source_fetches > 0 else "SEARCH_ONLY"
     binding_fingerprint = search_provider_binding_fingerprint(binding)
     document = {
         "admission_key": admission_key,
@@ -1621,8 +1754,8 @@ def issue_search_provider_admission(
         "expires_at": expires_at.isoformat(),
         "issuer_id": issuer_id,
         "max_cost_micros_per_request": max_cost_micros_per_request,
-        "max_source_fetches": 0,
-        "operation_scope": "SEARCH_ONLY",
+        "max_source_fetches": max_source_fetches,
+        "operation_scope": operation_scope,
         "organization_id": str(organization_id),
         "provider_binding_id": str(binding.id),
         "request_limit_per_minute": request_limit_per_minute,
@@ -1650,8 +1783,8 @@ def issue_search_provider_admission(
             admission_key=admission_key,
             admission_version=admission_version,
             issuer_id=issuer_id,
-            operation_scope="SEARCH_ONLY",
-            max_source_fetches=0,
+            operation_scope=operation_scope,
+            max_source_fetches=max_source_fetches,
             request_limit_per_minute=request_limit_per_minute,
             cost_limit_micros_per_minute=cost_limit_micros_per_minute,
             max_cost_micros_per_request=max_cost_micros_per_request,
@@ -2513,7 +2646,7 @@ def load_frozen_search_execution_request(
 ) -> LiveSearchExecutionRequestV1:
     """Return the only buyer-evidence payload visible to the network role.
 
-    Account-discovery attempts are hard-blocked here: the network role must
+    Account-discovery attempts use a different loader here: the network role must
     pick the loader that matches the frozen operation discriminator.
     """
 
@@ -2575,7 +2708,7 @@ def load_frozen_account_discovery_execution_request(
 ) -> LiveAccountDiscoveryExecutionRequestV1 | LiveAccountDiscoveryExecutionRequestV2:
     """Return the only account-discovery payload visible to the network role.
 
-    Mirror of ``load_frozen_search_execution_request`` that hard-blocks
+    Mirror of ``load_frozen_search_execution_request`` that rejects
     buyer-evidence attempts so one attempt can never be executed under the
     wrong operation contract.
     """
@@ -2995,6 +3128,34 @@ def commit_account_discovery_receipt(
         if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2
         else binding.capability_hash
     )
+    if run.query_contract_version == LIVE_ACCOUNT_DISCOVERY_QUERY_VERSION_V2:
+        source_ref_binding_mismatch = any(
+            source_ref.source_id != run.source_id
+            or not (
+                (
+                    source_ref.authorization_basis.value == binding.authorization_basis
+                    and source_ref.access_method.value == binding.access_method
+                    and source_ref.terms_content_hash
+                    == binding.source_policy_document.get("terms_content_hash")
+                )
+                or (
+                    source_ref.authorization_basis is DataAuthorizationBasis.PUBLIC_CORPORATE
+                    and source_ref.access_method is LiveSourceAccessMethod.PUBLIC_WEB
+                )
+            )
+            for observation in parsed_result_page.observations
+            for source_ref in observation.source_refs
+        )
+    else:
+        source_ref_binding_mismatch = any(
+            source_ref.source_id != run.source_id
+            or source_ref.authorization_basis.value != binding.authorization_basis
+            or source_ref.access_method.value != binding.access_method
+            or source_ref.terms_content_hash
+            != binding.source_policy_document.get("terms_content_hash")
+            for observation in parsed_result_page.observations
+            for source_ref in observation.source_refs
+        )
     if (
         parsed_result_page.query_id != run.query_document.get("query_id")
         or v2_lineage_mismatch
@@ -3007,15 +3168,7 @@ def commit_account_discovery_receipt(
         or parsed_result_page.response_receipt_key_id != binding.response_receipt_key_id
         or parsed_result_page.response_receipt_key_version != binding.response_receipt_key_version
         or any(item.source_id != run.source_id for item in parsed_result_page.observations)
-        or any(
-            source_ref.source_id != run.source_id
-            or source_ref.authorization_basis.value != binding.authorization_basis
-            or source_ref.access_method.value != binding.access_method
-            or source_ref.terms_content_hash
-            != binding.source_policy_document.get("terms_content_hash")
-            for observation in parsed_result_page.observations
-            for source_ref in observation.source_refs
-        )
+        or source_ref_binding_mismatch
     ):
         raise MarketResearchScopeError("ACCOUNT_DISCOVERY_RESULT_PAGE_BINDING_MISMATCH")
     result_page_document = parsed_result_page.model_dump(mode="json")
@@ -3460,15 +3613,37 @@ def record_candidate_observation(
     if len({item.source_ref for item in parsed_source_refs}) != len(parsed_source_refs):
         raise MarketResearchConflict("DUPLICATE_CANDIDATE_SOURCE_REF")
     binding = run.provider_binding
+    public_discovery_refs = (
+        discovery_operation
+        and page.result_page_document.get("contract_version")
+        == LIVE_ACCOUNT_DISCOVERY_CONTRACT_VERSION_V2
+    )
     for source_ref in parsed_source_refs:
-        if (
+        common_mismatch = (
             source_ref.evidence_level is not LiveEvidenceLevel.SEARCH_METADATA_HINT
             or source_ref.source_id != source_id
-            or source_ref.authorization_basis.value != binding.authorization_basis
-            or source_ref.access_method.value != binding.access_method
-            or source_ref.terms_content_hash
-            != binding.source_policy_document.get("terms_content_hash")
-        ):
+        )
+        if public_discovery_refs:
+            policy_mismatch = not (
+                (
+                    source_ref.authorization_basis.value == binding.authorization_basis
+                    and source_ref.access_method.value == binding.access_method
+                    and source_ref.terms_content_hash
+                    == binding.source_policy_document.get("terms_content_hash")
+                )
+                or (
+                    source_ref.authorization_basis is DataAuthorizationBasis.PUBLIC_CORPORATE
+                    and source_ref.access_method is LiveSourceAccessMethod.PUBLIC_WEB
+                )
+            )
+        else:
+            policy_mismatch = (
+                source_ref.authorization_basis.value != binding.authorization_basis
+                or source_ref.access_method.value != binding.access_method
+                or source_ref.terms_content_hash
+                != binding.source_policy_document.get("terms_content_hash")
+            )
+        if common_mismatch or policy_mismatch:
             raise MarketResearchScopeError("CANDIDATE_SOURCE_REF_BINDING_MISMATCH")
     try:
         observation_dto = (
@@ -3558,7 +3733,10 @@ def _frozen_source_ref_document(
     candidate: SearchCandidateObservation,
     *,
     source_ref: str,
-) -> tuple[dict[str, Any], LiveSearchSourceRefV1]:
+) -> tuple[
+    dict[str, Any],
+    LiveSearchSourceRefV1 | LiveAccountDiscoverySourceRefV1,
+]:
     """Return the frozen V1 source-ref document and parsed DTO from a candidate."""
 
     frozen_documents = {
@@ -3569,8 +3747,14 @@ def _frozen_source_ref_document(
     frozen_document = frozen_documents.get(source_ref)
     if frozen_document is None:
         raise MarketResearchScopeError("SOURCE_FETCH_REF_NOT_FROZEN_ON_CANDIDATE")
+    source_ref_type = (
+        LiveAccountDiscoverySourceRefV1
+        if candidate.page_receipt.search_attempt.operation_kind
+        == SearchOperationKind.ACCOUNT_DISCOVERY
+        else LiveSearchSourceRefV1
+    )
     try:
-        parsed = LiveSearchSourceRefV1.model_validate_json(
+        parsed = source_ref_type.model_validate_json(
             json.dumps(
                 frozen_document,
                 ensure_ascii=False,
@@ -3648,7 +3832,7 @@ def _reserve_production_source_fetch_attempt(
         ):
             raise MarketResearchConflict("SOURCE_FETCH_OPERATION_KEY_CONFLICT")
         return existing
-    admission = _active_production_admission(
+    admission = _active_production_fetch_admission(
         organization_id=organization_id,
         provider_binding_id=preliminary_binding.id,
         checked_at=now,
@@ -3663,7 +3847,7 @@ def _reserve_production_source_fetch_attempt(
     candidate = SearchCandidateObservation.objects.get(id=preliminary_candidate.id)
     binding = SearchProviderBinding.objects.get(id=preliminary_binding.id)
     now = _database_now()
-    active_admission = _active_production_admission(
+    active_admission = _active_production_fetch_admission(
         organization_id=organization_id,
         provider_binding_id=binding.id,
         checked_at=now,
@@ -3673,14 +3857,27 @@ def _reserve_production_source_fetch_attempt(
     admission = SearchProviderAdmission.objects.get(id=active_admission.id)
     _assert_live_shadow_preflight(study, checked_at=now)
     if (
-        run.status != SearchRunStatus.RUNNING
+        run.status not in {SearchRunStatus.RUNNING, SearchRunStatus.COMPLETED}
         or run.provider_binding_id != study.search_provider_binding_id
         or not binding.supports_fetch
         or admission.provider_binding_id != binding.id
+        or admission.operation_scope != "PUBLIC_READ"
+        or admission.max_source_fetches < 1
         or admission.binding_fingerprint != search_provider_binding_fingerprint(binding)
         or not admission.issued_at <= now < admission.expires_at
     ):
         raise MarketResearchConflict("SOURCE_FETCH_PRODUCTION_ADMISSION_DRIFTED")
+    source_fetch_count = (
+        SourceFetchAttempt.objects.filter(
+            organization_id=organization_id,
+            search_run=run,
+            provider_admission=admission,
+        )
+        .exclude(status=SearchAttemptStatus.CANCELLED)
+        .count()
+    )
+    if source_fetch_count >= admission.max_source_fetches:
+        raise MarketResearchConflict("SOURCE_FETCH_ADMISSION_CAPACITY_EXHAUSTED")
     frozen_document, frozen_ref = _frozen_source_ref_document(
         candidate,
         source_ref=source_ref,
@@ -6295,6 +6492,42 @@ def _active_production_admission(
     return admissions[0]
 
 
+def _active_production_fetch_admission(
+    *,
+    organization_id: UUID,
+    provider_binding_id: UUID,
+    checked_at: datetime,
+) -> SearchProviderAdmission:
+    """Load the one bounded PUBLIC_READ grant for canonical SourceFetch.
+
+    Search and SourceFetch remain independently admitted even when one binding
+    implements both capabilities.  A production search therefore keeps its
+    SEARCH_ONLY grant while a later independent fetch consumes this separate,
+    explicitly bounded grant.
+    """
+
+    admissions = list(
+        SearchProviderAdmission.objects.filter(
+            organization_id=organization_id,
+            provider_binding_id=provider_binding_id,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            operation_scope="PUBLIC_READ",
+            max_source_fetches__gte=1,
+            max_source_fetches__lte=5,
+            issued_at__lte=checked_at,
+            expires_at__gt=checked_at,
+            customer_side_effects=False,
+            customer_write_operations=False,
+        ).order_by("id")[:2]
+    )
+    if not admissions:
+        raise MarketResearchConflict("SEARCH_PROVIDER_ADMISSION_MISSING_ACTIVE")
+    if len(admissions) > 1:
+        raise MarketResearchConflict("SEARCH_PROVIDER_ADMISSION_NOT_UNIQUE_ACTIVE")
+    return admissions[0]
+
+
 def _production_attempt_projection(attempt: SearchAttempt) -> dict[str, Any]:
     return {
         "attempt_ordinal": attempt.attempt_ordinal,
@@ -6883,7 +7116,7 @@ def begin_production_search_attempt(
     network_worker_identity: str,
 ) -> tuple[SearchAttempt, SearchExecutionGrant]:
     del organization_id, operation_key, network_worker_identity
-    raise MarketResearchConflict("LEGACY_PRODUCTION_SEARCH_START_HARD_BLOCKED_USE_V2")
+    raise MarketResearchConflict("LEGACY_PRODUCTION_SEARCH_START_DISABLED_USE_V2")
 
 
 @transaction.atomic
@@ -7131,7 +7364,7 @@ def evaluate_downstream_target_account(
     This ties the model-judged downstream receipt to the three-AND gate.  The
     entity / reachable outcomes must be derived deterministically by the
     evidence layer (website attribution / B2B directory record); until that
-    evidence is committed (network HARD-BLOCK), callers pass UNKNOWN and the
+    evidence is committed, callers pass UNKNOWN and the
     decision fails closed to UNKNOWN.  The model verdict never fabricates a PASS.
     """
     receipt = record_downstream_match(
@@ -7434,7 +7667,6 @@ def run_downstream_target_chain_from_fetched(
     return evidence, receipt, decision, reason_codes
 
 
-
 @transaction.atomic
 def record_research_source_admission(
     *,
@@ -7451,25 +7683,132 @@ def record_research_source_admission(
     from providers.contracts import canonical_sha256
 
     resolved_at = (admitted_at or timezone.now()).astimezone(UTC)
+    admission_hash = canonical_sha256(proposal)
     existing = ResearchSourceAdmission.objects.filter(
         organization_id=organization_id,
         proposed_source_id=proposal.proposed_source_id,
     ).first()
     if existing is not None:
+        if existing.admission_hash != admission_hash:
+            raise MarketResearchConflict("RESEARCH_SOURCE_ADMISSION_HASH_CONFLICT")
         return existing
     admission = ResearchSourceAdmission(
         organization_id=organization_id,
         proposed_source_id=proposal.proposed_source_id,
         display_name=proposal.display_name,
         source_type=proposal.source_type.value,
+        source_types=[proposal.source_type.value],
         access_method=proposal.access_method.value,
+        provider_id="",
         industries=list(proposal.industries),
         regions=list(proposal.regions),
         terms_uri=proposal.terms_uri,
         justification=proposal.justification,
-        admission_hash=canonical_sha256(proposal),
+        admission_hash=admission_hash,
         admitted_at=resolved_at,
     )
     admission.full_clean()
     admission.save()
+    return admission
+
+
+def _research_source_provider_registration(
+    *,
+    provider_id: str,
+    provider_registry_snapshot: ProviderRegistrySnapshot,
+    provider_version: str | None,
+) -> ProviderRegistrationRecord:
+    """Fail-closed authority check for binding an admitted source to a provider.
+
+    A source admission becomes executable only when the platform binds it to a
+    provider slot that already exists in a sealed LIVE Shadow registry.  The
+    registry snapshot is the in-memory trust root: it must be sealed, read-only,
+    LIVE, and hash-consistent with the exact registry that produced it.
+    """
+
+    if type(provider_registry_snapshot) is not ProviderRegistrySnapshot:
+        raise MarketResearchConflict("RESEARCH_SOURCE_PROVIDER_REGISTRY_INVALID")
+    if not provider_registry_snapshot.sealed:
+        raise MarketResearchConflict("RESEARCH_SOURCE_PROVIDER_REGISTRY_UNSEALED")
+    if (
+        provider_registry_snapshot.registry_purpose is not RegistryPurpose.LIVE_SHADOW_READ_ONLY
+        or provider_registry_snapshot.execution_mode.value != ExecutionMode.LIVE
+        or provider_registry_snapshot.live_send_enabled
+    ):
+        raise MarketResearchConflict("RESEARCH_SOURCE_PROVIDER_REGISTRY_SCOPE_INVALID")
+    registry_document = {
+        "execution_mode": provider_registry_snapshot.execution_mode.value,
+        "live_send_enabled": provider_registry_snapshot.live_send_enabled,
+        "sealed": provider_registry_snapshot.sealed,
+        "registrations": [
+            item.model_dump(mode="json") for item in provider_registry_snapshot.registrations
+        ],
+        "registry_purpose": provider_registry_snapshot.registry_purpose.value,
+        "source_policy_set_hash": provider_registry_snapshot.source_policy_set_hash,
+        "source_fetch_policy_set_hash": (provider_registry_snapshot.source_fetch_policy_set_hash),
+        "source_fetch_admission_set_hash": (
+            provider_registry_snapshot.source_fetch_admission_set_hash
+        ),
+        "network_policy_hash": provider_registry_snapshot.network_policy_hash,
+    }
+    if provider_canonical_sha256(registry_document) != provider_registry_snapshot.content_hash:
+        raise MarketResearchConflict("RESEARCH_SOURCE_PROVIDER_REGISTRY_HASH_MISMATCH")
+    matches = [
+        item for item in provider_registry_snapshot.registrations if item.provider_id == provider_id
+    ]
+    if not matches:
+        raise MarketResearchConflict("RESEARCH_SOURCE_PROVIDER_NOT_REGISTERED")
+    if len(matches) != 1:
+        raise MarketResearchConflict("RESEARCH_SOURCE_PROVIDER_REGISTRATION_AMBIGUOUS")
+    registration = matches[0]
+    if registration.provider_kind is not ProviderKind.SEARCH:
+        raise MarketResearchConflict("RESEARCH_SOURCE_PROVIDER_KIND_MISMATCH")
+    if provider_version is not None:
+        provider_version = _validated_ledger_identifier(
+            provider_version,
+            error_code="RESEARCH_SOURCE_PROVIDER_VERSION_INVALID",
+        )
+        if registration.provider_version != provider_version:
+            raise MarketResearchConflict("RESEARCH_SOURCE_PROVIDER_VERSION_MISMATCH")
+    return registration
+
+
+@transaction.atomic
+def bind_research_source_provider(
+    *,
+    organization_id: UUID | str,
+    proposed_source_id: str,
+    provider_id: str,
+    provider_registry_snapshot: ProviderRegistrySnapshot,
+    provider_version: str | None = None,
+) -> ResearchSourceAdmission:
+    """Bind one admitted source to an already-deployed Provider id.
+
+    Source admission alone never makes a source executable.  This platform-only
+    binding step is the minimal gateway between the ledger and the source
+    directory loader: only rows with a non-empty ``provider_id`` are projected
+    into the executable tenant directory.
+
+    The target provider must already be present in the supplied sealed LIVE
+    Shadow registry snapshot; arbitrary free-form provider ids are rejected.
+    """
+
+    provider_id = _validated_ledger_identifier(
+        provider_id,
+        error_code="RESEARCH_SOURCE_PROVIDER_ID_INVALID",
+    )
+    _research_source_provider_registration(
+        provider_id=provider_id,
+        provider_registry_snapshot=provider_registry_snapshot,
+        provider_version=provider_version,
+    )
+    admission = ResearchSourceAdmission.objects.select_for_update().get(
+        organization_id=organization_id,
+        proposed_source_id=proposed_source_id,
+    )
+    if admission.provider_id and admission.provider_id != provider_id:
+        raise MarketResearchConflict("RESEARCH_SOURCE_PROVIDER_ALREADY_BOUND")
+    admission.provider_id = provider_id
+    admission.full_clean()
+    admission.save(update_fields=["provider_id", "updated_at"])
     return admission

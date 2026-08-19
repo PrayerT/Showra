@@ -394,9 +394,7 @@ class AccountDiscoveryQueryPlanV2(StrictLiveResearchAgentDTO):
         variant_ids = tuple(variant.variant_id for variant in self.variants)
         if len(variant_ids) != len(set(variant_ids)):
             raise ValueError("query plan variant ids must be unique")
-        proposal_ids = tuple(
-            proposal.proposed_source_id for proposal in self.source_proposals
-        )
+        proposal_ids = tuple(proposal.proposed_source_id for proposal in self.source_proposals)
         if len(proposal_ids) != len(set(proposal_ids)):
             raise ValueError("source proposal ids must be unique")
         allowed_regions = set(self.allowed_regions)

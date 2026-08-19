@@ -1010,8 +1010,9 @@ class DjangoTeamRunEvidenceSourceVerifierRuntimePortV3:
         source_ordinal = LIVE_RESEARCH_TEAM_ROLE_ORDER_V1.index(
             LiveResearchTeamRoleV1.SOURCE_VERIFIER
         )
-        if tuple(item.role for item in timeline[:source_ordinal]) != (
-            LIVE_RESEARCH_TEAM_ROLE_ORDER_V1[:source_ordinal]
+        if (
+            tuple(item.role for item in timeline[:source_ordinal])
+            != (LIVE_RESEARCH_TEAM_ROLE_ORDER_V1[:source_ordinal])
         ):
             _fail(
                 "SOURCE_VERIFIER_TIMELINE_PREFIX_MISMATCH",

@@ -154,7 +154,6 @@ def test_account_discovery_requires_full_corporate_name_not_only_registration_hi
         "http://www.example.com/",
         "https://127.0.0.1/",
         "https://metadata.aliyun.com/",
-        "https://www.example.com/company/profile",
         "https://www.example.com/?email=buyer%40example.com",
     ),
 )
@@ -163,6 +162,16 @@ def test_account_discovery_source_is_a_safe_public_origin(source_uri: str) -> No
 
     with pytest.raises(ValidationError):
         LiveAccountDiscoverySourceRefV1.model_validate({**values, "source_uri": source_uri})
+
+
+def test_account_discovery_source_retains_auditable_public_path() -> None:
+    values = _source_ref().model_dump(mode="python")
+
+    source = LiveAccountDiscoverySourceRefV1.model_validate(
+        {**values, "source_uri": "https://www.example.com/company/profile"}
+    )
+
+    assert source.source_uri == "https://www.example.com/company/profile"
 
 
 def test_undated_account_discovery_cannot_invent_expiry_or_contact_data() -> None:

@@ -84,7 +84,7 @@ def test_tool_returns_unverified_candidates(monkeypatch: pytest.MonkeyPatch) -> 
     assert len(result.candidates) == 1
     candidate = result.candidates[0]
     assert candidate.legal_name_hint == "常州精研粉末冶金有限公司"
-    assert candidate.source_uri == "https://buyer.example.com/"
+    assert candidate.source_uri == "https://buyer.example.com/company/profile"
 
 
 def test_tool_rejects_empty_terms(monkeypatch: pytest.MonkeyPatch) -> None:

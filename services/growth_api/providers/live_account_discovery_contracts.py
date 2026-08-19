@@ -13,7 +13,6 @@ import re
 import unicodedata
 from enum import StrEnum
 from typing import Annotated, Literal, Protocol, runtime_checkable
-from urllib.parse import urlsplit
 
 from pydantic import (
     AwareDatetime,
@@ -340,7 +339,12 @@ class LiveAccountDiscoveryExecutionRequestV1(StrictProviderDTO):
 
 
 class LiveAccountDiscoverySourceRefV1(StrictProviderDTO):
-    """An opaque search-metadata pointer, never a fetched origin document."""
+    """A search-metadata pointer carrying the canonical public source URL.
+
+    The URL is still only an unverified discovery observation.  Persisting it
+    makes an independent SourceFetch possible without an opaque side channel;
+    no fact is upgraded until that fetch produces its own verified receipt.
+    """
 
     source_ref: Identifier
     source_id: Identifier
@@ -363,11 +367,10 @@ class LiveAccountDiscoverySourceRefV1(StrictProviderDTO):
 
     @field_validator("source_uri")
     @classmethod
-    def source_must_be_public_https_origin(cls, value: str) -> str:
+    def source_must_be_canonical_public_https_url(cls, value: str) -> str:
         safe = require_safe_source_url(value)
-        parsed = urlsplit(value)
-        if safe is None or safe != value or parsed.path not in ("", "/") or parsed.query:
-            raise ValueError("source_uri must be one canonical public HTTPS origin")
+        if safe is None or safe != value:
+            raise ValueError("source_uri must be one canonical public HTTPS URL")
         return safe
 
     @field_validator("source_ref", "source_id", "document_id")
@@ -568,9 +571,9 @@ class LiveAccountDiscoveryResultPageV1(StrictProviderDTO):
 class LiveAccountDiscoveryResultPageV2(StrictProviderDTO):
     """Signed, lineage-complete V2 page with permanently unverified observations.
 
-    Source refs intentionally retain only a public origin and opaque locator
-    receipt.  A separately admitted sidecar must persist the full locator
-    before any SourceFetch bridge can exist; this result is not fetchable.
+    Source refs retain the safe public source URL for later independently
+    admitted SourceFetch.  The discovery result itself remains unverified and
+    grants no fetch, qualification, channel, Journey, or delivery authority.
     """
 
     contract_version: Literal["live-account-discovery-contract-v2"] = (

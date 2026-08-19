@@ -1,7 +1,7 @@
 """获准真实搜索 Provider 的装载与执行（DashScope Web Search）。
 
-默认未启用：保持 LIVE Shadow 真实 Network 的 HARD-BLOCK 语义（
-``docs/growth/slice-7-live-shadow-foundation.md``）。设置
+默认未配置；这表示当前部署没有可用的 LIVE Search Provider，不代表通用公开网页研究被产品级关闭。
+设置
 ``GROWTH_LIVE_SEARCH_PROVIDER=dashscope-web-search-v1`` 后，从
 ``os.environ`` 装载 ``DashScopeWebSearchProvider``；缺少任何必需凭据时
 **显式失败**，绝不静默回退到 simulation 或 fixture 数据（与
@@ -42,7 +42,7 @@ _MIN_HMAC_KEY_BYTES = 32
 
 
 def live_search_provider_name() -> str:
-    """返回配置的 LIVE 搜索 Provider 名；空串表示未启用（保持 HARD-BLOCK）。"""
+    """返回配置的 LIVE 搜索 Provider 名；空串表示当前部署未配置。"""
     return os.environ.get("GROWTH_LIVE_SEARCH_PROVIDER", LIVE_SEARCH_PROVIDER_OFF).strip()
 
 
@@ -103,7 +103,7 @@ def load_dashscope_web_search_provider(
     """
     provider_name = live_search_provider_name()
     if not provider_name:
-        raise RuntimeError("GROWTH_LIVE_SEARCH_PROVIDER 未启用；真实搜索保持 HARD-BLOCK")
+        raise RuntimeError("GROWTH_LIVE_SEARCH_PROVIDER 未配置；当前部署无法执行真实搜索")
     if provider_name not in SUPPORTED_LIVE_SEARCH_PROVIDERS:
         raise RuntimeError(
             f"未知 GROWTH_LIVE_SEARCH_PROVIDER={provider_name}；"

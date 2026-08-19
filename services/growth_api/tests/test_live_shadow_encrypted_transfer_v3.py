@@ -365,7 +365,7 @@ def test_account_discovery_request_reaches_signed_explicit_result(
     assert payload.result_page.query_plan_artifact_hash == (request.query.query_plan_artifact_hash)
     assert fixture.provider.search_call_count == 1
     assert fixture.provider.account_discovery_v2_call_count == 1
-    assert network.production_network_hard_blocked is True
+    assert network.public_web_read_only is True
     ledger.commit_result(
         operation_kind=NetworkDispatchOperationKindV3.ACCOUNT_DISCOVERY,
         result_ref=outcome.result_ref,
@@ -478,7 +478,7 @@ def test_legacy_v1_account_discovery_is_decode_only_and_rejected_for_new_dispatc
             del request, captured_at
             raise AssertionError("must not execute")
 
-    with pytest.raises(ValueError, match="production Provider registration remains hard-blocked"):
+    with pytest.raises(ValueError, match="conformance runtime requires its pinned Provider"):
         NetworkDispatchProviderRuntimeV3(
             binding_manifest=fixture.binding_manifest,
             provider=_LegacyV1OnlyProvider(),  # type: ignore[arg-type]
@@ -672,10 +672,10 @@ def test_start_binding_freezes_v2_query_and_capability_hashes_before_claim_or_io
     assert fixture.provider.account_discovery_v2_call_count == 0
 
 
-def test_workflow_retry_policy_is_explicitly_one_and_keeps_hard_block() -> None:
+def test_workflow_retry_policy_is_explicitly_one_and_read_only() -> None:
     policy = NetworkDispatchWorkflowPolicyV3(maximum_attempts=1)
     assert policy.maximum_attempts == 1
-    assert policy.production_network_hard_blocked is True
+    assert policy.public_web_read_only is True
 
     with pytest.raises(ValidationError):
         NetworkDispatchWorkflowPolicyV3(maximum_attempts=2)

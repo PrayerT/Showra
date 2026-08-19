@@ -208,6 +208,38 @@ def test_runtime_read_apis_return_complete_scoped_graph(runtime_context):
     assert run_detail.status_code == 200
     assert run_detail.json()["runtime_binding_id"] == str(graph["binding"].id)
 
+    checkpoint = client.get(
+        reverse(
+            "growth-team-run-pilot-checkpoint",
+            kwargs={"team_run_id": graph["team_run"].id},
+        ),
+        **headers,
+    )
+    assert checkpoint.status_code == 200
+    assert checkpoint.json() == {
+        "checkpoint": "NOT_APPLICABLE",
+        "pilot_completed": False,
+        "execution_mode": "DRY_RUN",
+        "simulation": False,
+        "team_run_id": str(graph["team_run"].id),
+        "products": [],
+        "candidates": [],
+        "catalogs": [],
+        "next_gate": "该运行不是 LIVE 甲方可见交付检查点。",
+        "provider_send_count": 0,
+        "customer_side_effect_count": 0,
+    }
+    rejected_materialization = client.post(
+        reverse(
+            "growth-team-run-pilot-checkpoint",
+            kwargs={"team_run_id": graph["team_run"].id},
+        ),
+        {},
+        format="json",
+        **_headers(organization, HTTP_IDEMPOTENCY_KEY="pilot-checkpoint-dry-run"),
+    )
+    assert rejected_materialization.status_code == 400
+
     timeline = client.get(
         reverse(
             "growth-team-run-timeline",

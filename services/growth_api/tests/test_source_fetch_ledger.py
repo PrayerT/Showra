@@ -129,7 +129,7 @@ def _fetch_graph(slug: str, *, with_admission: bool = True):
         sanitized_snippet=None,
         source_refs=(notice_ref,),
     )
-    admission = _admission(organization, binding) if with_admission else None
+    admission = _admission(organization, binding, max_source_fetches=5) if with_admission else None
     return organization, binding, study, run, candidate, admission
 
 

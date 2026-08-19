@@ -12,6 +12,7 @@ from .views import (
     TeamRunCancelView,
     TeamRunDetailView,
     TeamRunListView,
+    TeamRunPilotCheckpointView,
     TeamRunTimelineView,
     TeamRunWorkItemsView,
     TeamWorkItemArtifactsView,
@@ -29,6 +30,11 @@ urlpatterns = [
         "team-runs/<uuid:team_run_id>/timeline",
         TeamRunTimelineView.as_view(),
         name="growth-team-run-timeline",
+    ),
+    path(
+        "team-runs/<uuid:team_run_id>/pilot-checkpoint",
+        TeamRunPilotCheckpointView.as_view(),
+        name="growth-team-run-pilot-checkpoint",
     ),
     path(
         "team-runs/<uuid:team_run_id>/cancel",

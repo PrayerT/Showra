@@ -117,11 +117,19 @@ def _v2_graph(
     candidate = SearchCandidateObservation.objects.get(id=candidate_commit.candidate_observation_id)
     run = candidate.search_run
     binding = run.provider_binding
+    if exact_two_rounds:
+        _admission(
+            organization,
+            binding,
+            request_limit_per_minute=10,
+            max_cost_micros_per_request=0,
+        )
     _admission(
         organization,
         binding,
         request_limit_per_minute=(10 if exact_two_rounds else 2),
         max_cost_micros_per_request=(0 if exact_two_rounds else 1_000),
+        max_source_fetches=5,
     )
 
     provider_clock: dict[str, object] = {"captured_at": timezone.now()}
