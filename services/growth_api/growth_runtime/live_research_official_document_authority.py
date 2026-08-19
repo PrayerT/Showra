@@ -25,6 +25,8 @@ OFFICIAL_PUBLIC_DOCUMENT_FETCH_HOST_V1 = "static.cninfo.com.cn"
 OFFICIAL_PUBLIC_DOCUMENT_FETCH_PURPOSE_V1 = "buyer-evidence-research"
 OFFICIAL_PUBLIC_DOCUMENT_FETCH_MAX_FETCHES_V1 = 6
 OFFICIAL_RESEARCH_CYCLE_SCOPE_KEY_V1 = "official_research_cycle"
+PUBLIC_WEB_SOURCE_FETCH_SCOPE_KEY_V1 = "public_web_source_fetch"
+PUBLIC_WEB_SOURCE_FETCH_SCHEMA_V1 = "showra.growth.public-web-source-fetch-authority.v1"
 OFFICIAL_RESEARCH_CYCLE_SCHEMA_V1 = "showra.growth.live-official-research-cycle-authority.v1"
 OFFICIAL_RESEARCH_CYCLE_MAX_ROUNDS_V1 = 3
 OFFICIAL_RESEARCH_CYCLE_MAX_SEARCH_CALLS_V1 = 3
@@ -57,6 +59,41 @@ _LIVE_RESEARCH_OFFICIAL_CYCLE_SCOPE_KEYS_V1 = _LIVE_RESEARCH_OFFICIAL_DOCUMENT_S
 _LIVE_RESEARCH_CONTROLLED_PRIVATE_PAGE_SCOPE_KEYS_V1 = (
     _LIVE_RESEARCH_OFFICIAL_CYCLE_SCOPE_KEYS_V1 | {CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1}
 )
+_LIVE_RESEARCH_GENERIC_PUBLIC_SCOPE_KEYS_V1 = _LIVE_RESEARCH_OFFICIAL_CYCLE_SCOPE_KEYS_V1 | {
+    PUBLIC_WEB_SOURCE_FETCH_SCOPE_KEY_V1
+}
+_LIVE_RESEARCH_GENERIC_PUBLIC_PAGE_SCOPE_KEYS_V1 = (
+    _LIVE_RESEARCH_CONTROLLED_PRIVATE_PAGE_SCOPE_KEYS_V1 | {PUBLIC_WEB_SOURCE_FETCH_SCOPE_KEY_V1}
+)
+
+
+class PublicWebSourceFetchAuthorityV1(StrictJourneyRuntimeDTO):
+    """Bounded authority for direct reads of discovered public company pages."""
+
+    schema_version: Literal["showra.growth.public-web-source-fetch-authority.v1"] = (
+        PUBLIC_WEB_SOURCE_FETCH_SCHEMA_V1
+    )
+    enabled: Literal[True] = True
+    allowed_scheme: Literal["https"] = "https"
+    access_method: Literal["PUBLIC_WEB"] = "PUBLIC_WEB"
+    max_source_fetches_per_study: int = Field(ge=1, le=3)
+    max_source_fetches_total: int = Field(ge=1, le=5)
+    requires_login: Literal[False] = False
+    allows_captcha_bypass: Literal[False] = False
+    persisted_personal_data: Literal[False] = False
+    provider_send_limit: Literal[0] = 0
+    customer_side_effect_limit: Literal[0] = 0
+    external_write_limit: Literal[0] = 0
+
+    @model_validator(mode="after")
+    def limits_are_coherent(self) -> PublicWebSourceFetchAuthorityV1:
+        if self.max_source_fetches_per_study > self.max_source_fetches_total:
+            raise ValueError("per-study public fetch limit exceeds total limit")
+        return self
+
+    @property
+    def content_hash(self) -> ContentHash:
+        return canonical_payload_hash(self)
 
 
 class OfficialPublicDocumentFetchAuthorityV1(StrictJourneyRuntimeDTO):
@@ -401,6 +438,9 @@ def build_live_research_official_cycle_scope_v1(
         OFFICIAL_RESEARCH_CYCLE_MAX_SOURCE_VERIFIER_MODEL_REQUESTS_V1
     ),
     monetary_cost_limit_micros: int = 0,
+    enable_public_web_source_fetch: bool = False,
+    max_public_web_source_fetches_per_study: int = 3,
+    max_public_web_source_fetches_total: int = 3,
 ) -> dict[str, object]:
     """Build the new closed multi-round Mandate scope.
 
@@ -423,6 +463,13 @@ def build_live_research_official_cycle_scope_v1(
         monetary_cost_limit_micros=monetary_cost_limit_micros,
     )
     scope[OFFICIAL_RESEARCH_CYCLE_SCOPE_KEY_V1] = cycle.model_dump(mode="json")
+    if enable_public_web_source_fetch:
+        public_web = PublicWebSourceFetchAuthorityV1(
+            max_source_fetches_per_study=max_public_web_source_fetches_per_study,
+            max_source_fetches_total=max_public_web_source_fetches_total,
+        )
+        scope["source_fetch"] = True
+        scope[PUBLIC_WEB_SOURCE_FETCH_SCOPE_KEY_V1] = public_web.model_dump(mode="json")
     return scope
 
 
@@ -443,6 +490,9 @@ def build_live_research_controlled_private_page_scope_v1(
     internal_budget_limit_micros: int = CONTROLLED_PRIVATE_PAGE_MIN_INTERNAL_BUDGET_MICROS_V1,
     max_private_pages_total: int = CONTROLLED_PRIVATE_PAGE_DEFAULT_MAX_PAGES_V1,
     daily_private_page_limit: int | None = None,
+    enable_public_web_source_fetch: bool = False,
+    max_public_web_source_fetches_per_study: int = 3,
+    max_public_web_source_fetches_total: int = 3,
 ) -> dict[str, object]:
     """Build canonical research plus a separate, zero-send private-page grant."""
 
@@ -455,6 +505,9 @@ def build_live_research_controlled_private_page_scope_v1(
         max_issuer_verifications_total=max_issuer_verifications_total,
         max_source_verifier_model_requests_total=(max_source_verifier_model_requests_total),
         monetary_cost_limit_micros=monetary_cost_limit_micros,
+        enable_public_web_source_fetch=enable_public_web_source_fetch,
+        max_public_web_source_fetches_per_study=max_public_web_source_fetches_per_study,
+        max_public_web_source_fetches_total=max_public_web_source_fetches_total,
     )
     authority = build_controlled_private_page_authority_v1(
         allowed_regions=allowed_regions,
@@ -465,6 +518,57 @@ def build_live_research_controlled_private_page_scope_v1(
     )
     scope[CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1] = authority.model_dump(mode="json")
     return scope
+
+
+def public_web_source_fetch_authority_from_scope_v1(
+    portfolio_scope: Mapping[str, Any] | object,
+) -> PublicWebSourceFetchAuthorityV1:
+    if not isinstance(portfolio_scope, Mapping):
+        raise ValueError("portfolio_scope must be an object")
+    raw = portfolio_scope.get(PUBLIC_WEB_SOURCE_FETCH_SCOPE_KEY_V1)
+    if not isinstance(raw, Mapping):
+        raise ValueError("public web source fetch authority is required")
+    try:
+        authority = PublicWebSourceFetchAuthorityV1.model_validate(dict(raw))
+    except ValidationError as exc:
+        raise ValueError("public web source fetch authority is invalid") from exc
+    if portfolio_scope.get("source_fetch") is not True:
+        raise ValueError("public web source fetch must be enabled at the Mandate root")
+    return authority
+
+
+def _scope_without_public_web_authority(
+    portfolio_scope: Mapping[str, Any] | object,
+) -> dict[str, Any]:
+    if not isinstance(portfolio_scope, Mapping):
+        raise ValueError("portfolio_scope must be an object")
+    stripped = dict(portfolio_scope)
+    stripped.pop(PUBLIC_WEB_SOURCE_FETCH_SCOPE_KEY_V1, None)
+    stripped["source_fetch"] = False
+    return stripped
+
+
+def resolve_public_web_source_fetch_authority_v1(
+    portfolio_scope: Mapping[str, Any] | object,
+) -> PublicWebSourceFetchAuthorityV1 | None:
+    if not isinstance(portfolio_scope, Mapping) or (
+        PUBLIC_WEB_SOURCE_FETCH_SCOPE_KEY_V1 not in portfolio_scope
+    ):
+        return None
+    authority = public_web_source_fetch_authority_from_scope_v1(portfolio_scope)
+    stripped = _scope_without_public_web_authority(portfolio_scope)
+    if CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1 in stripped:
+        validate_live_research_controlled_private_page_scope_v1(stripped)
+    else:
+        validate_live_research_official_cycle_scope_v1(stripped)
+    allowed_keys = (
+        _LIVE_RESEARCH_GENERIC_PUBLIC_PAGE_SCOPE_KEYS_V1
+        if CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1 in portfolio_scope
+        else _LIVE_RESEARCH_GENERIC_PUBLIC_SCOPE_KEYS_V1
+    )
+    if set(portfolio_scope) != allowed_keys:
+        raise ValueError("public web research portfolio_scope is not closed")
+    return authority
 
 
 def validate_live_research_official_document_scope_v1(
@@ -564,14 +668,24 @@ def resolve_controlled_private_page_authority_v1(
     never degrades into legacy behavior.
     """
 
-    if isinstance(portfolio_scope, Mapping) and (
-        CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1 in portfolio_scope
+    has_public_web_authority = isinstance(portfolio_scope, Mapping) and (
+        PUBLIC_WEB_SOURCE_FETCH_SCOPE_KEY_V1 in portfolio_scope
+    )
+    if has_public_web_authority:
+        resolve_public_web_source_fetch_authority_v1(portfolio_scope)
+    resolved_scope = (
+        _scope_without_public_web_authority(portfolio_scope)
+        if has_public_web_authority
+        else portfolio_scope
+    )
+    if isinstance(resolved_scope, Mapping) and (
+        CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1 in resolved_scope
     ):
         _document, _cycle, page = validate_live_research_controlled_private_page_scope_v1(
-            portfolio_scope
+            resolved_scope
         )
         return page
-    resolve_live_research_official_authorities_v1(portfolio_scope)
+    resolve_live_research_official_authorities_v1(resolved_scope)
     return None
 
 
@@ -644,18 +758,28 @@ def resolve_live_research_official_authorities_v1(
     non-null cycle authority.
     """
 
-    if isinstance(portfolio_scope, Mapping) and (
-        CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1 in portfolio_scope
+    has_public_web_authority = isinstance(portfolio_scope, Mapping) and (
+        PUBLIC_WEB_SOURCE_FETCH_SCOPE_KEY_V1 in portfolio_scope
+    )
+    if has_public_web_authority:
+        resolve_public_web_source_fetch_authority_v1(portfolio_scope)
+    resolved_scope = (
+        _scope_without_public_web_authority(portfolio_scope)
+        if has_public_web_authority
+        else portfolio_scope
+    )
+    if isinstance(resolved_scope, Mapping) and (
+        CONTROLLED_PRIVATE_PAGE_SCOPE_KEY_V1 in resolved_scope
     ):
         document, cycle, _page = validate_live_research_controlled_private_page_scope_v1(
-            portfolio_scope
+            resolved_scope
         )
         return document, cycle
-    if isinstance(portfolio_scope, Mapping) and (
-        OFFICIAL_RESEARCH_CYCLE_SCOPE_KEY_V1 in portfolio_scope
+    if isinstance(resolved_scope, Mapping) and (
+        OFFICIAL_RESEARCH_CYCLE_SCOPE_KEY_V1 in resolved_scope
     ):
-        return validate_live_research_official_cycle_scope_v1(portfolio_scope)
-    return validate_live_research_official_document_scope_v1(portfolio_scope), None
+        return validate_live_research_official_cycle_scope_v1(resolved_scope)
+    return validate_live_research_official_document_scope_v1(resolved_scope), None
 
 
 def assert_official_public_document_fetch_request_v1(
@@ -739,9 +863,12 @@ __all__ = [
     "OFFICIAL_RESEARCH_CYCLE_MAX_SOURCE_VERIFIER_MODEL_REQUESTS_V1",
     "OFFICIAL_RESEARCH_CYCLE_SCHEMA_V1",
     "OFFICIAL_RESEARCH_CYCLE_SCOPE_KEY_V1",
+    "PUBLIC_WEB_SOURCE_FETCH_SCHEMA_V1",
+    "PUBLIC_WEB_SOURCE_FETCH_SCOPE_KEY_V1",
     "LiveOfficialResearchCycleAuthorityV1",
     "ControlledPrivatePageAuthorityV1",
     "OfficialPublicDocumentFetchAuthorityV1",
+    "PublicWebSourceFetchAuthorityV1",
     "assert_controlled_private_page_mandate_limits_v1",
     "assert_live_official_research_cycle_consumption_v1",
     "assert_official_public_document_fetch_request_v1",
@@ -753,9 +880,11 @@ __all__ = [
     "build_official_public_document_fetch_authority_v1",
     "official_public_document_fetch_authority_from_scope_v1",
     "official_research_cycle_authority_from_scope_v1",
+    "public_web_source_fetch_authority_from_scope_v1",
     "controlled_private_page_authority_from_scope_v1",
     "resolve_controlled_private_page_authority_v1",
     "resolve_live_research_official_authorities_v1",
+    "resolve_public_web_source_fetch_authority_v1",
     "validate_live_research_official_cycle_scope_v1",
     "validate_live_research_official_document_scope_v1",
     "validate_live_research_controlled_private_page_scope_v1",

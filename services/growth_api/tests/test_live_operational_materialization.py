@@ -217,7 +217,7 @@ def test_materializes_fresh_standard_live_truth_with_zero_customer_side_effects(
     assert DeliveryAttempt.objects.filter(organization=organization).count() == 0
 
 
-def test_agent_led_official_document_scope_materializes_without_enabling_source_fetch() -> None:
+def test_agent_led_scope_materializes_with_bounded_public_source_fetch_authority() -> None:
     organization, actor, gateway, mandate, binding = _live_graph(
         slug="live-operational-official-document",
         agent_led=True,
@@ -233,7 +233,21 @@ def test_agent_led_official_document_scope_materializes_without_enabling_source_
     )
 
     assert result.created is True
-    assert mandate.portfolio_scope["source_fetch"] is False
+    assert mandate.portfolio_scope["source_fetch"] is True
+    assert mandate.portfolio_scope["public_web_source_fetch"] == {
+        "schema_version": "showra.growth.public-web-source-fetch-authority.v1",
+        "enabled": True,
+        "allowed_scheme": "https",
+        "access_method": "PUBLIC_WEB",
+        "max_source_fetches_per_study": 3,
+        "max_source_fetches_total": 3,
+        "requires_login": False,
+        "allows_captcha_bypass": False,
+        "persisted_personal_data": False,
+        "provider_send_limit": 0,
+        "customer_side_effect_limit": 0,
+        "external_write_limit": 0,
+    }
     assert result.source_fetch_count == 0
     assert result.page_publish_count == 0
     assert result.delivery_count == 0

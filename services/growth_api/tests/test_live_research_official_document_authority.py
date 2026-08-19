@@ -14,6 +14,7 @@ from growth_runtime.live_research_official_document_authority import (
     build_live_research_official_document_scope_v1,
     resolve_controlled_private_page_authority_v1,
     resolve_live_research_official_authorities_v1,
+    resolve_public_web_source_fetch_authority_v1,
     validate_live_research_official_cycle_scope_v1,
     validate_live_research_official_document_scope_v1,
 )
@@ -222,6 +223,63 @@ def test_cycle_scope_is_additive_and_legacy_scope_resolves_without_cycle() -> No
 
     with pytest.raises(ValueError):
         validate_live_research_official_document_scope_v1(upgraded)
+
+
+def test_generic_public_web_scope_is_bounded_and_keeps_zero_side_effects() -> None:
+    scope = build_live_research_controlled_private_page_scope_v1(
+        allowed_regions=("CN-JS",),
+        allowed_account_types=("电动工具 OEM",),
+        enable_public_web_source_fetch=True,
+        max_public_web_source_fetches_per_study=3,
+        max_public_web_source_fetches_total=3,
+    )
+
+    authority = resolve_public_web_source_fetch_authority_v1(scope)
+    page = resolve_controlled_private_page_authority_v1(scope)
+    document, cycle = resolve_live_research_official_authorities_v1(scope)
+
+    assert scope["source_fetch"] is True
+    assert authority is not None
+    assert authority.max_source_fetches_per_study == 3
+    assert authority.max_source_fetches_total == 3
+    assert authority.requires_login is False
+    assert authority.allows_captcha_bypass is False
+    assert authority.persisted_personal_data is False
+    assert authority.provider_send_limit == 0
+    assert authority.customer_side_effect_limit == 0
+    assert authority.external_write_limit == 0
+    assert page is not None
+    assert document.max_fetches_per_search == 5
+    assert cycle is not None
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        ("enabled", False),
+        ("allowed_scheme", "http"),
+        ("access_method", "PRIVATE_API"),
+        ("max_source_fetches_per_study", 4),
+        ("max_source_fetches_total", 6),
+        ("requires_login", True),
+        ("allows_captcha_bypass", True),
+        ("persisted_personal_data", True),
+        ("provider_send_limit", 1),
+        ("customer_side_effect_limit", 1),
+        ("external_write_limit", 1),
+    ),
+)
+def test_generic_public_web_scope_rejects_authority_widening(
+    field: str,
+    value: object,
+) -> None:
+    scope = build_live_research_official_cycle_scope_v1(
+        enable_public_web_source_fetch=True,
+    )
+    scope["public_web_source_fetch"][field] = value
+
+    with pytest.raises(ValueError):
+        resolve_public_web_source_fetch_authority_v1(scope)
 
 
 @pytest.mark.parametrize(

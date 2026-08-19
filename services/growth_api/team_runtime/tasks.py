@@ -415,6 +415,9 @@ def materialize_pilot_checkpoint_task(
 
     from django.core.management import call_command
 
+    from growth_runtime.live_research_official_document_authority import (
+        resolve_public_web_source_fetch_authority_v1,
+    )
     from market_research.models import SearchCandidateObservation
     from market_research.public_web_source_fetch import (
         execute_public_web_source_fetch,
@@ -448,6 +451,32 @@ def materialize_pilot_checkpoint_task(
         run.save(update_fields=["usage", "updated_at"])
 
     portfolio = resolve_pilot_checkpoint_portfolio(team_run=run)
+    public_fetch_authority = resolve_public_web_source_fetch_authority_v1(
+        run.mandate.portfolio_scope
+    )
+    if public_fetch_authority is None:
+        with transaction.atomic():
+            run = TeamRun.objects.select_for_update(of=("self",)).get(id=run.id)
+            usage = dict(run.usage) if isinstance(run.usage, dict) else {}
+            usage.update(
+                {
+                    "pilot_checkpoint_materialization_status": "PARTIAL",
+                    "pilot_checkpoint_source_fetch_count": 0,
+                    "pilot_checkpoint_catalog_count": 0,
+                    "pilot_checkpoint_failure_count": 1,
+                    "pilot_checkpoint_failure_code": ("PUBLIC_WEB_SOURCE_FETCH_AUTHORITY_REQUIRED"),
+                    "provider_send_count": 0,
+                    "customer_side_effect_count": 0,
+                }
+            )
+            run.usage = usage
+            run.save(update_fields=["usage", "updated_at"])
+        return {
+            "status": "partial",
+            "source_fetch_count": 0,
+            "catalog_count": 0,
+            "failure_count": 1,
+        }
     canonical_candidate_count = 0
     canonical_failure_count = 0
     has_doubao_result = bool(
@@ -483,12 +512,16 @@ def materialize_pilot_checkpoint_task(
     catalog_count = 0
     failure_count = canonical_failure_count
     for study_candidates in by_study.values():
+        remaining_fetches = max(
+            0,
+            public_fetch_authority.max_source_fetches_total - fetch_count,
+        )
         fetch_targets = [
             (candidate, source)
             for candidate in study_candidates
             if not candidate.source_evidence_snapshots.filter(fetch_receipt_verified=True).exists()
             and (source := _pilot_source_ref(candidate)) is not None
-        ][:3]
+        ][: min(public_fetch_authority.max_source_fetches_per_study, remaining_fetches)]
         if fetch_targets:
             for candidate, (
                 source_ref,

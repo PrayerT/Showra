@@ -58,6 +58,9 @@ LIVE_SHADOW_RESEARCH_SCOPE = {
 }
 LIVE_RESEARCH_TEAM_SCOPE_V2 = build_live_research_official_cycle_scope_v1(
     monetary_cost_limit_micros=5_000_000,
+    enable_public_web_source_fetch=True,
+    max_public_web_source_fetches_per_study=3,
+    max_public_web_source_fetches_total=3,
 )
 
 _ZERO_LIMIT_FIELDS = (

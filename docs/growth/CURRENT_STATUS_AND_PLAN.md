@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-19 23:02 CST（UTC+08:00）
+更新时间：2026-08-20 00:56 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,16 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-19）：
+
+- 2026-08-20（通用公开网页读取从实现能力升级为 Mandate 显式授权）新增闭合
+  `public_web_source_fetch` authority：新 Agent-led LIVE research Mandate 必须显式声明
+  `source_fetch=true`，只允许 HTTPS `PUBLIC_WEB`，每个 Study 最多复取 3 个来源、本轮总计最多 3 个；
+  登录、验证码绕过、个人数据持久化、Provider 发送、客户侧副作用和外部写入均为精确零。检查点后台任务
+  不再仅凭代码中存在公开页 Provider 就执行：缺少该 authority 时只记 `PARTIAL` 和稳定错误码，不复取；
+  有 authority 时同时执行单 Study 与总量配额。历史 CNInfo 官方披露 authority 与账本保持可重放兼容，
+  但不再构成新检查点的通用公开读取上限。完整 `make growth-check` 已通过：后端
+  `2923 passed / 294 skipped`，Web `31 passed`，类型检查与生产构建通过。生产重新部署和两个差异垂类的
+  `LIVE / simulation=false / provider_send=0` 运行仍待完成，因此本条不宣称检查点 A 已验收。
 
 - 2026-08-19（检查点 A 工程、全门禁与生产发布完成，待真实双垂类运行和甲方验收）已把受控开放决策落到产品主路径：
   ① `SearchProviderAdmission` 新增独立 `PUBLIC_READ / max_source_fetches=1..5` 准入，PostgreSQL 的
