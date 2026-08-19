@@ -624,7 +624,7 @@ def commit_source_fetch_receipt_v2(
         or snapshot.discovery_source_id != run.source_id
         or snapshot.source_policy_hash != binding.source_policy_hash
         or snapshot.redaction_policy_version != binding.redaction_policy_version
-        or snapshot.network_policy_hash != run.study.network_policy_hash
+        or snapshot.network_policy_hash != binding.network_policy_hash
         or snapshot.terms_content_hash != binding.source_policy_document.get("terms_content_hash")
         or snapshot.source_ref_document_hash != canonical_sha256(frozen_document)
         or _origin(snapshot.source_uri) != _origin(frozen_ref.source_uri)
@@ -672,7 +672,7 @@ def commit_source_fetch_receipt_v2(
         or verifier_config.origin_source_id != binding.source_id
         or verifier_config.source_policy_version != binding.source_policy_version
         or verifier_config.source_policy_hash != binding.source_policy_hash
-        or verifier_config.network_policy_hash != run.study.network_policy_hash
+        or verifier_config.network_policy_hash != binding.network_policy_hash
         or verifier_config.config_hash != snapshot.provider_config_hash
         or verifier_config.receipt_key_id != snapshot.receipt_key_id
         or verifier_config.receipt_key_version != snapshot.receipt_key_version

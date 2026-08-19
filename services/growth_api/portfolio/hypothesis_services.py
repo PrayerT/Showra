@@ -304,8 +304,36 @@ def build_reproducible_sintera_ready_proposal(
 
 
 def direct_account_type_allowlist_for_product(snapshot: ProductSnapshot) -> frozenset[str]:
-    """Resolve deterministic direct buyers; unknown chains fail closed."""
+    """Resolve structured Catalog buyer facts without product-family branches."""
 
+    buyer_keys = {
+        "account_type",
+        "buyer_type",
+        "customer_type",
+        "direct_account_type",
+        "target_account_type",
+    }
+    values: set[str] = set()
+    for collection in (
+        getattr(snapshot, "applications", ()),
+        getattr(snapshot, "facts", ()),
+    ):
+        if not isinstance(collection, (list, tuple)):
+            continue
+        for item in collection:
+            if not isinstance(item, dict) or str(item.get("key", "")).lower() not in buyer_keys:
+                continue
+            value = item.get("value")
+            if isinstance(value, str) and value.strip():
+                values.add(value.strip())
+            elif isinstance(value, (list, tuple)):
+                values.update(str(entry).strip() for entry in value if str(entry).strip())
+    if values:
+        return frozenset(values)
+
+    # Compatibility only for historical fixtures and already-materialized V1
+    # snapshots. New verticals must carry structured Catalog buyer facts or
+    # remain unresolved until independent research verifies the relationship.
     identity = " ".join(
         value
         for value in (snapshot.product_name, snapshot.model_number, snapshot.category)

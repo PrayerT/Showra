@@ -27,6 +27,17 @@ def doubao_web_search_enabled() -> bool:
     )
 
 
+def doubao_account_discovery_enabled() -> bool:
+    """Return whether the canonical provider has every credential and signing key."""
+
+    return bool(
+        doubao_web_search_enabled()
+        and len(os.environ.get(_SOURCE_HMAC_ENV, "").encode("utf-8")) >= 32
+        and len(os.environ.get(_RECEIPT_HMAC_ENV, "").encode("utf-8")) >= 32
+        and os.environ.get(_TERMS_HASH_ENV, "").strip()
+    )
+
+
 def _pinned_or_injected(transport):
     """生产（未注入测试 transport）时使用 DNS 固定连接池，测试仍可注入 MockTransport。"""
     if transport is not None:
@@ -87,6 +98,7 @@ def load_doubao_account_discovery_provider(
 
 __all__ = [
     "doubao_web_search_enabled",
+    "doubao_account_discovery_enabled",
     "load_doubao_web_search_provider",
     "load_doubao_account_discovery_provider",
 ]

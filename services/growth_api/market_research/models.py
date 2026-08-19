@@ -1696,21 +1696,46 @@ class LiveShadowStudy(LiveShadowLedgerModel):
                 "Study requires the exact non-stale SELECTED hypothesis lineage."
             )
         hypothesis_gates = hypothesis.product_market_gates
+        rationale = (
+            hypothesis.selection_rationale
+            if isinstance(hypothesis.selection_rationale, dict)
+            else {}
+        )
+        research_only = (
+            hypothesis.preferred_channel == "NO_OUTBOUND_CHANNEL"
+            and rationale.get("research_only") is True
+            and rationale.get("delivery_authorization") == "NONE"
+        )
+        invalid_gates = False
+        if isinstance(hypothesis_gates, list):
+            for gate in hypothesis_gates:
+                unresolved_direct_account = bool(
+                    research_only
+                    and isinstance(gate, dict)
+                    and gate.get("gate_code") == "DIRECT_ACCOUNT_TYPE"
+                    and gate.get("outcome") == "REVIEW"
+                    and gate.get("reason_codes")
+                    == ["DIRECT_ACCOUNT_RELATION_REQUIRES_INDEPENDENT_RESEARCH"]
+                )
+                if (
+                    not isinstance(gate, dict)
+                    or not isinstance(gate.get("gate_code"), str)
+                    or not gate["gate_code"]
+                    or (
+                        not unresolved_direct_account
+                        and (gate.get("outcome") != "PASS" or gate.get("reason_codes") != [])
+                    )
+                ):
+                    invalid_gates = True
+                    break
         if (
             not isinstance(hypothesis_gates, list)
             or not hypothesis_gates
-            or any(
-                not isinstance(gate, dict)
-                or not isinstance(gate.get("gate_code"), str)
-                or not gate["gate_code"]
-                or gate.get("outcome") != "PASS"
-                or gate.get("reason_codes") != []
-                for gate in hypothesis_gates
-            )
+            or invalid_gates
             or len({gate["gate_code"] for gate in hypothesis_gates}) != len(hypothesis_gates)
         ):
             errors["product_market_hypothesis"] = (
-                "Every unique frozen product-market gate must PASS."
+                "Every gate must PASS, except the exact research-only direct-account REVIEW."
             )
         if search_provider_binding_fingerprint(provider) != self.search_provider_binding_hash:
             errors["search_provider_binding_hash"] = "Pinned provider binding hash mismatch."

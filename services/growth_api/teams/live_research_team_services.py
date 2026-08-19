@@ -205,6 +205,13 @@ def authorize_and_start_live_research_team(
             created=False,
         )
 
+    from providers.doubao_loader import doubao_account_discovery_enabled
+
+    if doubao_account_discovery_enabled():
+        from market_research.doubao_production_pilot import ensure_doubao_search_authority
+
+        ensure_doubao_search_authority(locked_organization)
+
     _validate_new_authorization(
         mandate=mandate,
         portfolio_scope=LIVE_RESEARCH_TEAM_SCOPE_V2,

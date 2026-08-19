@@ -20,11 +20,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from django.db import connection
+from django.utils import timezone
 
 from market_research.models import (
     LiveShadowStudy,
     SearchAttempt,
     SearchAttemptStatus,
+    SearchProviderAdmission,
     SearchProviderBinding,
     SearchRun,
 )
@@ -33,12 +35,14 @@ from market_research.services import (
     commit_account_discovery_receipt,
     create_search_provider_binding,
     finalize_production_search_round,
+    issue_search_provider_admission,
     load_frozen_account_discovery_execution_request,
     reserve_account_discovery_attempt_v2,
     start_account_discovery_search_run_v2,
 )
 from providers.contracts import ExecutionMode, canonical_sha256
 from providers.doubao_loader import load_doubao_account_discovery_provider
+from providers.doubao_web_search import DOUBAO_WEB_SEARCH_PROVIDER_ID
 from providers.live_account_discovery_contracts import LiveAccountDiscoveryQueryV2
 from providers.registry import ProviderRegistry, RegistryPurpose
 
@@ -87,7 +91,9 @@ def build_doubao_binding_from_provider(
         registration=snapshot.registrations[0],
         capabilities=capabilities,
         source_policy=source_policy,
-        binding_version=_BINDING_VERSION,
+        binding_version=(
+            f"{_BINDING_VERSION}-{datetime.now(UTC):%Y%m%d}-{canonical_sha256(capabilities)[7:19]}"
+        ),
         admitted_at=datetime.now(UTC) - timedelta(minutes=10),
         expires_at=datetime.now(UTC) + timedelta(days=expires_in_days),
     )
@@ -108,7 +114,54 @@ def build_doubao_provider_binding(
         )
 
 
+def ensure_doubao_search_authority(
+    organization,
+) -> tuple[SearchProviderBinding, SearchProviderAdmission]:
+    """Ensure one current read-only Doubao binding/admission for a LIVE run."""
+
+    now = _database_clock_now()
+    active = list(
+        SearchProviderAdmission.objects.select_related("provider_binding")
+        .filter(
+            organization=organization,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            operation_scope="SEARCH_ONLY",
+            issued_at__lte=now,
+            expires_at__gt=now,
+            provider_binding__admitted_at__lte=now,
+            provider_binding__expires_at__gt=now,
+            provider_binding__customer_side_effects=False,
+            provider_binding__customer_write_operations=False,
+        )
+        .order_by("id")[:2]
+    )
+    if len(active) > 1:
+        raise DoubaoProductionPilotError("ACTIVE_SEARCH_AUTHORITY_NOT_UNIQUE")
+    if active:
+        admission = active[0]
+        if admission.provider_binding.provider_id != DOUBAO_WEB_SEARCH_PROVIDER_ID:
+            raise DoubaoProductionPilotError("ACTIVE_SEARCH_AUTHORITY_IS_NOT_DOUBAO")
+        return admission.provider_binding, admission
+
+    binding = build_doubao_provider_binding(organization)
+    expires_at = min(binding.expires_at, now + timedelta(days=7))
+    admission = issue_search_provider_admission(
+        organization_id=organization.id,
+        provider_binding_id=binding.id,
+        admission_key=f"doubao-live-research:{binding.binding_version}",
+        issuer_id="platform-public-research-authority-v1",
+        expires_at=expires_at,
+        request_limit_per_minute=10,
+        cost_limit_micros_per_minute=2_000_000,
+        max_cost_micros_per_request=2_000_000,
+    )
+    return binding, admission
+
+
 def _database_clock_now() -> datetime:
+    if connection.vendor != "postgresql":
+        return timezone.now().astimezone(UTC)
     with connection.cursor() as cursor:
         cursor.execute("SELECT clock_timestamp()")
         return cursor.fetchone()[0].astimezone(UTC)
@@ -142,7 +195,7 @@ def execute_doubao_account_discovery_round(
             id=run.provider_binding_id, organization_id=organization.id
         )
     else:
-        binding = build_doubao_provider_binding(organization, transport=transport)
+        binding = study.search_provider_binding
         run = start_account_discovery_search_run_v2(
             organization_id=organization.id,
             study_id=study.id,
@@ -150,9 +203,7 @@ def execute_doubao_account_discovery_round(
             run_key=f"doubao-account-discovery:{organization.slug}:round{round_number}",
             round_number=round_number,
             scheduled_for=scheduled_for,
-            query_strategy_hash=canonical_sha256(
-                {"schema_version": "doubao-account-discovery-strategy-v1"}
-            ),
+            query_strategy_hash=study.initial_query_strategy_hash,
             query=query,
             initial_cursor=None,
             started_at=_database_clock_now(),
@@ -182,7 +233,7 @@ def execute_doubao_account_discovery_round(
             quota_window_start=window_start,
             quota_window_end=window_start + timedelta(minutes=1),
             quota_request_limit=10,
-            quota_cost_limit_micros=1_000_000,
+            quota_cost_limit_micros=2_000_000,
             reserved_at=_database_clock_now(),
             provider_capabilities=capabilities,
         )
@@ -225,5 +276,6 @@ __all__ = [
     "DoubaoProductionPilotError",
     "build_doubao_binding_from_provider",
     "build_doubao_provider_binding",
+    "ensure_doubao_search_authority",
     "execute_doubao_account_discovery_round",
 ]

@@ -17,6 +17,7 @@ from django.utils import timezone
 import market_research.doubao_production_pilot as pilot
 from market_research.doubao_production_pilot import (
     build_doubao_binding_from_provider,
+    ensure_doubao_search_authority,
     execute_doubao_account_discovery_round,
 )
 from market_research.models import SearchCandidateObservation
@@ -149,3 +150,22 @@ def test_execute_doubao_account_discovery_round_lands_candidate(monkeypatch) -> 
     assert candidate.source_id == DOUBAO_WEB_SEARCH_SOURCE_ID
     assert candidate.execution_mode == "LIVE"
     assert candidate.simulation is False
+
+
+def test_ensure_doubao_authority_is_current_and_idempotent(monkeypatch) -> None:
+    organization = _organization("doubao-authority")
+
+    @contextmanager
+    def _mock_loader(*, transport=None, now=None):
+        yield _doubao_provider(lambda _req: _doubao_web_results(), now=now)
+
+    monkeypatch.setattr(pilot, "load_doubao_account_discovery_provider", _mock_loader)
+
+    first_binding, first_admission = ensure_doubao_search_authority(organization)
+    second_binding, second_admission = ensure_doubao_search_authority(organization)
+
+    assert second_binding.id == first_binding.id
+    assert second_admission.id == first_admission.id
+    assert first_admission.operation_scope == "SEARCH_ONLY"
+    assert first_admission.max_source_fetches == 0
+    assert first_binding.customer_side_effects is False

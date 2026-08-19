@@ -8,6 +8,7 @@ Doubao 检索 → receipt 校验 → _commit_doubao_search_stage → LiveResearc
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import timedelta
 
 import httpx
@@ -17,11 +18,14 @@ from django.utils import timezone
 
 from growth_runtime.live_research_doubao_search import DoubaoWholeWebSearchExecutorV1
 from market_research.doubao_production_pilot import build_doubao_binding_from_provider
-from market_research.models import SearchCandidateObservation, SearchRun
+from market_research.models import LiveShadowStudy, SearchCandidateObservation, SearchRun
 from market_research.services import issue_search_provider_admission
+from portfolio.models import ProductMarketHypothesisStatus
 from providers.doubao_account_discovery import DoubaoAccountDiscoveryProvider
 from providers.doubao_web_search import DOUBAO_WEB_SEARCH_SOURCE_ID
 from team_runtime.models import TeamRun
+from team_runtime.pilot_checkpoint import resolve_pilot_checkpoint_portfolio
+from team_runtime.pilot_checkpoint_materialization import materialize_agent_canonical_discovery
 from tests.test_live_research_exact_search_django_persistence import (
     _ready_exact_search_graph,
     _search_request,
@@ -129,3 +133,64 @@ def test_doubao_whole_web_search_stage_commits_unverified_candidates(monkeypatch
     run = TeamRun.objects.get(id=run_input.team_run_id.removeprefix("team-run:"))
     assert len(run.usage["live_research_doubao_search_results_v1"]) == 1
     assert len(run.usage["live_research_doubao_execution_attempts_v1"]) == 1
+
+
+def test_checkpoint_projects_agent_result_into_canonical_study(monkeypatch) -> None:
+    monkeypatch.setenv("DOUBAO_SEARCH_ACCESS_KEY_ID", "AKLTtest")
+    monkeypatch.setenv("DOUBAO_SEARCH_SECRET_ACCESS_KEY", "test-secret")
+    organization, port, run_input, query_plan, risk_review, artifacts = _ready_exact_search_graph(
+        "doubao-checkpoint-canonical"
+    )
+    binding = build_doubao_binding_from_provider(
+        organization,
+        _provider(lambda _req: _corporate_web_results()),
+    )
+    issue_search_provider_admission(
+        organization_id=organization.id,
+        provider_binding_id=binding.id,
+        admission_key=f"doubao-checkpoint:{organization.id}",
+        issuer_id="focused-test-policy",
+        expires_at=timezone.now() + timedelta(days=1),
+        request_limit_per_minute=10,
+        cost_limit_micros_per_minute=2_000_000,
+        max_cost_micros_per_request=2_000_000,
+    )
+    port._doubao_search_executor = DoubaoWholeWebSearchExecutorV1(
+        provider_factory=lambda: _provider(lambda _req: _corporate_web_results())
+    )
+    async_to_sync(port.execute_search_stage)(
+        _search_request(run_input, query_plan, risk_review, artifacts)
+    )
+    team_run = TeamRun.objects.get(id=run_input.team_run_id.removeprefix("team-run:"))
+
+    @contextmanager
+    def mock_loader(*, transport=None, now=None):
+        yield _provider(lambda _req: _corporate_web_results())
+
+    monkeypatch.setattr(
+        "market_research.doubao_production_pilot.load_doubao_account_discovery_provider",
+        mock_loader,
+    )
+
+    result = materialize_agent_canonical_discovery(team_run=team_run)
+
+    study = LiveShadowStudy.objects.get(id=result["study_id"])
+    assert study.portfolio_snapshot_id == resolve_pilot_checkpoint_portfolio(team_run=team_run).id
+    assert study.search_provider_binding_id == binding.id
+    assert next(
+        gate
+        for gate in study.product_market_hypothesis.product_market_gates
+        if gate["gate_code"] == "DIRECT_ACCOUNT_TYPE"
+    ) == {
+        "gate_code": "DIRECT_ACCOUNT_TYPE",
+        "outcome": "REVIEW",
+        "reason_codes": ["DIRECT_ACCOUNT_RELATION_REQUIRES_INDEPENDENT_RESEARCH"],
+    }
+    assert result["candidate_count"] == 1
+    canonical_run = SearchRun.objects.get(id=result["search_run_id"])
+    assert canonical_run.query_document["page_size"] == 5
+    study.product_market_hypothesis.refresh_from_db()
+    assert study.product_market_hypothesis.status == ProductMarketHypothesisStatus.INCONCLUSIVE
+    assert study.product_market_hypothesis.selection_rationale["checkpoint_status"] == (
+        "COMPLETED_ZERO_SEND"
+    )

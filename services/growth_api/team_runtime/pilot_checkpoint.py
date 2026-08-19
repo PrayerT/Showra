@@ -2,12 +2,69 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from market_research.models import (
     SearchCandidateObservation,
     ShadowQualificationDecision,
 )
 from portfolio.models import PortfolioSnapshot, ProductMarketHypothesis
 from team_runtime.models import TeamRun
+
+
+def _reference_uuid(value: object, *, prefix: str) -> UUID | None:
+    if not isinstance(value, str) or not value.startswith(prefix):
+        return None
+    try:
+        return UUID(value.removeprefix(prefix))
+    except ValueError:
+        return None
+
+
+def resolve_pilot_checkpoint_portfolio(*, team_run: TeamRun) -> PortfolioSnapshot | None:
+    """Resolve the frozen product-truth portfolio for a customer-facing TeamRun."""
+
+    direct = (
+        PortfolioSnapshot.objects.select_related("team_run")
+        .filter(
+            organization_id=team_run.organization_id,
+            team_run=team_run,
+            execution_mode="LIVE",
+            simulation=False,
+        )
+        .first()
+    )
+    if direct is not None:
+        return direct
+
+    usage = team_run.usage if isinstance(team_run.usage, dict) else {}
+    run_input = usage.get("run_input")
+    if not isinstance(run_input, dict):
+        return None
+    receipt = run_input.get("product_truth_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    portfolio_id = _reference_uuid(
+        receipt.get("portfolio_snapshot_ref"),
+        prefix="portfolio-snapshot:",
+    )
+    materialization_run_id = _reference_uuid(
+        receipt.get("materialization_team_run_ref"),
+        prefix="team-run:",
+    )
+    if portfolio_id is None or materialization_run_id is None:
+        return None
+    return (
+        PortfolioSnapshot.objects.select_related("team_run")
+        .filter(
+            id=portfolio_id,
+            organization_id=team_run.organization_id,
+            team_run_id=materialization_run_id,
+            execution_mode="LIVE",
+            simulation=False,
+        )
+        .first()
+    )
 
 
 def _source_urls(candidate: SearchCandidateObservation) -> list[str]:
@@ -74,12 +131,7 @@ def build_pilot_checkpoint_projection(*, team_run: TeamRun) -> dict[str, object]
             "customer_side_effect_count": 0,
         }
 
-    portfolio = PortfolioSnapshot.objects.filter(
-        organization_id=team_run.organization_id,
-        team_run=team_run,
-        execution_mode="LIVE",
-        simulation=False,
-    ).first()
+    portfolio = resolve_pilot_checkpoint_portfolio(team_run=team_run)
     products: list[dict[str, object]] = []
     if portfolio is not None:
         hypotheses = ProductMarketHypothesis.objects.select_related("product_snapshot").filter(
@@ -162,7 +214,10 @@ def build_pilot_checkpoint_projection(*, team_run: TeamRun) -> dict[str, object]
             }
         )
 
-    catalogs = _catalogs(list(team_run.result_refs))
+    result_refs = list(team_run.result_refs)
+    if portfolio is not None and portfolio.team_run_id != team_run.id:
+        result_refs.extend(portfolio.team_run.result_refs)
+    catalogs = _catalogs(list(dict.fromkeys(result_refs)))
     ready_count = sum(
         1
         for candidate in candidates
@@ -196,4 +251,4 @@ def build_pilot_checkpoint_projection(*, team_run: TeamRun) -> dict[str, object]
     }
 
 
-__all__ = ["build_pilot_checkpoint_projection"]
+__all__ = ["build_pilot_checkpoint_projection", "resolve_pilot_checkpoint_portfolio"]

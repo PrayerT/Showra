@@ -48,12 +48,14 @@ from tests.test_portfolio_scan_services import _create_runtime_graph
 pytestmark = pytest.mark.django_db
 
 
-def test_direct_buyer_resolver_prioritizes_pump_rotors_over_generic_gears() -> None:
+def test_direct_buyer_resolver_uses_structured_catalog_fact() -> None:
     allowlist = direct_account_type_allowlist_for_product(
         SimpleNamespace(
             product_name="齿轮泵与转子样件 P-01",
             model_number="PM-BATCH-P-01",
             category="sintered-pump-rotors",
+            applications=[{"key": "target_account_type", "value": "液压设备 OEM"}],
+            facts=[],
         )
     )
 
@@ -62,33 +64,32 @@ def test_direct_buyer_resolver_prioritizes_pump_rotors_over_generic_gears() -> N
 
 
 @pytest.mark.parametrize(
-    ("product_name", "model_number", "category", "expected_account_type"),
+    ("key", "value", "expected_account_type"),
     [
         (
-            "传动齿轮样件 G-01",
-            "PM-BATCH-G-01",
-            "sintered-transmission-parts",
+            "buyer_type",
+            ["电动工具 OEM"],
             "电动工具 OEM",
         ),
         (
-            "工业铁粉",
-            "IRON-POWDER-01",
-            "iron-powder",
+            "direct_account_type",
+            "粉末冶金零部件厂",
             "粉末冶金零部件厂",
         ),
     ],
 )
-def test_direct_buyer_resolver_preserves_existing_family_mappings(
-    product_name: str,
-    model_number: str,
-    category: str,
+def test_direct_buyer_resolver_accepts_supported_structured_keys(
+    key: str,
+    value,
     expected_account_type: str,
 ) -> None:
     allowlist = direct_account_type_allowlist_for_product(
         SimpleNamespace(
-            product_name=product_name,
-            model_number=model_number,
-            category=category,
+            product_name="任意跨行业产品",
+            model_number="GENERIC-001",
+            category="generic",
+            applications=[{"key": key, "value": value}],
+            facts=[],
         )
     )
 

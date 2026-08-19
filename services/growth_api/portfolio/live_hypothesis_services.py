@@ -722,10 +722,10 @@ def _assert_market_scope(
     if str(product.catalog_product_id) not in products:
         _fail("LIVE_HYPOTHESIS_PRODUCT_OUTSIDE_MANDATE", "product is outside mandate")
     allowed_direct = direct_account_type_allowlist_for_product(product)
-    if allowed_direct == frozenset({"__UNRESOLVED_DIRECT_BUYER__"}):
-        _fail("LIVE_HYPOTHESIS_DIRECT_ACCOUNT_UNRESOLVED", "direct buyer chain is unresolved")
     target = _normalized_account_type(selection.target_account_type)
-    if target not in {_normalized_account_type(value) for value in allowed_direct}:
+    if allowed_direct != frozenset({"__UNRESOLVED_DIRECT_BUYER__"}) and target not in {
+        _normalized_account_type(value) for value in allowed_direct
+    }:
         _fail("LIVE_HYPOTHESIS_NOT_DIRECT_ACCOUNT", "target account is not a direct buyer")
     if target not in {_normalized_account_type(value) for value in account_types}:
         _fail("LIVE_HYPOTHESIS_ACCOUNT_OUTSIDE_MANDATE", "target account is outside mandate")
@@ -737,11 +737,18 @@ def _assert_market_scope(
         _fail("LIVE_HYPOTHESIS_INDUSTRY_BLOCKED", "industry is blocked by mandate")
 
 
-def _product_market_gates() -> list[dict[str, Any]]:
-    return [
+def _product_market_gates(*, direct_account_unresolved: bool = False) -> list[dict[str, Any]]:
+    gates = [
         {"gate_code": code, "outcome": "PASS", "reason_codes": []}
         for code in LIVE_RESEARCH_GATE_CODES
     ]
+    if direct_account_unresolved:
+        direct_gate = next(gate for gate in gates if gate["gate_code"] == "DIRECT_ACCOUNT_TYPE")
+        direct_gate.update(
+            outcome="REVIEW",
+            reason_codes=["DIRECT_ACCOUNT_RELATION_REQUIRES_INDEPENDENT_RESEARCH"],
+        )
+    return gates
 
 
 def _selection_rationale(
@@ -796,7 +803,12 @@ def _hypothesis_values(
     assessment: ProductPromotionAssessment,
     selection: LiveResearchHypothesisSelectionV1,
 ) -> dict[str, Any]:
-    gates = _product_market_gates()
+    gates = _product_market_gates(
+        direct_account_unresolved=(
+            direct_account_type_allowlist_for_product(product)
+            == frozenset({"__UNRESOLVED_DIRECT_BUYER__"})
+        )
+    )
     content_hash = canonical_sha256(
         _content_document(selection=selection, product=product, gates=gates)
     )

@@ -1020,15 +1020,33 @@ def _assert_hypothesis_gates_pass(hypothesis) -> None:
     gates = hypothesis.product_market_gates
     if not isinstance(gates, list) or not gates:
         raise MarketResearchConflict("LIVE_SHADOW_HYPOTHESIS_GATES_INVALID")
+    rationale = (
+        hypothesis.selection_rationale if isinstance(hypothesis.selection_rationale, dict) else {}
+    )
+    research_only = (
+        hypothesis.preferred_channel == "NO_OUTBOUND_CHANNEL"
+        and rationale.get("research_only") is True
+        and rationale.get("delivery_authorization") == "NONE"
+    )
     gate_codes: list[str] = []
     for gate in gates:
+        unresolved_direct_account = bool(
+            research_only
+            and isinstance(gate, dict)
+            and gate.get("gate_code") == "DIRECT_ACCOUNT_TYPE"
+            and gate.get("outcome") == "REVIEW"
+            and gate.get("reason_codes")
+            == ["DIRECT_ACCOUNT_RELATION_REQUIRES_INDEPENDENT_RESEARCH"]
+        )
         if (
             not isinstance(gate, dict)
             or not isinstance(gate.get("gate_code"), str)
             or not gate["gate_code"]
-            or gate.get("outcome") != "PASS"
             or not isinstance(gate.get("reason_codes"), list)
-            or gate["reason_codes"]
+            or (
+                not unresolved_direct_account
+                and (gate.get("outcome") != "PASS" or gate["reason_codes"])
+            )
         ):
             raise MarketResearchConflict("LIVE_SHADOW_HYPOTHESIS_GATES_NOT_ALL_PASS")
         gate_codes.append(gate["gate_code"])

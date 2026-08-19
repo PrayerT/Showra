@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 from urllib.parse import urljoin
@@ -19,9 +18,7 @@ from django.db import transaction
 
 from growth_runtime.spu_selection import generate_spu_selection
 from market_research.models import LiveShadowStudy, SearchCandidateObservation
-from portfolio.contracts import CatalogPublicationStatus
-from portfolio.http_gateway import catalog_portfolio_gateway_from_settings
-from portfolio.models import ProductSnapshot
+from portfolio.models import ProductPromotionAssessment, ProductPromotionStatus, ProductSnapshot
 from providers.catalog_showra_page import catalog_showra_page_provider_from_settings
 from providers.contracts import ExecutionMode, ProductCatalogCreateRequest
 from team_runtime.models import TeamRun
@@ -81,16 +78,19 @@ class Command(BaseCommand):
             product.portfolio_snapshot.catalog_organization_link.catalog_organization_id
         )
 
-        gateway = catalog_portfolio_gateway_from_settings()
-        index = asyncio.run(
-            gateway.fetch_portfolio_page(
-                catalog_organization_id=catalog_organization_id,
-                cursor=None,
-                limit=60,
-            )
+        ready_assessments = ProductPromotionAssessment.objects.select_related(
+            "product_snapshot"
+        ).filter(
+            organization_id=organization_uuid,
+            portfolio_snapshot=study.portfolio_snapshot,
+            execution_mode=ExecutionMode.LIVE,
+            simulation=False,
+            status=ProductPromotionStatus.READY,
+            reason_codes=[],
+            product_snapshot__isnull=False,
         )
         active_products = tuple(
-            item for item in index.products if item.status is CatalogPublicationStatus.PUBLISHED
+            assessment.product_snapshot for assessment in ready_assessments.order_by("id")
         )
         if not active_products:
             raise CommandError("NO_ACTIVE_PRODUCTS")
@@ -103,8 +103,8 @@ class Command(BaseCommand):
                 "research_scope": scope,
                 "products": [
                     {
-                        "snapshot_id": str(item.snapshot_id),
-                        "name": item.name,
+                        "snapshot_id": str(item.catalog_snapshot_id),
+                        "name": item.product_name,
                         "category": item.category or "未分类",
                         "model_number": item.model_number or "",
                     }
@@ -114,12 +114,7 @@ class Command(BaseCommand):
         )
         snapshot_ids = tuple(selection["selected_snapshot_ids"])
         if not snapshot_ids:
-            frozen_ref = str(scope.get("product_snapshot_ref") or "").strip()
-            snapshot_ids = (
-                (frozen_ref,)
-                if frozen_ref
-                else tuple(str(item.snapshot_id) for item in active_products)
-            )
+            snapshot_ids = (str(product.catalog_snapshot_id),)
         if not snapshot_ids:
             raise CommandError("SPU_SELECTION_EMPTY")
 

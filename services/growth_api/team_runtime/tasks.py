@@ -420,6 +420,10 @@ def materialize_pilot_checkpoint_task(
         execute_public_web_source_fetch,
         load_public_web_source_fetch_authority,
     )
+    from team_runtime.pilot_checkpoint import resolve_pilot_checkpoint_portfolio
+    from team_runtime.pilot_checkpoint_materialization import (
+        materialize_agent_canonical_discovery,
+    )
 
     with transaction.atomic():
         run = TeamRun.objects.select_for_update(of=("self",)).get(
@@ -443,11 +447,31 @@ def materialize_pilot_checkpoint_task(
         run.usage = usage
         run.save(update_fields=["usage", "updated_at"])
 
+    portfolio = resolve_pilot_checkpoint_portfolio(team_run=run)
+    canonical_candidate_count = 0
+    canonical_failure_count = 0
+    has_doubao_result = bool(
+        isinstance(run.usage, dict) and run.usage.get("live_research_doubao_search_results_v1")
+    )
+    if (
+        portfolio is not None
+        and has_doubao_result
+        and not SearchCandidateObservation.objects.filter(
+            organization_id=organization_id,
+            search_run__study__portfolio_snapshot_id=portfolio.id,
+        ).exists()
+    ):
+        try:
+            canonical = materialize_agent_canonical_discovery(team_run=run)
+            canonical_candidate_count = int(canonical["candidate_count"])
+        except Exception:
+            canonical_candidate_count = 0
+            canonical_failure_count = 1
     candidates = list(
         SearchCandidateObservation.objects.select_related("search_run__study")
         .filter(
             organization_id=organization_id,
-            search_run__study__portfolio_snapshot__team_run_id=team_run_id,
+            search_run__study__portfolio_snapshot_id=(portfolio.id if portfolio else None),
         )
         .order_by("search_run__study_id", "created_at", "id")
     )
@@ -457,7 +481,7 @@ def materialize_pilot_checkpoint_task(
 
     fetch_count = 0
     catalog_count = 0
-    failure_count = 0
+    failure_count = canonical_failure_count
     for study_candidates in by_study.values():
         fetch_targets = [
             (candidate, source)
@@ -466,7 +490,6 @@ def materialize_pilot_checkpoint_task(
             and (source := _pilot_source_ref(candidate)) is not None
         ][:3]
         if fetch_targets:
-            study = study_candidates[0].search_run.study
             for candidate, (
                 source_ref,
                 source_uri,
@@ -481,7 +504,6 @@ def materialize_pilot_checkpoint_task(
                         source_urls=(source_uri,),
                         max_source_fetches=1,
                         terms_content_hash=terms_content_hash,
-                        network_policy_hash=study.network_policy_hash,
                     )
                     try:
                         execute_public_web_source_fetch(
@@ -524,6 +546,7 @@ def materialize_pilot_checkpoint_task(
                 "pilot_checkpoint_source_fetch_count": fetch_count,
                 "pilot_checkpoint_catalog_count": catalog_count,
                 "pilot_checkpoint_failure_count": failure_count,
+                "pilot_checkpoint_canonical_candidate_count": canonical_candidate_count,
                 "provider_send_count": 0,
                 "customer_side_effect_count": 0,
             }
@@ -540,18 +563,24 @@ def materialize_pilot_checkpoint_task(
 
 @shared_task(name="growth.runtime.materialize_pending_pilot_checkpoints")
 def materialize_pending_pilot_checkpoints_task(*, batch_size: int = 20) -> int:
+    from django.db.models import Q
+
     run_ids = list(
         TeamRun.objects.filter(
             execution_mode="LIVE",
             simulation=False,
             status=TeamRunStatus.COMPLETED,
+            usage__run_input__product_truth_receipt__portfolio_snapshot_ref__isnull=False,
         )
-        .exclude(
-            usage__pilot_checkpoint_materialization_status__in=[
-                "RUNNING",
-                "COMPLETED",
-                "PARTIAL",
-            ]
+        .filter(
+            Q(usage__pilot_checkpoint_materialization_status__isnull=True)
+            | ~Q(
+                usage__pilot_checkpoint_materialization_status__in=[
+                    "RUNNING",
+                    "COMPLETED",
+                    "PARTIAL",
+                ]
+            )
         )
         .order_by("completed_at", "created_at")
         .values_list("organization_id", "id")[:batch_size]

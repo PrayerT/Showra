@@ -115,6 +115,74 @@ def _expressible_negative_terms(terms: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(term for term in terms if not _has_corporate_legal_entity_designator(term))
 
 
+def build_doubao_account_discovery_query(
+    query_plan: AccountDiscoveryQueryPlanV2,
+    *,
+    query_plan_artifact_ref: str,
+    query_plan_artifact_hash: str,
+    canonical_product_snapshot_ref: str | None = None,
+    canonical_product_snapshot_hash: str | None = None,
+    max_page_size: int = 20,
+    provider_max_page_size: int = 20,
+) -> LiveAccountDiscoveryQueryV2:
+    """Project one frozen Agent variant into the canonical provider query.
+
+    Agent artifacts keep their namespaced product reference.  A canonical
+    ``LiveShadowStudy`` stores the same snapshot under its database UUID, so
+    the materializer may supply that ledger identity without changing the
+    frozen Agent plan or either of its hashes.
+    """
+
+    plan_hash = canonical_live_research_agent_hash(query_plan)
+    if not _is_agent_hash(query_plan_artifact_hash):
+        raise ValueError("query_plan_artifact_hash must be a 64-hex Agent hash")
+    if not query_plan_artifact_ref or len(query_plan_artifact_ref) > 256:
+        raise ValueError("query_plan_artifact_ref is invalid")
+    if len(query_plan.variants) != 1:
+        raise ValueError("Doubao query projection requires exactly one variant")
+    if not 1 <= max_page_size <= 20 or not 1 <= provider_max_page_size <= 20:
+        raise ValueError("page-size bounds must be between 1 and 20")
+    variant = query_plan.variants[0]
+    if (
+        variant.cursor_strategy != "FIRST_PAGE_ONLY"
+        or variant.max_pages != 1
+        or variant.max_calls != 1
+    ):
+        raise ValueError("Doubao query requires one exact FIRST_PAGE_ONLY call")
+    stable_suffix = hashlib.sha256(
+        f"{query_plan.plan_ref}:{variant.variant_id}".encode()
+    ).hexdigest()[:32]
+    return LiveAccountDiscoveryQueryV2(
+        query_id=f"doubao-account-query:{stable_suffix}",
+        query_plan_ref=query_plan.plan_ref,
+        query_plan_hash=plan_hash,
+        query_plan_artifact_ref=query_plan_artifact_ref,
+        query_plan_artifact_hash=query_plan_artifact_hash,
+        variant_id=variant.variant_id,
+        intent_code=variant.intent_code,
+        product_snapshot_ref=(canonical_product_snapshot_ref or query_plan.product_snapshot_ref),
+        product_snapshot_hash=(canonical_product_snapshot_hash or query_plan.product_snapshot_hash),
+        source_ids=(DOUBAO_WEB_SEARCH_SOURCE_ID,),
+        product_terms=variant.product_terms,
+        application_terms=variant.application_terms,
+        direct_account_role_terms=variant.direct_account_role_terms,
+        negative_terms=_expressible_negative_terms(variant.negative_terms),
+        regions=variant.regions,
+        language=variant.language,
+        source_types=tuple(
+            LiveAccountDiscoverySourceTypeV2(value) for value in variant.source_types
+        ),
+        page_size=min(max_page_size, provider_max_page_size),
+        max_pages=variant.max_pages,
+        max_calls=variant.max_calls,
+        max_cost_micros=variant.max_cost_micros,
+        cursor_strategy=LiveAccountDiscoveryCursorStrategyV2.FIRST_PAGE_ONLY,
+        cursor=None,
+        evidence_goal_codes=variant.evidence_goal_codes,
+        stop_condition_codes=variant.stop_condition_codes,
+    )
+
+
 def run_doubao_account_discovery_batch(
     query_plan: AccountDiscoveryQueryPlanV2,
     *,
@@ -136,76 +204,45 @@ def run_doubao_account_discovery_batch(
     with factory() as provider:
         capabilities = provider.account_discovery_capabilities_v2()
         capabilities_hash = canonical_sha256(capabilities)
-        for variant in query_plan.variants:
-            if (
-                variant.cursor_strategy != "FIRST_PAGE_ONLY"
-                or variant.max_pages != 1
-                or variant.max_calls != 1
-            ):
-                raise ValueError(
-                    "Doubao batch requires an exact FIRST_PAGE_ONLY variant with one call"
+        variant = query_plan.variants[0]
+        query = build_doubao_account_discovery_query(
+            query_plan,
+            query_plan_artifact_ref=query_plan_artifact_ref,
+            query_plan_artifact_hash=query_plan_artifact_hash,
+            provider_max_page_size=capabilities.max_page_size,
+        )
+        stable_suffix = hashlib.sha256(
+            f"{query_plan.plan_ref}:{variant.variant_id}".encode()
+        ).hexdigest()[:32]
+        request = LiveAccountDiscoveryExecutionRequestV2(
+            search_attempt_ref=f"doubao-search-attempt:{stable_suffix}",
+            provider_binding_ref="doubao-provider-binding:account-discovery-v2",
+            request_nonce=canonical_sha256(
+                {
+                    "schema_version": "showra.growth.doubao-search-nonce.v1",
+                    "plan_hash": plan_hash,
+                    "variant_id": variant.variant_id,
+                }
+            ),
+            provider_capabilities_hash=capabilities_hash,
+            query_hash=canonical_sha256(query),
+            query=query,
+        )
+        page = provider.discover_accounts_v2(request)
+        if not provider.verify_account_discovery_receipt_v2(page):
+            raise RuntimeError("Doubao AccountDiscovery V2 receipt verification failed")
+        pages.append(page)
+        for observation in page.observations:
+            candidates.append(
+                DoubaoAccountDiscoveryCandidateV1(
+                    candidate_ref=observation.candidate_ref,
+                    legal_name_hint=observation.legal_name_hint,
+                    jurisdiction_hint=observation.jurisdiction_hint,
+                    source_uri=observation.source_refs[0].source_uri,
+                    variant_id=variant.variant_id,
+                    query_hash=page.query_hash,
                 )
-            stable_suffix = hashlib.sha256(
-                f"{query_plan.plan_ref}:{variant.variant_id}".encode()
-            ).hexdigest()[:32]
-            query = LiveAccountDiscoveryQueryV2(
-                query_id=f"doubao-account-query:{stable_suffix}",
-                query_plan_ref=query_plan.plan_ref,
-                query_plan_hash=plan_hash,
-                query_plan_artifact_ref=query_plan_artifact_ref,
-                query_plan_artifact_hash=query_plan_artifact_hash,
-                variant_id=variant.variant_id,
-                intent_code=variant.intent_code,
-                product_snapshot_ref=query_plan.product_snapshot_ref,
-                product_snapshot_hash=query_plan.product_snapshot_hash,
-                source_ids=(DOUBAO_WEB_SEARCH_SOURCE_ID,),
-                product_terms=variant.product_terms,
-                application_terms=variant.application_terms,
-                direct_account_role_terms=variant.direct_account_role_terms,
-                negative_terms=_expressible_negative_terms(variant.negative_terms),
-                regions=variant.regions,
-                language=variant.language,
-                source_types=tuple(
-                    LiveAccountDiscoverySourceTypeV2(value) for value in variant.source_types
-                ),
-                page_size=min(20, capabilities.max_page_size),
-                max_pages=variant.max_pages,
-                max_calls=variant.max_calls,
-                max_cost_micros=variant.max_cost_micros,
-                cursor_strategy=LiveAccountDiscoveryCursorStrategyV2.FIRST_PAGE_ONLY,
-                cursor=None,
-                evidence_goal_codes=variant.evidence_goal_codes,
-                stop_condition_codes=variant.stop_condition_codes,
             )
-            request = LiveAccountDiscoveryExecutionRequestV2(
-                search_attempt_ref=f"doubao-search-attempt:{stable_suffix}",
-                provider_binding_ref="doubao-provider-binding:account-discovery-v2",
-                request_nonce=canonical_sha256(
-                    {
-                        "schema_version": "showra.growth.doubao-search-nonce.v1",
-                        "plan_hash": plan_hash,
-                        "variant_id": variant.variant_id,
-                    }
-                ),
-                provider_capabilities_hash=capabilities_hash,
-                query_hash=canonical_sha256(query),
-                query=query,
-            )
-            page = provider.discover_accounts_v2(request)
-            if not provider.verify_account_discovery_receipt_v2(page):
-                raise RuntimeError("Doubao AccountDiscovery V2 receipt verification failed")
-            pages.append(page)
-            for observation in page.observations:
-                candidates.append(
-                    DoubaoAccountDiscoveryCandidateV1(
-                        candidate_ref=observation.candidate_ref,
-                        legal_name_hint=observation.legal_name_hint,
-                        jurisdiction_hint=observation.jurisdiction_hint,
-                        source_uri=observation.source_refs[0].source_uri,
-                        variant_id=variant.variant_id,
-                        query_hash=page.query_hash,
-                    )
-                )
 
     return DoubaoAccountDiscoveryBatch(
         query_plan_ref=query_plan.plan_ref,
@@ -225,5 +262,6 @@ __all__ = [
     "DoubaoAccountDiscoveryBatch",
     "DoubaoAccountDiscoveryCandidateV1",
     "DoubaoProviderFactory",
+    "build_doubao_account_discovery_query",
     "run_doubao_account_discovery_batch",
 ]

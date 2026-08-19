@@ -81,6 +81,7 @@ def test_authority_freezes_fetch_registry_binding_and_bounded_database_admission
         receipt_hmac_key=b"public-web-receipt-key-at-least-32-bytes",
         admission_issuer=_issuer(),
         max_source_fetches=3,
+        terms_content_hash="sha256:" + "a" * 64,
         transport=httpx.MockTransport(
             lambda _request: httpx.Response(
                 200,
@@ -117,7 +118,6 @@ def test_direct_public_html_fetch_persists_redacted_canonical_evidence() -> None
         admission_issuer=_issuer(),
         max_source_fetches=3,
         terms_content_hash="sha256:" + "a" * 64,
-        network_policy_hash=run.study.network_policy_hash,
         transport=httpx.MockTransport(
             lambda _request: httpx.Response(
                 200,
@@ -163,7 +163,6 @@ def test_failed_public_html_fetch_is_settled_without_customer_side_effect() -> N
         admission_issuer=_issuer(),
         max_source_fetches=1,
         terms_content_hash="sha256:" + "a" * 64,
-        network_policy_hash=run.study.network_policy_hash,
         transport=httpx.MockTransport(
             lambda _request: httpx.Response(
                 403,
