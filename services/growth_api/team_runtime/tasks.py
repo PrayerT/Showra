@@ -418,7 +418,7 @@ def materialize_pilot_checkpoint_task(
     from growth_runtime.live_research_official_document_authority import (
         resolve_public_web_source_fetch_authority_v1,
     )
-    from market_research.models import SearchCandidateObservation
+    from market_research.models import SearchCandidateObservation, SearchRun
     from market_research.public_web_source_fetch import (
         execute_public_web_source_fetch,
         load_public_web_source_fetch_authority,
@@ -482,9 +482,18 @@ def materialize_pilot_checkpoint_task(
     has_doubao_result = bool(
         isinstance(run.usage, dict) and run.usage.get("live_research_doubao_search_results_v1")
     )
+    completed_canonical_run = bool(
+        portfolio is not None
+        and SearchRun.objects.filter(
+            organization_id=organization_id,
+            study__portfolio_snapshot_id=portfolio.id,
+            status="COMPLETED",
+        ).exists()
+    )
     if (
         portfolio is not None
         and has_doubao_result
+        and not completed_canonical_run
         and not SearchCandidateObservation.objects.filter(
             organization_id=organization_id,
             search_run__study__portfolio_snapshot_id=portfolio.id,
