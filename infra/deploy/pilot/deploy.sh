@@ -99,15 +99,18 @@ docker save -o "$TARBALL" \
   "showra/temporal-server:$IMAGE_TAG"
 
 log "uploading tarball to oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL"
-ossutil cp "$TARBALL" "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" \
-  --region "$REGION"
+aliyun oss cp "$TARBALL" "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" \
+  --region "$REGION" \
+  --endpoint oss-cn-beijing.aliyuncs.com
 
 # 4) 云助手：下载 + docker load + compose up + migrate + 健康探针。
 #    命令体不含任何 secret；凭据仍由 ECS 上的 .env（0600）提供。
 REMOTE_SCRIPT=$(cat <<REMOTE
 set -euo pipefail
 cd /opt/showra/runtime
-ossutil cp "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" "$TARBALL" --region "$REGION"
+aliyun oss cp "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" "$TARBALL" \
+  --region "$REGION" \
+  --endpoint oss-cn-beijing.aliyuncs.com
 docker load -i "$TARBALL"
 rm -f "$TARBALL"
 docker compose up -d
@@ -118,29 +121,14 @@ REMOTE
 )
 
 log "invoking Cloud Assistant RunCommand on $ECS_INSTANCE_ID"
-COMMAND_ID=$(aliyun ecs RunCommand \
-  --RegionId "$REGION" \
-  --InstanceId.1 "$ECS_INSTANCE_ID" \
-  --Type RunShellScript \
-  --WorkingDir /opt/showra/runtime \
-  --Timeout 600 \
-  --CommandContent "$REMOTE_SCRIPT" \
-  --output cols=CommandId rows=Command.CommandId)
+RUN_RESULT=$(aliyun ecs RunCommand   --RegionId "$REGION"   --InstanceId.1 "$ECS_INSTANCE_ID"   --Type RunShellScript   --WorkingDir /opt/showra/runtime   --Timeout 600   --CommandContent "$REMOTE_SCRIPT")
+COMMAND_ID=$(printf '%s' "$RUN_RESULT" | jq -r '.CommandId')
+INVOKE_ID=$(printf '%s' "$RUN_RESULT" | jq -r '.InvokeId')
 
-log "deploy command submitted (CommandId=$COMMAND_ID); poll invocation for completion"
-INVOKE_ID=$(aliyun ecs InvokeCommand \
-  --RegionId "$REGION" \
-  --InstanceId.1 "$ECS_INSTANCE_ID" \
-  --CommandId "$COMMAND_ID" \
-  --output cols=InvokeId rows=Invocation.InvokeId)
-
-log "polling invocation $INVOKE_ID (do not print raw output to avoid secret leakage)"
-for _ in $(seq 1 40); do
-  STATUS=$(aliyun ecs DescribeInvocationResults \
-    --RegionId "$REGION" \
-    --InvokeId "$INVOKE_ID" \
-    --output cols=InvocationStatus rows=Invocation.InvocationResults.InvocationStatus[0] \
-    2>/dev/null || true)
+log "deploy command submitted (CommandId=$COMMAND_ID, InvokeId=$INVOKE_ID)"
+for _ in $(seq 1 80); do
+  RESULT_JSON=$(aliyun ecs DescribeInvocationResults     --RegionId "$REGION"     --InvokeId "$INVOKE_ID" 2>/dev/null || true)
+  STATUS=$(printf '%s' "$RESULT_JSON" | jq -r '.Invocation.InvocationResults.InvocationResult[0].InvocationStatus // empty' 2>/dev/null || true)
   [[ "$STATUS" == "Success" ]] && break
   [[ "$STATUS" == "Failed" ]] && die "Cloud Assistant invocation failed"
   sleep 5
