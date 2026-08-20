@@ -1,9 +1,11 @@
 import { ChevronRight } from "lucide-react";
 
 import {
+  budgetPresentation,
   formatMoney,
   formatShortTime,
   handoffTypeLabels,
+  isResearchOnlyBudget,
   journeyFunnel,
   labelStatus,
   StatePanel,
@@ -62,6 +64,12 @@ export default function DashboardPage({
     totalBudget != null && reserved != null && totalBudget > 0
       ? Math.min(100, Math.round((reserved / totalBudget) * 100))
       : null;
+  const researchOnly =
+    budgetStatus.kind === "ready" ? isResearchOnlyBudget(budgetStatus.data) : false;
+  const budgetPresentationView =
+    budgetStatus.kind === "ready" ? budgetPresentation(budgetStatus.data) : null;
+  const completedRuns = teamRuns.filter((run) => run.status === "COMPLETED").length;
+  const failedRuns = teamRuns.filter((run) => run.status === "FAILED").length;
 
   const topHandoffs =
     journeys.kind === "ready"
@@ -118,7 +126,15 @@ export default function DashboardPage({
               </p>
             </>
           ) : (
-            <p className="empty-copy">尚未激活授权。</p>
+            <>
+              <p className="budget-caption">
+                {budgetPresentationView ? budgetPresentationView.label : "尚未激活授权"}
+              </p>
+              <p className="empty-copy">
+                {budgetPresentationView?.note ??
+                  "尚未激活授权；激活后这里展示预算占用与耗尽信号。"}
+              </p>
+            </>
           )}
         </section>
 
@@ -148,15 +164,32 @@ export default function DashboardPage({
 
         <section className="surface-card dashboard-card" aria-label="结果是什么">
           <p className="section-kicker">结果是什么</p>
-          <h3>获客漏斗</h3>
-          <div className="mini-funnel">
-            {funnel.slice(0, 5).map((step) => (
-              <div className="mini-funnel-step" key={step.label}>
-                <strong>{step.value}</strong>
-                <small>{step.label}</small>
+          <h3>{researchOnly ? "研究进展" : "获客漏斗"}</h3>
+          {researchOnly ? (
+            <dl className="mini-research">
+              <div>
+                <dt>研究轮次</dt>
+                <dd>{teamRuns.length}</dd>
               </div>
-            ))}
-          </div>
+              <div>
+                <dt>完成</dt>
+                <dd>{completedRuns}</dd>
+              </div>
+              <div>
+                <dt>失败</dt>
+                <dd>{failedRuns}</dd>
+              </div>
+            </dl>
+          ) : (
+            <div className="mini-funnel">
+              {funnel.slice(0, 5).map((step) => (
+                <div className="mini-funnel-step" key={step.label}>
+                  <strong>{step.value}</strong>
+                  <small>{step.label}</small>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="surface-card dashboard-card" aria-label="我该做什么">

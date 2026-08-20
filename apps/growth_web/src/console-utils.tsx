@@ -1,7 +1,7 @@
 import { CircleAlert, Database, RefreshCw } from "lucide-react";
 import { type ReactNode } from "react";
 
-import { type GrowthMandate, type ProspectJourney } from "./api";
+import { type BudgetStatusView, type GrowthMandate, type ProspectJourney } from "./api";
 
 export type ResourceState<T> =
   | { kind: "loading" }
@@ -197,6 +197,47 @@ export const budgetPeriodLabels: Record<string, string> = {
 export function budgetPeriodLabel(value?: string | null): string {
   if (!value) return "未配置";
   return budgetPeriodLabels[value] ?? value;
+}
+
+const researchBudgetPeriods = new Set(["RESEARCH_ONLY", "LIVE_SHADOW_RESEARCH"]);
+
+export function isResearchOnlyBudget(budget: BudgetStatusView): boolean {
+  return (
+    budget.budget_state === "OK" &&
+    (researchBudgetPeriods.has(budget.budget_period ?? "") ||
+      (budget.total_budget !== null && Number(budget.total_budget) === 0))
+  );
+}
+
+export type BudgetTone = "ok" | "exhausted" | "empty" | "research";
+
+export function budgetPresentation(budget: BudgetStatusView): {
+  label: string;
+  tone: BudgetTone;
+  note: string;
+} {
+  if (budget.budget_state === "NO_MANDATE") {
+    return {
+      label: "未激活授权",
+      tone: "empty",
+      note: "尚未激活授权；激活后这里展示预算占用与耗尽信号。",
+    };
+  }
+  if (budget.budget_state === "EXHAUSTED") {
+    return {
+      label: "预算已耗尽",
+      tone: "exhausted",
+      note: "预留已达授权上限：确定性决策将建议暂停，直到预算释放或上调。",
+    };
+  }
+  if (isResearchOnlyBudget(budget)) {
+    return {
+      label: "研究阶段 · 无外发预算",
+      tone: "research",
+      note: "授权已激活，仅做研究，不触达客户、不产生外发预算。",
+    };
+  }
+  return { label: "预算充足", tone: "ok", note: "" };
 }
 
 export function statusTone(value?: string | null): string {

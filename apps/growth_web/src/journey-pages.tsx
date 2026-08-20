@@ -37,12 +37,14 @@ import {
   StatePanel,
   StatusBadge,
   budgetPeriodLabel,
+  budgetPresentation,
   errorMessage,
   formatMoney,
   formatShortTime,
   formatTime,
   handoffTypeLabels,
   idempotencyKey,
+  isResearchOnlyBudget,
   journeyFunnel,
   labelStatus,
   type ResourceState,
@@ -231,6 +233,10 @@ function ResultsPage({
   }
 
   const funnel = journeyFunnel(journeys.data.journeys);
+  const researchOnly =
+    budgetStatus.kind === "ready" ? isResearchOnlyBudget(budgetStatus.data) : false;
+  const budgetPresentationView =
+    budgetStatus.kind === "ready" ? budgetPresentation(budgetStatus.data) : null;
   const verifiedJourneys = journeys.data.journeys.filter(
     (journey) => journey.account_gate_status === "PASS" && Boolean(journey.legal_entity_key),
   );
@@ -244,6 +250,9 @@ function ResultsPage({
   ).length;
   const teamRuns = control.kind === "ready" ? control.data.teamRuns : [];
   const recentRuns = teamRuns.slice(0, 5);
+  const completedRuns = teamRuns.filter((run) => run.status === "COMPLETED").length;
+  const failedRuns = teamRuns.filter((run) => run.status === "FAILED").length;
+  const progressedRuns = teamRuns.filter((run) => run.outcome === "PROGRESSED").length;
 
   return (
     <div className="page-stack">
@@ -251,7 +260,11 @@ function ResultsPage({
         <div>
           <p className="section-kicker">经营结果</p>
           <h2 id="results-title">获客进展</h2>
-          <p>从企业发现、验证、触达到客户回应的完整进展；每一项均来自服务端确认的记录。</p>
+          <p>
+            {researchOnly
+              ? "当前为仅研究授权，机器在影子模式下检索与研判，暂不产生客户触达。"
+              : "从企业发现、验证、触达到客户回应的完整进展；每一项均来自服务端确认的记录。"}
+          </p>
         </div>
         <div className="handoff-summary">
           <div>
@@ -270,13 +283,48 @@ function ResultsPage({
       </section>
 
       <section aria-labelledby="funnel-title">
-        <SectionHeading
-          id="funnel-title"
-          kicker="获客漏斗"
-          title="从发现到成交"
-          aside={<span className="subtle-label">状态投影，不是业务转化率</span>}
-        />
-        <FunnelChart steps={funnel} />
+        {researchOnly ? (
+          <>
+            <SectionHeading
+              id="funnel-title"
+              kicker="研究进度"
+              title="影子研究进展"
+              aside={<span className="subtle-label">研究阶段 · 不触达客户</span>}
+            />
+            <dl className="research-progress">
+              <div>
+                <dt>研究轮次</dt>
+                <dd>{teamRuns.length}</dd>
+              </div>
+              <div>
+                <dt>完成</dt>
+                <dd>{completedRuns}</dd>
+              </div>
+              <div>
+                <dt>有进展</dt>
+                <dd>{progressedRuns}</dd>
+              </div>
+              <div>
+                <dt>失败 / 受限</dt>
+                <dd>{failedRuns}</dd>
+              </div>
+            </dl>
+            <p className="empty-copy" role="note">
+              当前为仅研究授权，机器在影子模式下检索与研判，不创建客户旅程、不触达客户；
+              激活触达授权后，这里会显示从发现到成交的获客漏斗。
+            </p>
+          </>
+        ) : (
+          <>
+            <SectionHeading
+              id="funnel-title"
+              kicker="获客漏斗"
+              title="从发现到成交"
+              aside={<span className="subtle-label">状态投影，不是业务转化率</span>}
+            />
+            <FunnelChart steps={funnel} />
+          </>
+        )}
       </section>
 
       <section aria-labelledby="run-outcomes-title">
@@ -461,21 +509,9 @@ function ResultsPage({
               <div className="card-icon">
                 <Wallet size={20} aria-hidden="true" />
               </div>
-              {budgetStatus.kind === "ready" && (
-                <span
-                  className={`budget-state ${
-                    budgetStatus.data.budget_state === "EXHAUSTED"
-                      ? "exhausted"
-                      : budgetStatus.data.budget_state === "NO_MANDATE"
-                        ? "empty"
-                        : "ok"
-                  }`}
-                >
-                  {budgetStatus.data.budget_state === "EXHAUSTED"
-                    ? "预算已耗尽"
-                    : budgetStatus.data.budget_state === "NO_MANDATE"
-                      ? "未激活授权"
-                      : "预算充足"}
+              {budgetPresentationView && (
+                <span className={`budget-state ${budgetPresentationView.tone}`}>
+                  {budgetPresentationView.label}
                 </span>
               )}
             </div>
@@ -496,8 +532,28 @@ function ResultsPage({
               />
             )}
             {budgetStatus.kind === "ready" &&
-              (budgetStatus.data.budget_state === "NO_MANDATE" ? (
-                <p className="empty-copy">尚未激活授权；激活后这里展示预算占用与耗尽信号。</p>
+              (budgetPresentationView &&
+              (budgetPresentationView.tone === "empty" ||
+                budgetPresentationView.tone === "research") ? (
+                <>
+                  <dl className="compact-definitions">
+                    <div>
+                      <dt>授权</dt>
+                      <dd>{budgetPresentationView.tone === "empty" ? "未激活" : "已激活"}</dd>
+                    </div>
+                    <div>
+                      <dt>预算周期</dt>
+                      <dd>{budgetPeriodLabel(budgetStatus.data.budget_period)}</dd>
+                    </div>
+                    {budgetStatus.data.updated_at && (
+                      <div>
+                        <dt>更新时间</dt>
+                        <dd>{formatTime(budgetStatus.data.updated_at)}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  <p className="empty-copy">{budgetPresentationView.note}</p>
+                </>
               ) : (
                 <>
                   <dl className="compact-definitions">

@@ -103,6 +103,7 @@ import {
   formatTime,
   handoffTypeLabels,
   idempotencyKey,
+  isResearchOnlyBudget,
   journeyFunnel,
   labelStatus,
   statusLabels,
@@ -172,10 +173,16 @@ const graduationDecisionKinds: Array<{
   { kind: "REVIEW", title: "人工复核", explanation: "超出范围或信息不足，需人工判断" },
 ];
 
-function computeRunStatus(state: ConsoleState): { tone: "running" | "idle" | "attention"; label: string } {
+function computeRunStatus(state: ConsoleState): {
+  tone: "running" | "idle" | "attention";
+  label: string;
+  researchOnly: boolean;
+} {
   const control = state.control.kind === "ready" ? state.control.data : null;
   const binding = control?.runtime.runtime_binding ?? null;
   const latest = control?.latestTeamRun ?? null;
+  const researchOnly =
+    state.budgetStatus.kind === "ready" ? isResearchOnlyBudget(state.budgetStatus.data) : false;
   const running =
     binding?.observed_state === "RUNNING" ||
     (latest !== null && (latest.status === "RUNNING" || latest.status === "ACTIVE"));
@@ -186,9 +193,17 @@ function computeRunStatus(state: ConsoleState): { tone: "running" | "idle" | "at
   const budgetExhausted =
     state.budgetStatus.kind === "ready" && state.budgetStatus.data.budget_state === "EXHAUSTED";
   const failed = latest !== null && (latest.status === "FAILED" || latest.status === "DEGRADED");
-  if (running) return { tone: "running", label: "运行中" };
-  if (failed || budgetExhausted || openHandoffs > 0) return { tone: "attention", label: "需要你处理" };
-  return { tone: "idle", label: "待命" };
+  if (running) {
+    return {
+      tone: "running",
+      label: researchOnly ? "运行中 · 仅研究阶段" : "运行中",
+      researchOnly,
+    };
+  }
+  if (failed || budgetExhausted || openHandoffs > 0) {
+    return { tone: "attention", label: "需要你处理", researchOnly };
+  }
+  return { tone: "idle", label: researchOnly ? "待命 · 仅研究阶段" : "待命", researchOnly };
 }
 
 function routeFromHash(): Route {
@@ -1043,9 +1058,12 @@ export default function App() {
           <span className="run-status-dot" aria-hidden="true" />
           <div className="run-status-bar-main">
             <strong>{runStatus.label}</strong>
-            {runStatus.tone === "running" && (
-              <span>已触达 {runSent} 家 · 回复 {runEngaged} 家</span>
-            )}
+            {runStatus.tone === "running" &&
+              (runStatus.researchOnly ? (
+                <span>仅研究阶段 · 不触达客户</span>
+              ) : (
+                <span>已触达 {runSent} 家 · 回复 {runEngaged} 家</span>
+              ))}
             {runStatus.tone === "attention" && openHandoffCount > 0 && (
               <span>{openHandoffCount} 件待你处理</span>
             )}

@@ -2557,6 +2557,12 @@ main {
   border: 1px solid var(--color-border-strong);
 }
 
+.budget-state.research {
+  color: var(--color-info);
+  background: var(--color-info-surface);
+  border: 1px solid color-mix(in srgb, var(--color-info) 24%, white);
+}
+
 .receipts-details {
   margin-top: var(--space-3);
   font-size: 0.68rem;
@@ -3143,6 +3149,37 @@ main {
 .mini-funnel-step small {
   color: var(--color-muted);
   font-size: 0.62rem;
+}
+
+.mini-research,
+.research-progress {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.mini-research div,
+.research-progress div {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+
+.mini-research dt,
+.research-progress dt {
+  order: 2;
+  color: var(--color-muted);
+  font-size: 0.62rem;
+}
+
+.mini-research dd,
+.research-progress dd {
+  order: 1;
+  margin: 0;
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
 }
 
 .dash-todo {
