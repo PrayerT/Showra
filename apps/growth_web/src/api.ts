@@ -1,4 +1,4 @@
-import { GrowthApiError, growthApiRequest, patchGrowthDraft, postGrowthCommand } from "./apiClient";
+import { GrowthApiError, growthApiRequest, growthApiStream, patchGrowthDraft, postGrowthCommand } from "./apiClient";
 
 export {
   GrowthApiError,
@@ -7,6 +7,7 @@ export {
   getGrowthOrganizations,
   getGrowthSessionSnapshot,
   growthApiRequest,
+  growthApiStream,
   loginGrowth,
   onGrowthAuthenticationExpired,
   patchGrowthDraft,
@@ -856,91 +857,80 @@ export async function getGrowthControlPlaneView(
   };
 }
 
-export interface TeamRunDetail {
-  workItems: TeamWorkItem[];
-  artifacts: AgentArtifact[];
-  checkpoint: PilotCheckpoint;
+export interface TeamRunTimelineEntry {
+  resource_type: "TEAM_RUN" | "WORK_ITEM" | "ARTIFACT" | "EVENT" | "MEMORY" | "COMMAND";
+  occurred_at: string;
+  resource: Record<string, unknown>;
 }
 
-export interface PilotCheckpointProduct {
-  product_snapshot_id: string;
-  product_name: string;
-  model_number: string;
-  category: string;
-  application_scenario: string;
-  downstream_industry: string;
-  target_account_type: string;
-  geographic_region: string;
-  selection_rationale: Record<string, unknown>;
-  unknowns: unknown[];
-  status: string;
-}
-
-export interface PilotCheckpointCandidate {
-  id: string;
-  company_name: string;
-  jurisdiction: string;
-  qualification_status: string;
-  reason_codes: string[];
-  downstream_fit: string;
-  downstream_rationale: string;
-  public_channel_count: number;
-  source_urls: string[];
-  source_fetch_count: number;
-  verified_source_fetch_count: number;
-  latest_source_captured_at: string | null;
-}
-
-export interface PilotCheckpointCatalog {
-  candidate_id?: string;
-  page_version_id?: string;
-  preview_ref?: string;
-}
-
-export interface PilotCheckpoint {
-  checkpoint: "PILOT_PREVIEW_A" | "NOT_APPLICABLE";
-  pilot_completed: false;
-  execution_mode: ExecutionMode;
-  simulation: boolean;
-  team_run_id: string;
-  products: PilotCheckpointProduct[];
-  candidates: PilotCheckpointCandidate[];
-  catalogs: PilotCheckpointCatalog[];
-  next_gate: string;
-  provider_send_count: number;
-  customer_side_effect_count: number;
-}
-
-export async function getTeamRunDetail(
+export async function getTeamRunTimeline(
   runId: string,
   signal?: AbortSignal,
-): Promise<TeamRunDetail> {
-  const [workItems, checkpoint] = await Promise.all([
-    getJson<TeamWorkItem[]>("/team-runs/" + runId + "/work-items", signal),
-    getJson<PilotCheckpoint>("/team-runs/" + runId + "/pilot-checkpoint", signal),
-  ]);
-  const artifactPages = await Promise.all(
-    workItems
-      .slice(0, 16)
-      .map((item) => getJson<AgentArtifact[]>("/team-work-items/" + item.id + "/artifacts", signal)),
-  );
-  return { workItems, artifacts: artifactPages.flat(), checkpoint };
-}
-
-export async function materializePilotCheckpoint(
-  runId: string,
-  idempotencyKey: string,
-  signal?: AbortSignal,
-): Promise<{
-  status: "ACCEPTED";
-  team_run_id: string;
-  provider_send_count: 0;
-  customer_side_effect_count: 0;
-}> {
-  return postGrowthCommand(`/team-runs/${runId}/pilot-checkpoint`, {
-    idempotencyKey,
+): Promise<TeamRunTimelineEntry[]> {
+  return getJson<TeamRunTimelineEntry[]>(
+    "/team-runs/" + runId + "/timeline",
     signal,
-  });
+  );
+}
+
+export async function streamTeamRunTimeline(
+  runId: string,
+  onBatch: (entries: TeamRunTimelineEntry[]) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await growthApiStream(
+    "/team-runs/" + runId + "/timeline?stream=1",
+    signal,
+  );
+  if (!response.body) {
+    throw new GrowthApiError("当前浏览器不支持流式读取。", {
+      status: 0,
+      code: "stream_unsupported",
+    });
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf("\n\n");
+    while (boundary >= 0) {
+      const chunk = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      const lines = chunk.split("\n");
+      let event = "message";
+      let data = "";
+      for (const line of lines) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) data += line.slice(5).trim();
+      }
+      if (!data) {
+        boundary = buffer.indexOf("\n\n");
+        continue;
+      }
+      try {
+        const payload = JSON.parse(data) as {
+          message?: string;
+          entries?: TeamRunTimelineEntry[];
+        };
+        if (event === "error") {
+          throw new GrowthApiError(payload.message ?? "运行流已结束。", {
+            status: 0,
+            code: "timeline_stream_error",
+          });
+        }
+        if (event === "timeline" && Array.isArray(payload.entries)) {
+          onBatch(payload.entries);
+        }
+      } catch (error) {
+        if (error instanceof GrowthApiError) throw error;
+        // 忽略单条无法解析的心跳或空数据，保持连接继续。
+      }
+      boundary = buffer.indexOf("\n\n");
+    }
+  }
 }
 
 export async function createGrowthMandateVersion(
