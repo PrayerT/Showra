@@ -125,7 +125,7 @@ rm -f "$TARBALL"
 # docker save 会写入 docker.io/ 命名空间，而 podman-compose 短名解析为 localhost/；
 # 显式重打标签，避免 compose 命中旧镜像。
 for image in catalog-api growth-api showroom-web admin-web growth-web; do
-  docker tag "docker.io/showra/$image:$IMAGE_TAG" "localhost/showra/$image:$IMAGE_TAG" 2>/dev/null || true
+  docker tag "docker.io/showra/\$image:$IMAGE_TAG" "localhost/showra/\$image:$IMAGE_TAG" 2>/dev/null || true
 done
 docker compose up -d
 docker compose exec -T growth-api python manage.py migrate --noinput
