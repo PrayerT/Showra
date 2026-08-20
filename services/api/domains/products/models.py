@@ -260,6 +260,7 @@ class Product(OrganizationScopedModel):
     model_number = models.JSONField(default=dict, blank=True)
     description = models.JSONField(default=dict, blank=True)
     selling_points = models.JSONField(default=list, blank=True)
+    pending_attributes = models.JSONField(default=list, blank=True)
     completeness = models.JSONField(default=dict, blank=True)
     commercial_terms = models.JSONField(default=dict, blank=True)
     certifications = models.JSONField(default=list, blank=True)

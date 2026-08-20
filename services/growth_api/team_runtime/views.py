@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import json
+import time
+
+from django.http import StreamingHttpResponse
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
@@ -150,6 +154,8 @@ class TeamRunPilotCheckpointView(OrganizationAPIView):
 
 class TeamRunTimelineView(OrganizationAPIView):
     def get(self, request, team_run_id):
+        if request.GET.get("stream") == "1":
+            return self._stream(request, team_run_id)
         try:
             entries = get_team_run_timeline(
                 organization_id=request.organization.id,
@@ -167,6 +173,61 @@ class TeamRunTimelineView(OrganizationAPIView):
                 for entry in entries[:MAX_LIST_RESULTS]
             ]
         )
+
+    def _stream(self, request, team_run_id):
+        organization_id = request.organization.id
+
+        def event_stream():
+            try:
+                get_team_run_timeline(
+                    organization_id=organization_id,
+                    team_run_id=team_run_id,
+                )
+            except TeamRun.DoesNotExist:
+                yield _sse_event("error", {"message": "资源不存在。"})
+                return
+
+            seen: set[tuple[str, str]] = set()
+            while True:
+                try:
+                    entries = get_team_run_timeline(
+                        organization_id=organization_id,
+                        team_run_id=team_run_id,
+                    )
+                except TeamRun.DoesNotExist:
+                    yield _sse_event("error", {"message": "资源不存在。"})
+                    return
+
+                fresh: list[dict] = []
+                for entry in entries[:MAX_LIST_RESULTS]:
+                    resource = _serialize_timeline_resource(entry.resource)
+                    resource_id = str(resource.get("id", entry.occurred_at))
+                    key = (entry.resource_type, resource_id)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    fresh.append(
+                        {
+                            "resource_type": entry.resource_type,
+                            "occurred_at": entry.occurred_at,
+                            "resource": resource,
+                        }
+                    )
+
+                if fresh:
+                    yield _sse_event("timeline", {"entries": fresh})
+                else:
+                    yield ": keepalive\n\n"
+                time.sleep(1.0)
+
+        response = StreamingHttpResponse(
+            event_stream(),
+            content_type="text/event-stream; charset=utf-8",
+        )
+        response["Cache-Control"] = "no-cache, no-transform"
+        response["X-Accel-Buffering"] = "no"
+        response["Connection"] = "keep-alive"
+        return response
 
 
 class TeamRunCancelView(OrganizationAPIView):
@@ -344,6 +405,10 @@ class RuntimeCommandDetailView(OrganizationAPIView):
             command_id=command_id,
         )
         return Response(RuntimeCommandSerializer(command).data)
+
+
+def _sse_event(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
 def _serialize_timeline_resource(resource):

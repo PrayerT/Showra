@@ -313,6 +313,48 @@ def _validate_extraction(
                 missing_critical_fields.append(field_name)
         parsed["missing_critical_fields"] = missing_critical_fields
 
+    pending_attributes = []
+    raw_attributes = parsed.get("attributes")
+    if isinstance(raw_attributes, list):
+        accepted_attributes = []
+        for fact in raw_attributes:
+            if not isinstance(fact, dict) or fact.get("source_type") != "observed":
+                accepted_attributes.append(fact)
+                continue
+            key = fact.get("key")
+            if not isinstance(key, str) or not key.strip() or "value" not in fact:
+                accepted_attributes.append(fact)
+                continue
+            raw_refs = fact.get("evidence_refs")
+            refs = (
+                [reference for reference in raw_refs if isinstance(reference, str)]
+                if isinstance(raw_refs, list)
+                else []
+            )
+            valid_refs = sorted(set(refs) & media_ids)
+            reason_codes = ["IMAGE_ANALYSIS_REQUIRES_CONFIRMATION"]
+            if not refs:
+                reason_codes.append("MISSING_EVIDENCE_REF")
+            elif len(valid_refs) != len(set(refs)):
+                reason_codes.append("UNKNOWN_EVIDENCE_REF")
+            confidence = fact.get("confidence")
+            if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
+                confidence = 0
+            pending_attributes.append(
+                {
+                    "key": key,
+                    "display_name": fact.get("display_name") or key,
+                    "value": fact["value"],
+                    "unit": fact.get("unit") or "",
+                    "source_type": "observed",
+                    "evidence_refs": valid_refs,
+                    "confidence": min(max(confidence, 0), 1),
+                    "confirmation_status": ConfirmationStatus.UNCONFIRMED,
+                    "reason_codes": reason_codes,
+                }
+            )
+        parsed["attributes"] = accepted_attributes
+
     if not Draft202012Validator(load_response_schema()).is_valid(parsed):
         raise ProviderResponseError("Model output does not satisfy the extraction schema")
 
@@ -329,6 +371,7 @@ def _validate_extraction(
         refs = set(fact["evidence_refs"])
         if not refs.issubset(media_ids):
             raise ProviderResponseError("Model output references unknown evidence")
+    parsed["pending_attributes"] = pending_attributes
     return parsed
 
 
@@ -450,6 +493,9 @@ def _persist_product_draft(
         risk_reasons.append("商品主体识别置信度较低")
     if parsed.get("conflicts"):
         risk_reasons.append("识别结果存在相互冲突的信息")
+    pending_attributes = parsed.get("pending_attributes", [])
+    if pending_attributes:
+        risk_reasons.append("图片分析属性待人工确认")
     missing_critical_fields = parsed["missing_critical_fields"]
     product.capture_profile = session.profile
     product.category = category
@@ -457,10 +503,23 @@ def _persist_product_draft(
     product.category_source = category_source
     product.name = _fact_field(identity["name"], evidence_ids)
     product.model_number = _fact_field(identity["model_number"], evidence_ids)
+    product.pending_attributes = [
+        {
+            **{key: value for key, value in fact.items() if key != "evidence_refs"},
+            "evidence_ids": [
+                evidence_ids[reference]
+                for reference in fact.get("evidence_refs", [])
+                if reference in evidence_ids
+            ],
+        }
+        for fact in pending_attributes
+    ]
     product.completeness = {
         "missing_critical_fields": missing_critical_fields,
         "facts_extracted": sum(fact is not None for fact in identity.values())
-        + len(parsed["attributes"]),
+        + len(parsed["attributes"])
+        + len(pending_attributes),
+        "pending_attribute_count": len(pending_attributes),
         "evidence_count": len(evidence_ids),
         "content_status": "INCOMPLETE" if missing_critical_fields else "READY",
         "risk_status": "ATTENTION" if risk_reasons else "NORMAL",
@@ -474,6 +533,7 @@ def _persist_product_draft(
             "capture_profile",
             "name",
             "model_number",
+            "pending_attributes",
             "completeness",
             "status",
             "category",
@@ -740,7 +800,10 @@ def _classify_category(
                     "value": item["value"],
                     "unit": item.get("unit"),
                 }
-                for item in parsed.get("attributes", [])
+                for item in [
+                    *parsed.get("attributes", []),
+                    *parsed.get("pending_attributes", []),
+                ]
             ],
         },
         "allowed_categories": [

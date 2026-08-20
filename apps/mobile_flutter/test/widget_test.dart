@@ -9,7 +9,7 @@ import 'package:showra_mobile/screens.dart';
 import 'package:showra_mobile/theme.dart';
 
 void main() {
-  test('release login defaults are always empty', () {
+  test('release login defaults are empty without injected credentials', () {
     final defaults = loginDefaults(debug: false);
     expect(defaults.email, isEmpty);
     expect(defaults.password, isEmpty);
@@ -21,6 +21,34 @@ void main() {
     expect(find.text('工作邮箱'), findsOneWidget);
     expect(find.text('密码'), findsOneWidget);
     expect(find.text('登录'), findsOneWidget);
+    expect(find.text('测试工厂'), findsOneWidget);
+  });
+
+  testWidgets('test factory button fills credentials without logging in', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PrototypeLoginScreen(
+          testFactoryCredentials: LoginDefaults(
+            email: 'factory@example.com',
+            password: 'factory-password',
+          ),
+        ),
+      ),
+    );
+
+    final fieldsBefore = tester.widgetList<TextField>(find.byType(TextField));
+    expect(fieldsBefore.elementAt(0).controller?.text, isEmpty);
+    expect(fieldsBefore.elementAt(1).controller?.text, isEmpty);
+
+    await tester.tap(find.byKey(const Key('test-factory-button')));
+    await tester.pump();
+
+    final fieldsAfter = tester.widgetList<TextField>(find.byType(TextField));
+    expect(fieldsAfter.elementAt(0).controller?.text, 'factory@example.com');
+    expect(fieldsAfter.elementAt(1).controller?.text, 'factory-password');
+    expect(find.text('已填入测试工厂账号'), findsOneWidget);
   });
 
   testWidgets('fast intake is the default and adapts to small screens', (

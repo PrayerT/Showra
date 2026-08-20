@@ -156,16 +156,19 @@ class _AuthenticatedImageState extends State<_AuthenticatedImage> {
 }
 
 class PrototypeLoginScreen extends StatefulWidget {
-  const PrototypeLoginScreen({super.key});
+  const PrototypeLoginScreen({super.key, this.testFactoryCredentials});
+
+  final LoginDefaults? testFactoryCredentials;
 
   @override
   State<PrototypeLoginScreen> createState() => _PrototypeLoginScreenState();
 }
 
 class _PrototypeLoginScreenState extends State<PrototypeLoginScreen> {
-  final email = TextEditingController(text: loginDefaults().email);
-  final password = TextEditingController(text: loginDefaults().password);
+  final email = TextEditingController();
+  final password = TextEditingController();
   String? selectedId;
+  String testFactoryStatus = '';
   bool showLogin = showraState.accessToken == null;
 
   @override
@@ -197,6 +200,18 @@ class _PrototypeLoginScreenState extends State<PrototypeLoginScreen> {
     } catch (_) {
       if (mounted) setState(() {});
     }
+  }
+
+  void _fillTestFactory() {
+    final credentials = widget.testFactoryCredentials ?? loginDefaults();
+    if (credentials.email.isEmpty || credentials.password.isEmpty) {
+      setState(() => testFactoryStatus = '当前安装包未配置测试工厂账号');
+      return;
+    }
+    email.text = credentials.email;
+    password.text = credentials.password;
+    FocusScope.of(context).unfocus();
+    setState(() => testFactoryStatus = '已填入测试工厂账号');
   }
 
   Future<void> _enterWorkspace() async {
@@ -320,6 +335,20 @@ class _PrototypeLoginScreenState extends State<PrototypeLoginScreen> {
         onPressed: showraState.busy ? null : _login,
         child: Text(showraState.busy ? '正在登录…' : '登录'),
       ),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        key: const Key('test-factory-button'),
+        onPressed: showraState.busy ? null : _fillTestFactory,
+        icon: const Icon(Icons.factory_outlined, size: 18),
+        label: const Text('测试工厂'),
+      ),
+      if (testFactoryStatus.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text(
+          testFactoryStatus,
+          style: const TextStyle(color: muted, fontSize: 12),
+        ),
+      ],
       if (showraState.error.isNotEmpty) ...[
         const SizedBox(height: 12),
         Text(showraState.error, style: const TextStyle(color: danger)),

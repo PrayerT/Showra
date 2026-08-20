@@ -29,6 +29,8 @@ from .enterprise_declarations import (
 from .models import (
     AttributeDefinition,
     AttributeDefinitionStatus,
+    AttributeOrigin,
+    AttributeScope,
     Category,
     CategoryAttribute,
     ConfirmationStatus,
@@ -1055,7 +1057,11 @@ class ProductFactView(OrganizationContextMixin, APIView):
 
     @transaction.atomic
     def post(self, request, product_id, field_key):
-        product = get_object_or_404(_products(request.organization), id=product_id)
+        product = get_object_or_404(
+            Product.objects.select_for_update(),
+            id=product_id,
+            organization=request.organization,
+        )
         serializer = ProductFactUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -1073,12 +1079,93 @@ class ProductFactView(OrganizationContextMixin, APIView):
             product.save(update_fields=[field_key, "updated_at"])
             result = current
         else:
-            attribute = get_object_or_404(
-                ProductAttribute,
+            attribute = ProductAttribute.objects.filter(
                 product=product,
                 organization=request.organization,
                 key=field_key,
-            )
+            ).first()
+            if attribute is None:
+                pending_attributes = list(product.pending_attributes or [])
+                pending_index = next(
+                    (
+                        index
+                        for index, item in enumerate(pending_attributes)
+                        if isinstance(item, dict) and item.get("key") == field_key
+                    ),
+                    None,
+                )
+                if pending_index is None:
+                    raise NotFound()
+                pending = dict(pending_attributes[pending_index])
+                if "value" in data:
+                    pending["value"] = data["value"]
+                pending["confirmation_status"] = data["confirmation_status"]
+                if data["confirmation_status"] != ConfirmationStatus.CONFIRMED:
+                    pending_attributes[pending_index] = pending
+                    product.pending_attributes = pending_attributes
+                    product.save(update_fields=["pending_attributes", "updated_at"])
+                    result = pending
+                else:
+                    definition, _ = resolve_or_create_definition(
+                        organization=request.organization,
+                        raw_name=field_key,
+                        display_name=pending.get("display_name") or field_key,
+                        scope=AttributeScope.PRODUCT,
+                        value=pending.get("value"),
+                        unit=pending.get("unit") or "",
+                    )
+                    attribute = ProductAttribute.objects.create(
+                        organization=request.organization,
+                        product=product,
+                        attribute_definition=definition,
+                        key=definition.key,
+                        display_name=definition.display_name,
+                        value=pending.get("value"),
+                        unit=pending.get("unit") or definition.canonical_unit,
+                        source_type="confirmed",
+                        evidence_ids=pending.get("evidence_ids") or [],
+                        confidence=1,
+                        confirmation_status=ConfirmationStatus.CONFIRMED,
+                        visibility="PRIVATE",
+                    )
+                    pending_attributes.pop(pending_index)
+                    completeness = dict(product.completeness or {})
+                    completeness["pending_attribute_count"] = len(pending_attributes)
+                    risk_reasons = [
+                        reason
+                        for reason in completeness.get("risk_reasons", [])
+                        if reason != "图片分析属性待人工确认" or pending_attributes
+                    ]
+                    completeness["risk_reasons"] = risk_reasons
+                    completeness["risk_status"] = "ATTENTION" if risk_reasons else "NORMAL"
+                    product.pending_attributes = pending_attributes
+                    product.completeness = completeness
+                    product.save(update_fields=["pending_attributes", "completeness", "updated_at"])
+                    if product.category is not None:
+                        activate_category_attributes(
+                            category=product.category,
+                            attribute_definitions=[definition],
+                            actor_id=request.user.id,
+                            origin=AttributeOrigin.USER,
+                            confidence=1,
+                        )
+                    result = {
+                        "key": attribute.key,
+                        "value": attribute.value,
+                        "confirmation_status": attribute.confirmation_status,
+                        "source_type": attribute.source_type,
+                        "confidence": attribute.confidence,
+                        "promoted_from_pending": True,
+                    }
+                AuditLog.objects.create(
+                    organization=request.organization,
+                    actor=request.user,
+                    action="product.fact_confirmed",
+                    entity_type="Product",
+                    entity_id=product.id,
+                    after=json_safe({"field_key": field_key, "fact": result}),
+                )
+                return Response(result)
             if "value" in data:
                 attribute.value = data["value"]
             attribute.confirmation_status = data["confirmation_status"]

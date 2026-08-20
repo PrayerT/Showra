@@ -50,6 +50,10 @@ override.tf.json
 .tmp/
 .playwright-mcp/
 playwright-report/
+# dsh MCP 运行时缓存（浏览器二进制、npm 缓存）
+.dsh-mcp-home/
+# 本地镜像打包产物（由 deploy.sh 生成，勿入库）
+/showra-pilot-images-*.tar
 test-results/
 artifacts/
 celerybeat-schedule*

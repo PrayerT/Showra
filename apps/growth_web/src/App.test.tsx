@@ -984,7 +984,8 @@ test("renders Slice 4 graduation, Program batch, and governed Memory without rea
   // 运行结果页：历史运行列表。
   fireEvent.click(screen.getByRole("link", { name: "运行记录" }));
   await waitFor(() => expect(screen.getByRole("heading", { name: "运行记录" })).toBeTruthy());
-  expect(screen.getByText(/第 1 轮/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "AI 团队工作群" })).toBeTruthy();
+  expect(screen.getByText("这一轮大家在干什么")).toBeTruthy();
 
   // 经营授权页。
   fireEvent.click(screen.getByRole("link", { name: "经营授权" }));

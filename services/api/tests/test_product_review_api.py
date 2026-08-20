@@ -9,7 +9,9 @@ from rest_framework.test import APIClient
 from domains.accounts.models import AuditLog, Organization, OrganizationMember, OrganizationRole
 from domains.assets.models import Asset, AssetType
 from domains.products.models import (
+    AttributeDefinition,
     Category,
+    CategoryAttribute,
     ConfirmationStatus,
     Evidence,
     EvidenceType,
@@ -170,6 +172,66 @@ def test_review_confirm_attribute_and_publish(review_context):
     product.refresh_from_db()
     assert product.status == ProductStatus.ACTIVE
     assert AuditLog.objects.filter(action="product.publish", entity_id=product.id).exists()
+
+
+@pytest.mark.django_db
+def test_review_promotes_pending_image_attribute_only_after_confirmation(review_context):
+    _, product, client, headers = review_context
+    category = Category.objects.create(
+        organization=product.organization,
+        key="keyboard",
+        display_name="键盘",
+    )
+    product.category = category
+    product.pending_attributes = [
+        {
+            "key": "backlighting",
+            "display_name": "背光",
+            "value": "蓝色",
+            "unit": "",
+            "source_type": "observed",
+            "evidence_ids": [],
+            "confidence": 0.92,
+            "confirmation_status": "unconfirmed",
+            "reason_codes": [
+                "IMAGE_ANALYSIS_REQUIRES_CONFIRMATION",
+                "MISSING_EVIDENCE_REF",
+            ],
+        }
+    ]
+    product.completeness = {
+        "pending_attribute_count": 1,
+        "risk_status": "ATTENTION",
+        "risk_reasons": ["图片分析属性待人工确认"],
+    }
+    product.save(update_fields=["category", "pending_attributes", "completeness", "updated_at"])
+
+    before = client.get(reverse("product-detail", args=[product.id]), **headers)
+    assert before.status_code == 200
+    assert before.data["attributes"] == []
+    assert before.data["pending_attributes"][0]["key"] == "backlighting"
+    assert not AttributeDefinition.objects.filter(organization=product.organization).exists()
+
+    confirmed = client.post(
+        reverse("product-fact", args=[product.id, "backlighting"]),
+        {"confirmation_status": ConfirmationStatus.CONFIRMED},
+        format="json",
+        **headers,
+    )
+
+    assert confirmed.status_code == 200
+    assert confirmed.data["promoted_from_pending"] is True
+    product.refresh_from_db()
+    attribute = ProductAttribute.objects.get(product=product, key="backlighting")
+    assert attribute.value == "蓝色"
+    assert attribute.confirmation_status == ConfirmationStatus.CONFIRMED
+    assert product.pending_attributes == []
+    assert product.completeness["pending_attribute_count"] == 0
+    assert CategoryAttribute.objects.filter(
+        category=category,
+        attribute_definition=attribute.attribute_definition,
+        status="ACTIVE",
+    ).exists()
 
 
 @pytest.mark.django_db

@@ -307,6 +307,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "model_number",
             "description",
             "selling_points",
+            "pending_attributes",
             "completeness",
             "commercial_terms",
             "certifications",

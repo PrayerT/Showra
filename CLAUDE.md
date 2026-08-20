@@ -90,7 +90,7 @@ Django 应用按领域拆分为 `domains/`（products、pages、assets、capture
 
 ### 当前最高优先级
 
-自 2026-08-08 起优先完成 `docs/growth/demo-delivery-plan.md` 的 P0～P6：甲方可真实使用的有限 Pilot（非模拟展示）。Pilot 业务数据必须全部来自真实 Catalog 快照、获准真实模型、真实公开来源与真实 Provider，使用 `LIVE`/`simulation=false` lineage 并保留来源/版本/时间/receipt；Simulation Provider、fixture、MockProvider 只用于开发回归。真实外发必须先由甲方在产品内完成活动级授权，现有 HARD-BLOCK 逐项解除。严格边界与授权状态以 `AGENTS.md` 和 `docs/growth/slice-7-live-shadow-foundation.md` 为准。
+自 2026-08-08 起优先完成 `docs/growth/demo-delivery-plan.md` 的 P0～P6：甲方可真实使用的有限 Pilot（非模拟展示）。Pilot 业务数据必须全部来自真实 Catalog 快照、获准真实模型、真实公开来源与真实 Provider，使用 `LIVE`/`simulation=false` lineage 并保留来源/版本/时间/receipt；Simulation Provider、fixture、MockProvider 只用于开发回归。公开企业信息按 Provider/来源准入和只读网络规则运行；真实外发必须先由甲方在产品内完成活动级授权。严格边界与授权状态以 `AGENTS.md` 和 `docs/growth/slice-7-live-shadow-foundation.md` 为准。
 
 ## 文档地图
 

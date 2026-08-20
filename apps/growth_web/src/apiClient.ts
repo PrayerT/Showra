@@ -288,6 +288,31 @@ export async function growthApiRequest<T>(
   throw await errorFromResponse(response);
 }
 
+export async function growthApiStream(
+  path: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const headers = new Headers({ Accept: "text/event-stream" });
+  const tokens = readStoredTokens();
+  if (tokens?.access) headers.set("Authorization", `Bearer ${tokens.access}`);
+  const organizationId = storedOrganizationId();
+  if (!organizationId) {
+    throw new GrowthApiError("尚未选择供应商组织，未发送请求。", {
+      status: 0,
+      code: "organization_context_required",
+    });
+  }
+  headers.set("X-Organization-ID", organizationId);
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method: "GET",
+    credentials: "same-origin",
+    headers,
+    signal,
+  });
+  if (!response.ok) throw await errorFromResponse(response);
+  return response;
+}
+
 export async function loginGrowth(
   username: string,
   password: string,

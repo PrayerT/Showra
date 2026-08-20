@@ -55,6 +55,17 @@ export interface ProductAttribute {
   confirmation_status: ConfirmationStatus;
   visibility: "PUBLIC" | "PRIVATE";
 }
+export interface PendingProductAttribute {
+  key: string;
+  display_name: string;
+  value: unknown;
+  unit: string;
+  source_type: "observed";
+  evidence_ids: string[];
+  confidence: number;
+  confirmation_status: "unconfirmed" | "unknown";
+  reason_codes: string[];
+}
 export interface Product {
   id: string;
   capture_profile: CaptureProfile;
@@ -67,6 +78,7 @@ export interface Product {
   commercial_terms: Record<string, unknown>;
   certifications: string[];
   attributes: ProductAttribute[];
+  pending_attributes: PendingProductAttribute[];
   variants: Array<Record<string, unknown> & { id: string; sku: string }>;
   assets: Array<
     Record<string, unknown> & {

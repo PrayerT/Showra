@@ -740,8 +740,35 @@ def test_extraction_discards_identity_tokens_not_present_in_operator_speech():
     assert "name" in parsed["missing_critical_fields"]
 
 
+def test_image_attributes_without_evidence_refs_move_to_pending_array():
+    media_id = "image-one"
+    response = _extraction_response(media_id)
+    response.parsed["attributes"][0]["evidence_refs"] = []
+    response.schema_valid = False
+
+    parsed = _validate_extraction(response, {media_id})
+
+    assert parsed["attributes"] == []
+    assert parsed["pending_attributes"] == [
+        {
+            "key": "color",
+            "display_name": "Color",
+            "value": "Blue",
+            "unit": "",
+            "source_type": "observed",
+            "evidence_refs": [],
+            "confidence": 0.9,
+            "confirmation_status": ConfirmationStatus.UNCONFIRMED,
+            "reason_codes": [
+                "IMAGE_ANALYSIS_REQUIRES_CONFIRMATION",
+                "MISSING_EVIDENCE_REF",
+            ],
+        }
+    ]
+
+
 @pytest.mark.django_db(transaction=True)
-def test_image_only_extraction_keeps_attributes_but_not_product_identity(tenant, tmp_path):
+def test_image_only_extraction_keeps_pending_attributes_but_not_product_identity(tenant, tmp_path):
     session, media, job = _create_processing_job(tenant, tmp_path)
     response = _extraction_response(str(media.id))
 
@@ -768,21 +795,35 @@ def test_image_only_extraction_keeps_attributes_but_not_product_identity(tenant,
     job.refresh_from_db()
     product = Product.objects.get(capture_session=session)
     evidence = Evidence.objects.get(product=product, source_asset_id=media.id)
-    attribute = ProductAttribute.objects.get(product=product, key="color")
     model_run = ModelRun.objects.get(job=job)
 
     assert session.status == CaptureSessionStatus.REVIEW_READY
     assert job.status == GenerationJobStatus.SUCCEEDED
     assert product.name["value"] is None
     assert product.name["evidence_ids"] == []
-    assert attribute.value == "Blue"
-    assert attribute.evidence_ids == [str(evidence.id)]
+    assert not ProductAttribute.objects.filter(product=product, key="color").exists()
+    assert product.pending_attributes == [
+        {
+            "key": "color",
+            "display_name": "Color",
+            "value": "Blue",
+            "unit": "",
+            "source_type": "observed",
+            "evidence_ids": [str(evidence.id)],
+            "confidence": 0.9,
+            "confirmation_status": ConfirmationStatus.UNCONFIRMED,
+            "reason_codes": ["IMAGE_ANALYSIS_REQUIRES_CONFIRMATION"],
+        }
+    ]
     assert evidence.model_run_id == model_run.id
     assert model_run.provider == "dashscope"
     assert model_run.request_metadata["media_ids"] == [str(media.id)]
     assert product.completeness["content_status"] == "INCOMPLETE"
     assert product.completeness["risk_status"] == "ATTENTION"
-    assert product.completeness["risk_reasons"] == ["员工尚未通过语音录入商品名称"]
+    assert product.completeness["risk_reasons"] == [
+        "员工尚未通过语音录入商品名称",
+        "图片分析属性待人工确认",
+    ]
     assert Notification.objects.filter(type="PRODUCT_ATTENTION_REQUIRED").exists()
 
 
@@ -970,7 +1011,7 @@ def test_audio_transcription_failure_does_not_block_fast_image_intake(tenant, tm
 
 
 @pytest.mark.django_db(transaction=True)
-def test_unknown_evidence_reference_records_run_and_fails_without_retry(tenant, tmp_path):
+def test_unknown_image_evidence_reference_is_quarantined_without_retry(tenant, tmp_path):
     session, _, job = _create_processing_job(tenant, tmp_path)
     unsupported_media = CaptureMedia.objects.create(
         organization=session.organization,
@@ -999,7 +1040,6 @@ def test_unknown_evidence_reference_records_run_and_fails_without_retry(tenant, 
             DASHSCOPE_WORKSPACE_ID="",
         ),
         patch("domains.capture.tasks.build_model_gateway", return_value=FakeGateway()),
-        pytest.raises(ProviderResponseError, match="unknown evidence"),
     ):
         process_capture_session.run(str(job.id))
 
@@ -1007,18 +1047,34 @@ def test_unknown_evidence_reference_records_run_and_fails_without_retry(tenant, 
     job.refresh_from_db()
     assert calls == 1
     assert session.status == CaptureSessionStatus.REVIEW_READY
-    assert job.status == GenerationJobStatus.FAILED_FINAL
+    assert job.status == GenerationJobStatus.SUCCEEDED
     assert job.attempt == 1
     assert ModelRun.objects.filter(job=job, schema_valid=True).count() == 1
     product = Product.objects.get(capture_session=session)
-    assert product.status == ProductStatus.NEEDS_INPUT
-    assert product.completeness["missing_information_can_be_added_later"] is True
+    assert product.status == ProductStatus.NEEDS_REVIEW
     assert product.completeness["risk_status"] == "ATTENTION"
-    assert product.completeness["risk_reasons"] == ["后台商品信息提取失败"]
+    assert product.completeness["risk_reasons"] == [
+        "员工尚未通过语音录入商品名称",
+        "图片分析属性待人工确认",
+    ]
+    assert product.pending_attributes[0]["key"] == "color"
+    assert product.pending_attributes[0]["evidence_ids"] == []
+    assert product.pending_attributes[0]["reason_codes"] == [
+        "IMAGE_ANALYSIS_REQUIRES_CONFIRMATION",
+        "UNKNOWN_EVIDENCE_REF",
+    ]
     assert Asset.objects.filter(product=product, type=AssetType.ORIGINAL_IMAGE).exists()
     assert response.parsed["product_identity"]["name"]["evidence_refs"] == [
         str(unsupported_media.id)
     ]
+
+
+def test_declared_attribute_with_unknown_evidence_reference_still_fails():
+    response = _extraction_response("unknown-media")
+    response.parsed["attributes"][0]["source_type"] = "declared"
+
+    with pytest.raises(ProviderResponseError, match="unknown evidence"):
+        _validate_extraction(response, {"known-media"})
 
 
 @pytest.mark.django_db

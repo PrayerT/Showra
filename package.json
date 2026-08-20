@@ -30,6 +30,7 @@
     }
   },
   "devDependencies": {
+    "playwright": "^1.62.1",
     "prettier": "^3.9.6",
     "stylelint": "^17.14.1",
     "stylelint-config-standard": "^40.0.0"
