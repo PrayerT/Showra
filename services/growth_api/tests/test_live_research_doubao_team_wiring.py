@@ -80,6 +80,19 @@ def test_account_discovery_v2_attempt_lineage_migration_preserves_exact_envelope
     assert "SourceFetchAttempt reservation canonical lineage mismatch" in sql
 
 
+def test_account_discovery_v2_operation_fence_keeps_contracts_separate() -> None:
+    migration = import_module(
+        "market_research.migrations.0055_account_discovery_v2_operation_contract"
+    )
+    sql = migration.FORWARD_SQL
+
+    assert "live-account-discovery-execution-v1" in sql
+    assert "live-account-discovery-execution-v2" in sql
+    assert "live-search-execution-v1" in sql
+    assert "request_contract_version NOT IN" in sql
+    assert "buyer-evidence attempt crossed the account-discovery contract" in sql
+
+
 def _provider(handler) -> DoubaoAccountDiscoveryProvider:
     return DoubaoAccountDiscoveryProvider(
         access_key_id="AKLTtest",
