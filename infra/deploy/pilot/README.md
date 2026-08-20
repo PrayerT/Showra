@@ -23,12 +23,12 @@ manifest, an image, or Cloud Assistant command output.
 Deploy from `/opt/showra/runtime` with:
 
 ```bash
-podman-compose config
-podman-compose up -d
+docker compose config
+docker compose up -d
 ```
 
 Automated (safe) deploy — builds ARM64 images from `infra/images/*.Dockerfile`,
-uploads a `podman save` tarball to the private Release OSS bucket, and drives the ECS
+uploads a `docker save` tarball to the private Release OSS bucket, and drives the ECS
 through Cloud Assistant WITHOUT inlining any runtime secret into command output:
 
 ```bash
@@ -41,6 +41,6 @@ through Cloud Assistant WITHOUT inlining any runtime secret into command output:
 with the operator's explicit go-ahead; see `docs/infra/SHOWRA_ALIBABA_CLOUD_DEPLOYMENT.md`
 for the credential-rotation and no-secret-expansion requirements.
 
-All services use `restart: always`; `podman-restart.service` must be enabled so
+All services use `restart: always`; `docker-restart.service` must be enabled so
 the complete stack returns after an ECS reboot. Validate the six public
 surfaces and all container health states after every host or compose change.
