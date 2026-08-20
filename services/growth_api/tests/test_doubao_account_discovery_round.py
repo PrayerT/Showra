@@ -20,10 +20,11 @@ from market_research.doubao_production_pilot import (
     ensure_doubao_search_authority,
     execute_doubao_account_discovery_round,
 )
-from market_research.models import SearchCandidateObservation
+from market_research.models import SearchAttempt, SearchAttemptStatus, SearchCandidateObservation
 from providers.contracts import canonical_sha256
 from providers.doubao_account_discovery import DoubaoAccountDiscoveryProvider
 from providers.doubao_web_search import DOUBAO_WEB_SEARCH_SOURCE_ID
+from providers.errors import LiveProviderError
 from providers.live_account_discovery_contracts import (
     LiveAccountDiscoveryCursorStrategyV2,
     LiveAccountDiscoveryQueryV2,
@@ -150,6 +151,64 @@ def test_execute_doubao_account_discovery_round_lands_candidate(monkeypatch) -> 
     assert candidate.source_id == DOUBAO_WEB_SEARCH_SOURCE_ID
     assert candidate.execution_mode == "LIVE"
     assert candidate.simulation is False
+
+
+def test_execute_doubao_account_discovery_round_recovers_interrupted_attempt(
+    monkeypatch,
+) -> None:
+    _wait_for_quota_window_headroom(minimum_seconds=20.0)
+    organization = _organization("doubao-round-retry")
+    calls = 0
+
+    def _handler(_request):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise httpx.ConnectError("temporary search outage")
+        return _doubao_web_results()
+
+    build_doubao_binding_from_provider(organization, _doubao_provider(_handler))
+    now = timezone.now()
+    study, _scheduled_for = _study(organization, now=now)
+    study.__class__.objects.filter(id=study.id).update(
+        initial_query_strategy_hash=canonical_sha256(
+            {"schema_version": "doubao-account-discovery-strategy-v1"}
+        )
+    )
+    study.refresh_from_db()
+
+    @contextmanager
+    def _mock_loader(*, transport=None, now=None):
+        yield _doubao_provider(_handler, now=now)
+
+    monkeypatch.setattr(pilot, "load_doubao_account_discovery_provider", _mock_loader)
+    monkeypatch.setattr(pilot, "_database_clock_now", lambda: timezone.now())
+
+    with pytest.raises(LiveProviderError):
+        execute_doubao_account_discovery_round(
+            organization=organization,
+            study=study,
+            query=_query(study),
+            round_number=1,
+        )
+
+    recovered = execute_doubao_account_discovery_round(
+        organization=organization,
+        study=study,
+        query=_query(study),
+        round_number=1,
+    )
+
+    assert recovered["state"] == "COMMITTED"
+    attempts = list(
+        SearchAttempt.objects.filter(search_run__study=study).order_by("attempt_ordinal")
+    )
+    assert [attempt.attempt_ordinal for attempt in attempts] == [1, 2]
+    assert [attempt.status for attempt in attempts] == [
+        SearchAttemptStatus.FAILED_RETRYABLE,
+        SearchAttemptStatus.SUCCEEDED,
+    ]
+    assert attempts[0].reservation_key != attempts[1].reservation_key
 
 
 def test_ensure_doubao_authority_is_current_and_idempotent(monkeypatch) -> None:

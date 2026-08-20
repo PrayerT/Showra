@@ -16,6 +16,7 @@ begin_search_attempt_network → discover_accounts_v2 → commit_account_discove
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -32,8 +33,10 @@ from market_research.models import (
 )
 from market_research.services import (
     begin_search_attempt_network,
+    cancel_search_attempt_without_network,
     commit_account_discovery_receipt,
     create_search_provider_binding,
+    fail_search_attempt,
     finalize_production_search_round,
     issue_search_provider_admission,
     load_frozen_account_discovery_execution_request,
@@ -218,8 +221,36 @@ def execute_doubao_account_discovery_round(
         .order_by("-attempt_ordinal")
         .first()
     )
-    if latest_attempt is not None and latest_attempt.status == SearchAttemptStatus.SUCCEEDED:
+    if latest_attempt is None:
+        attempt_ordinal = 1
+    elif latest_attempt.status == SearchAttemptStatus.SUCCEEDED:
         return {"run_id": run.id, "state": "ALREADY_COMMITTED"}
+    elif latest_attempt.status in {
+        SearchAttemptStatus.FAILED_RETRYABLE,
+        SearchAttemptStatus.FAILED_TERMINAL,
+        SearchAttemptStatus.AMBIGUOUS,
+        SearchAttemptStatus.CANCELLED,
+    }:
+        attempt_ordinal = latest_attempt.attempt_ordinal + 1
+    else:
+        # 上次进程可能在 RESERVED/RUNNING 后被中断。先结算遗留 attempt，
+        # 再以递增 ordinal 建立新账本行；绝不复用旧 reservation key。
+        if latest_attempt.status == SearchAttemptStatus.RESERVED:
+            cancel_search_attempt_without_network(
+                organization_id=organization.id,
+                search_attempt_id=latest_attempt.id,
+                error_code="EXECUTOR_INTERRUPTED_RECOVERED",
+                cancelled_at=_database_clock_now(),
+            )
+        else:
+            fail_search_attempt(
+                organization_id=organization.id,
+                search_attempt_id=latest_attempt.id,
+                status=SearchAttemptStatus.FAILED_RETRYABLE,
+                error_code="EXECUTOR_INTERRUPTED_RECOVERED",
+                completed_at=_database_clock_now(),
+            )
+        attempt_ordinal = latest_attempt.attempt_ordinal + 1
 
     with load_doubao_account_discovery_provider(transport=transport, now=now) as provider:
         capabilities = provider.account_discovery_capabilities_v2()
@@ -227,9 +258,9 @@ def execute_doubao_account_discovery_round(
         attempt = reserve_account_discovery_attempt_v2(
             organization_id=organization.id,
             search_run_id=run.id,
-            reservation_key=f"reservation:{run.id}:doubao-v2",
+            reservation_key=f"reservation:{run.id}:doubao-v2:{attempt_ordinal}",
             page_ordinal=1,
-            attempt_ordinal=1,
+            attempt_ordinal=attempt_ordinal,
             request_cursor=None,
             reserved_cost_micros=query.max_cost_micros,
             quota_window_start=window_start,
@@ -239,25 +270,48 @@ def execute_doubao_account_discovery_round(
             reserved_at=_database_clock_now(),
             provider_capabilities=capabilities,
         )
-        running = begin_search_attempt_network(
-            organization_id=organization.id,
-            search_attempt_id=attempt.id,
-            network_started_at=_database_clock_now(),
-        )
-        frozen = load_frozen_account_discovery_execution_request(
-            organization_id=organization.id,
-            search_attempt_id=running.id,
-        )
-        page = provider.discover_accounts_v2(frozen)
-        if not provider.verify_account_discovery_receipt_v2(page):
-            raise DoubaoProductionPilotError("DOUBAO_ACCOUNT_DISCOVERY_RECEIPT_VERIFICATION_FAILED")
-        receipt = commit_account_discovery_receipt(
-            organization_id=organization.id,
-            search_attempt_id=running.id,
-            result_page=page,
-            receipt_verifier=provider,
-            actual_cost_micros=None,
-        )
+        try:
+            running = begin_search_attempt_network(
+                organization_id=organization.id,
+                search_attempt_id=attempt.id,
+                network_started_at=_database_clock_now(),
+            )
+            frozen = load_frozen_account_discovery_execution_request(
+                organization_id=organization.id,
+                search_attempt_id=running.id,
+            )
+            page = provider.discover_accounts_v2(frozen)
+            if not provider.verify_account_discovery_receipt_v2(page):
+                raise DoubaoProductionPilotError(
+                    "DOUBAO_ACCOUNT_DISCOVERY_RECEIPT_VERIFICATION_FAILED"
+                )
+            receipt = commit_account_discovery_receipt(
+                organization_id=organization.id,
+                search_attempt_id=running.id,
+                result_page=page,
+                receipt_verifier=provider,
+                actual_cost_micros=None,
+            )
+        except Exception:
+            attempt.refresh_from_db()
+            if attempt.status == SearchAttemptStatus.RESERVED:
+                with suppress(Exception):
+                    cancel_search_attempt_without_network(
+                        organization_id=organization.id,
+                        search_attempt_id=attempt.id,
+                        error_code="SEARCH_EXECUTION_FAILED",
+                        cancelled_at=_database_clock_now(),
+                    )
+            elif attempt.status == SearchAttemptStatus.RUNNING:
+                with suppress(Exception):
+                    fail_search_attempt(
+                        organization_id=organization.id,
+                        search_attempt_id=attempt.id,
+                        status=SearchAttemptStatus.FAILED_RETRYABLE,
+                        error_code="SEARCH_EXECUTION_FAILED",
+                        completed_at=_database_clock_now(),
+                    )
+            raise
     run, _ = finalize_production_search_round(
         organization_id=organization.id,
         search_run_id=run.id,
