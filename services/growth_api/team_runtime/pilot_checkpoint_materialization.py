@@ -138,6 +138,18 @@ def _reusable_checkpoint_study(
         raise PilotCheckpointMaterializationError("canonical checkpoint Study lineage drifted")
     if study.expires_at <= checked_at:
         return None
+    completed_round_exists = SearchRun.objects.filter(
+        organization_id=team_run.organization_id,
+        study=study,
+        status="COMPLETED",
+    ).exists()
+    remaining_budget_micros = (
+        study.budget_limit_micros - study.reserved_cost_micros - study.charged_cost_micros
+    )
+    if not completed_round_exists and remaining_budget_micros < budget_limit_micros:
+        # Study 预算不可扩写；失败轮次已保守扣费时，保留旧账本并由调用方
+        # 使用下一个确定性 study_key 创建新的单轮有界 Study。
+        return None
     return study
 
 
