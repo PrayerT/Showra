@@ -103,14 +103,17 @@ aliyun oss cp "$TARBALL" "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" \
   --region "$REGION" \
   --endpoint oss-cn-beijing.aliyuncs.com
 
+log "generating short-lived signed download URL"
+DOWNLOAD_URL=$(aliyun oss sign "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" \
+  --timeout 900 \
+  --endpoint oss-cn-beijing.aliyuncs.com | head -n 1)
+
 # 4) 云助手：下载 + docker load + compose up + migrate + 健康探针。
-#    命令体不含任何 secret；凭据仍由 ECS 上的 .env（0600）提供。
+#    命令体只携带短时签名 URL，不写入长期 OSS 凭据。
 REMOTE_SCRIPT=$(cat <<REMOTE
 set -euo pipefail
 cd /opt/showra/runtime
-/usr/local/bin/ossutil cp "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" "$TARBALL" \
-  --region "$REGION" \
-  --endpoint oss-cn-beijing.aliyuncs.com
+curl -fsSL "$DOWNLOAD_URL" -o "$TARBALL"
 docker load -i "$TARBALL"
 rm -f "$TARBALL"
 docker compose up -d
