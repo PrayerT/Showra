@@ -108,7 +108,7 @@ aliyun oss cp "$TARBALL" "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" \
 REMOTE_SCRIPT=$(cat <<REMOTE
 set -euo pipefail
 cd /opt/showra/runtime
-aliyun oss cp "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" "$TARBALL" \
+/usr/local/bin/ossutil cp "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" "$TARBALL" \
   --region "$REGION" \
   --endpoint oss-cn-beijing.aliyuncs.com
 docker load -i "$TARBALL"
