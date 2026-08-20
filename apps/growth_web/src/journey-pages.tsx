@@ -47,6 +47,7 @@ import {
   labelStatus,
   type ResourceState,
 } from "./console-utils";
+import FunnelChart from "./funnel-chart";
 const readinessLabels: Record<string, string> = {
   READY: "可以推广",
   REVIEW_REQUIRED: "待补充信息",
@@ -275,18 +276,7 @@ function ResultsPage({
           title="从发现到成交"
           aside={<span className="subtle-label">状态投影，不是业务转化率</span>}
         />
-        <div className="funnel-track">
-          {funnel.map((item, index) => (
-            <div className="funnel-step" key={item.label}>
-              <span className="funnel-index">{index + 1}</span>
-              <div>
-                <strong>{item.value}</strong>
-                <small>{item.label}</small>
-              </div>
-              {index < funnel.length - 1 && <ChevronRight size={16} aria-hidden="true" />}
-            </div>
-          ))}
-        </div>
+        <FunnelChart steps={funnel} />
       </section>
 
       <section aria-labelledby="run-outcomes-title">

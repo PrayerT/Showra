@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Showra Pilot 阿里云自动部署（安全、可复现、不展开运行时密钥）。
 #
-# 流程：本地构建 ARM64 镜像 → podman save 成 tarball → 上传 Release OSS Bucket
-# → 云助手在 ECS 上下载并 podman load → podman-compose up -d → migrate → 健康探针。
+# 流程：本地构建 ARM64 镜像 → docker save 成 tarball → 上传 Release OSS Bucket
+# → 云助手在 ECS 上下载并 docker load → docker compose up -d → migrate → 健康探针。
 #
 # 安全约束（与 docs/infra/SHOWRA_ALIBABA_CLOUD_DEPLOYMENT.md §5 一致）：
 #   - 镜像内不含密钥；运行时密钥只存在于 ECS /opt/showra/runtime/.env（0600）。
@@ -47,15 +47,15 @@ case "$MODE" in
   *) usage; die "unknown mode: $MODE" ;;
 esac
 
-command -v podman >/dev/null 2>&1 || die "podman is required"
-command -v podman-compose >/dev/null 2>&1 || die "podman-compose is required"
+command -v docker >/dev/null 2>&1 || die "docker is required"
+docker compose version >/dev/null 2>&1 || die "docker compose is required"
 
 # 1) 构建 ARM64 镜像（镜像内无密钥）。
 log "building ARM64 images (tag=$IMAGE_TAG)"
 build_image() {
   local dockerfile="$1" image="$2"
   shift 2
-  podman build \
+  docker build \
     --platform linux/arm64 \
     -f "$IMAGES_DIR/$dockerfile" \
     -t "showra/$image:$IMAGE_TAG" \
@@ -72,11 +72,11 @@ build_image static-web.Dockerfile growth-web \
   --build-arg APP_DIRECTORY=growth_web --build-arg APP_WORKSPACE=@showra/growth-web
 build_image temporal-server.Dockerfile temporal-server
 
-# 2) 校验 podman-compose 展开（不联网）。
-log "validating podman-compose config"
+# 2) 校验 docker compose 展开（不联网）。
+log "validating docker compose config"
 (
   cd "$COMPOSE_DIR"
-  podman-compose config --quiet
+  docker compose config --quiet
 )
 
 if [[ "$MODE" == "--check-only" ]]; then
@@ -90,7 +90,7 @@ command -v aliyun >/dev/null 2>&1 || die "--deploy requires the aliyun CLI"
 
 log "saving images to tarball"
 TARBALL="showra-pilot-images-$IMAGE_TAG.tar"
-podman save -o "$TARBALL" \
+docker save -o "$TARBALL" \
   "showra/catalog-api:$IMAGE_TAG" \
   "showra/growth-api:$IMAGE_TAG" \
   "showra/showroom-web:$IMAGE_TAG" \
@@ -102,18 +102,18 @@ log "uploading tarball to oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL"
 ossutil cp "$TARBALL" "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" \
   --region "$REGION"
 
-# 4) 云助手：下载 + podman load + compose up + migrate + 健康探针。
+# 4) 云助手：下载 + docker load + compose up + migrate + 健康探针。
 #    命令体不含任何 secret；凭据仍由 ECS 上的 .env（0600）提供。
 REMOTE_SCRIPT=$(cat <<REMOTE
 set -euo pipefail
 cd /opt/showra/runtime
 ossutil cp "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" "$TARBALL" --region "$REGION"
-podman load -i "$TARBALL"
+docker load -i "$TARBALL"
 rm -f "$TARBALL"
-podman-compose up -d
-podman-compose exec -T growth-api python manage.py migrate --noinput
-podman-compose exec -T catalog-api python manage.py migrate --noinput
-podman-compose ps
+docker compose up -d
+docker compose exec -T growth-api python manage.py migrate --noinput
+docker compose exec -T catalog-api python manage.py migrate --noinput
+docker compose ps
 REMOTE
 )
 
