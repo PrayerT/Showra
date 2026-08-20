@@ -122,6 +122,7 @@ def build_doubao_account_discovery_query(
     query_plan_artifact_hash: str,
     canonical_product_snapshot_ref: str | None = None,
     canonical_product_snapshot_hash: str | None = None,
+    canonical_product_terms: tuple[str, ...] | None = None,
     max_page_size: int = 20,
     provider_max_page_size: int = 20,
 ) -> LiveAccountDiscoveryQueryV2:
@@ -163,7 +164,7 @@ def build_doubao_account_discovery_query(
         product_snapshot_ref=(canonical_product_snapshot_ref or query_plan.product_snapshot_ref),
         product_snapshot_hash=(canonical_product_snapshot_hash or query_plan.product_snapshot_hash),
         source_ids=(DOUBAO_WEB_SEARCH_SOURCE_ID,),
-        product_terms=variant.product_terms,
+        product_terms=canonical_product_terms or variant.product_terms,
         application_terms=variant.application_terms,
         direct_account_role_terms=variant.direct_account_role_terms,
         negative_terms=_expressible_negative_terms(variant.negative_terms),

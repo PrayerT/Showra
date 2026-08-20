@@ -108,7 +108,6 @@ def _reusable_checkpoint_study(
     hypothesis: ProductMarketHypothesis,
     binding: SearchProviderBinding,
     query_hash: str,
-    approved_query_plan_scope: dict[str, object],
     budget_limit_micros: int,
     checked_at,
 ) -> LiveShadowStudy | None:
@@ -130,15 +129,11 @@ def _reusable_checkpoint_study(
         or study.initial_query_strategy_hash != query_hash
         or study.budget_limit_micros != budget_limit_micros
         or study.planned_round_count != 1
-        or study.research_scope_document.get("schema_version") != "live-shadow-research-scope-v2"
-        or any(
-            study.research_scope_document.get(field_name) != expected_value
-            for field_name, expected_value in approved_query_plan_scope.items()
-        )
-        or study.multiround_authority_document.get("approved_query_plan_scope_document")
-        != approved_query_plan_scope
-        or study.multiround_authority_document.get("approved_query_plan_scope_hash")
-        != canonical_sha256(approved_query_plan_scope)
+        or study.research_scope_document.get("schema_version") != "live-shadow-research-scope-v1"
+        or study.research_scope_document.get("product_terms")
+        != [hypothesis.product_snapshot.product_name]
+        or study.multiround_authority_document != {}
+        or study.multiround_authority_hash != ""
     ):
         raise PilotCheckpointMaterializationError("canonical checkpoint Study lineage drifted")
     if study.expires_at <= checked_at:
@@ -281,28 +276,17 @@ def materialize_agent_canonical_discovery(*, team_run: TeamRun) -> dict[str, str
         canonical_product_snapshot_hash=(
             application.hypothesis.product_snapshot.content_hash.removeprefix("sha256:")
         ),
+        canonical_product_terms=(application.hypothesis.product_snapshot.product_name,),
         max_page_size=5,
         provider_max_page_size=int(binding.source_policy_document["max_page_size"]),
     )
     hypothesis = application.hypothesis
-    published_before = team_run.completed_at or team_run.updated_at
-    approved_query_plan_scope = {
-        "query_plan_ref": request.query_plan.plan_ref,
-        "query_plan_hash": result.query_plan_hash,
-        "product_terms": list(query.product_terms),
-        "application_terms": list(query.application_terms),
-        "published_after": (published_before - timedelta(days=1096))
-        .isoformat()
-        .replace("+00:00", "Z"),
-        "published_before": published_before.isoformat().replace("+00:00", "Z"),
-    }
-    approved_query_plan_scope_hash = canonical_sha256(approved_query_plan_scope)
-    study_authority = {
-        "schema_version": "showra.growth.live-research-study-schedule-extension.v2",
-        "approved_query_plan_scope_document": approved_query_plan_scope,
-        "approved_query_plan_scope_hash": approved_query_plan_scope_hash,
-    }
-    study_key = f"pilot-checkpoint-v2:{result.result_hash[:40]}"
+    study_key = canonical_sha256(
+        {
+            "schema_version": "showra.growth.pilot-checkpoint-study-key.v3",
+            "result_hash": result.result_hash,
+        }
+    )
     query_hash = canonical_sha256(query)
     study = _reusable_checkpoint_study(
         team_run=team_run,
@@ -310,7 +294,6 @@ def materialize_agent_canonical_discovery(*, team_run: TeamRun) -> dict[str, str
         hypothesis=hypothesis,
         binding=binding,
         query_hash=query_hash,
-        approved_query_plan_scope=approved_query_plan_scope,
         budget_limit_micros=query.max_cost_micros,
         checked_at=now,
     )
@@ -326,13 +309,10 @@ def materialize_agent_canonical_discovery(*, team_run: TeamRun) -> dict[str, str
             runtime_binding_id=team_run.runtime_binding_id,
             planned_round_count=1,
             schedule_document={"rounds": [{"round_number": 1, "scheduled_for": now.isoformat()}]},
-            multiround_authority_document=study_authority,
-            multiround_authority_hash=canonical_sha256(study_authority),
             initial_query_strategy_hash=query_hash,
             budget_limit_micros=query.max_cost_micros,
             admitted_at=max(binding.admitted_at, database_admission.issued_at),
             expires_at=expires_at,
-            approved_query_plan_scope=approved_query_plan_scope,
             correlation_id=team_run.correlation_id,
         )
     outcome = execute_doubao_account_discovery_round(
