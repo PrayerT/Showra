@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import timedelta
+from importlib import import_module
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -45,6 +46,23 @@ pytestmark = pytest.mark.django_db(transaction=True)
 TERMS_HASH = f"sha256:{'a' * 64}"
 HMAC_KEY = b"separate-doubao-wholeweb-source-32!"
 RECEIPT_HMAC_KEY = b"separate-doubao-wholeweb-receipt-32!"
+
+
+def test_account_discovery_v2_search_run_scope_migration_is_exact_and_bounded() -> None:
+    migration = import_module(
+        "market_research.migrations.0053_account_discovery_v2_search_run_scope"
+    )
+    sql = migration.FORWARD_SQL
+
+    assert "live-account-discovery-query-v2" in sql
+    assert "growth_jsonb_object_length(NEW.query_document) <> 29" in sql
+    assert "NEW.query_document -> 'regions'" in sql
+    assert "NEW.query_document -> 'geographic_regions'" in sql
+    assert "NEW.query_document ->> 'operation_kind'" in sql
+    assert "'ACCOUNT_DISCOVERY'" in sql
+    assert "NEW.query_document ->> 'cursor_strategy'" in sql
+    assert "'FIRST_PAGE_ONLY'" in sql
+    assert "Account-discovery V2 SearchRun query semantics are invalid" in sql
 
 
 def _provider(handler) -> DoubaoAccountDiscoveryProvider:
