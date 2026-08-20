@@ -364,3 +364,71 @@ def test_checkpoint_reuses_exact_study_after_interrupted_network_stage(monkeypat
     assert study.research_scope_document["product_terms"] == [study.product_snapshot.product_name]
     search_run = SearchRun.objects.get(organization=organization)
     assert search_run.query_document["product_terms"] == [study.product_snapshot.product_name]
+
+
+def test_checkpoint_replaces_expired_study_after_interrupted_network_stage(monkeypatch) -> None:
+    monkeypatch.setenv("DOUBAO_SEARCH_ACCESS_KEY_ID", "AKLTtest")
+    monkeypatch.setenv("DOUBAO_SEARCH_SECRET_ACCESS_KEY", "test-secret")
+    organization, port, run_input, query_plan, risk_review, artifacts = _ready_exact_search_graph(
+        "doubao-checkpoint-expired-study-retry"
+    )
+    binding = build_doubao_binding_from_provider(
+        organization,
+        _provider(lambda _req: _corporate_web_results()),
+    )
+    issue_search_provider_admission(
+        organization_id=organization.id,
+        provider_binding_id=binding.id,
+        admission_key=f"doubao-checkpoint-expired-study-retry:{organization.id}",
+        issuer_id="focused-test-policy",
+        expires_at=timezone.now() + timedelta(days=1),
+        request_limit_per_minute=10,
+        cost_limit_micros_per_minute=2_000_000,
+        max_cost_micros_per_request=2_000_000,
+    )
+    port._doubao_search_executor = DoubaoWholeWebSearchExecutorV1(
+        provider_factory=lambda: _provider(lambda _req: _corporate_web_results())
+    )
+    async_to_sync(port.execute_search_stage)(
+        _search_request(run_input, query_plan, risk_review, artifacts)
+    )
+    team_run = TeamRun.objects.get(id=run_input.team_run_id.removeprefix("team-run:"))
+
+    @contextmanager
+    def mock_loader(*, transport=None, now=None):
+        yield _provider(lambda _req: _corporate_web_results())
+
+    monkeypatch.setattr(
+        "market_research.doubao_production_pilot.load_doubao_account_discovery_provider",
+        mock_loader,
+    )
+    from team_runtime import pilot_checkpoint_materialization as checkpoint_module
+
+    execute = checkpoint_module.execute_doubao_account_discovery_round
+
+    def interrupt(**kwargs):
+        raise RuntimeError("interrupted after Study creation")
+
+    monkeypatch.setattr(
+        checkpoint_module,
+        "execute_doubao_account_discovery_round",
+        interrupt,
+    )
+    with pytest.raises(RuntimeError, match="interrupted after Study creation"):
+        materialize_agent_canonical_discovery(team_run=team_run)
+
+    expired = LiveShadowStudy.objects.get(organization=organization)
+    LiveShadowStudy.objects.filter(id=expired.id).update(expires_at=timezone.now())
+    monkeypatch.setattr(
+        checkpoint_module,
+        "execute_doubao_account_discovery_round",
+        execute,
+    )
+
+    result = materialize_agent_canonical_discovery(team_run=team_run)
+
+    assert result["candidate_count"] == 1
+    studies = list(LiveShadowStudy.objects.filter(organization=organization).order_by("created_at"))
+    assert len(studies) == 2
+    assert studies[0].study_key != studies[1].study_key
+    assert studies[1].study_key.startswith("sha256:")

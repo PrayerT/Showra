@@ -137,7 +137,7 @@ def _reusable_checkpoint_study(
     ):
         raise PilotCheckpointMaterializationError("canonical checkpoint Study lineage drifted")
     if study.expires_at <= checked_at:
-        raise PilotCheckpointMaterializationError("canonical checkpoint Study has expired")
+        return None
     return study
 
 
@@ -281,22 +281,44 @@ def materialize_agent_canonical_discovery(*, team_run: TeamRun) -> dict[str, str
         provider_max_page_size=int(binding.source_policy_document["max_page_size"]),
     )
     hypothesis = application.hypothesis
-    study_key = canonical_sha256(
+    base_study_key = canonical_sha256(
         {
             "schema_version": "showra.growth.pilot-checkpoint-study-key.v3",
             "result_hash": result.result_hash,
         }
     )
     query_hash = canonical_sha256(query)
-    study = _reusable_checkpoint_study(
-        team_run=team_run,
-        study_key=study_key,
-        hypothesis=hypothesis,
-        binding=binding,
-        query_hash=query_hash,
-        budget_limit_micros=query.max_cost_micros,
-        checked_at=now,
-    )
+    study = None
+    study_key = base_study_key
+    for attempt_ordinal in range(1, 33):
+        if attempt_ordinal > 1:
+            study_key = canonical_sha256(
+                {
+                    "schema_version": "showra.growth.pilot-checkpoint-study-key.v4",
+                    "result_hash": result.result_hash,
+                    "attempt_ordinal": attempt_ordinal,
+                }
+            )
+        study = _reusable_checkpoint_study(
+            team_run=team_run,
+            study_key=study_key,
+            hypothesis=hypothesis,
+            binding=binding,
+            query_hash=query_hash,
+            budget_limit_micros=query.max_cost_micros,
+            checked_at=now,
+        )
+        if study is not None:
+            break
+        if not LiveShadowStudy.objects.filter(
+            organization_id=team_run.organization_id,
+            study_key=study_key,
+        ).exists():
+            break
+    else:
+        raise PilotCheckpointMaterializationError(
+            "canonical checkpoint Study retry limit exhausted"
+        )
     if study is None:
         study = create_live_shadow_study(
             organization_id=team_run.organization_id,
