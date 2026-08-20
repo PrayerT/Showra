@@ -432,3 +432,5 @@ def test_checkpoint_replaces_expired_study_after_interrupted_network_stage(monke
     assert len(studies) == 2
     assert studies[0].study_key != studies[1].study_key
     assert studies[1].study_key.startswith("sha256:")
+    retry_run = SearchRun.objects.get(study=studies[1])
+    assert str(studies[1].id) in retry_run.run_key

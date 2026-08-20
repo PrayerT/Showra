@@ -200,7 +200,9 @@ def execute_doubao_account_discovery_round(
             organization_id=organization.id,
             study_id=study.id,
             provider_binding_id=binding.id,
-            run_key=f"doubao-account-discovery:{organization.slug}:round{round_number}",
+            run_key=(
+                f"doubao-account-discovery:{organization.slug}:{study.id}:round{round_number}"
+            ),
             round_number=round_number,
             scheduled_for=scheduled_for,
             query_strategy_hash=study.initial_query_strategy_hash,
