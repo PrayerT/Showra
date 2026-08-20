@@ -72,11 +72,17 @@ build_image static-web.Dockerfile growth-web \
   --build-arg APP_DIRECTORY=growth_web --build-arg APP_WORKSPACE=@showra/growth-web
 build_image temporal-server.Dockerfile temporal-server
 
-# 2) 校验 docker compose 展开（不联网）。
+# 2) 校验 docker compose 展开（不联网）。本地没有运行时密钥，用占位值只做
+#    结构校验；真实密钥只存在于 ECS 的 runtime/.env（0600），在远端 up 时生效。
 log "validating docker compose config"
 (
   cd "$COMPOSE_DIR"
-  docker compose config --quiet
+  DUMMY_ENV="$(mktemp)"
+  trap 'rm -f "$DUMMY_ENV"' EXIT
+  grep -oE '\$\{[A-Z0-9_]+' compose.yaml | sed 's/\${//' | sort -u | while IFS= read -r var; do
+    printf '%s=placeholder\n' "$var" >> "$DUMMY_ENV"
+  done
+  docker compose --env-file "$DUMMY_ENV" config --quiet
 )
 
 if [[ "$MODE" == "--check-only" ]]; then
