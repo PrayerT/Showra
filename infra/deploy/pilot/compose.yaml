@@ -145,7 +145,12 @@ services:
   growth-worker:
     image: showra/growth-api:pilot-arm64
     command: ["celery", "-A", "config", "worker", "-l", "warning", "--concurrency", "2"]
-    environment: *growth-environment
+    environment:
+      <<: *growth-environment
+      # Pilot checkpoint materialization is a Celery task. Keep the Provider
+      # credential off the public API and grant it only to the task executor.
+      DOUBAO_SEARCH_ACCESS_KEY_ID: ${DOUBAO_SEARCH_ACCESS_KEY_ID:?required}
+      DOUBAO_SEARCH_SECRET_ACCESS_KEY: ${DOUBAO_SEARCH_SECRET_ACCESS_KEY:?required}
     depends_on:
       growth-redis:
         condition: service_healthy
