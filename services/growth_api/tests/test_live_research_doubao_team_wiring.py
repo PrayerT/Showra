@@ -65,6 +65,21 @@ def test_account_discovery_v2_search_run_scope_migration_is_exact_and_bounded() 
     assert "Account-discovery V2 SearchRun query semantics are invalid" in sql
 
 
+def test_account_discovery_v2_attempt_lineage_migration_preserves_exact_envelope() -> None:
+    migration = import_module(
+        "market_research.migrations.0054_account_discovery_v2_attempt_lineage"
+    )
+    sql = migration.FORWARD_SQL
+
+    assert "live-account-discovery-query-v2" in sql
+    assert "live-account-discovery-execution-v2" in sql
+    assert "live-account-discovery-execution-v1" in sql
+    assert "live-search-execution-v1" in sql
+    assert "provider_capabilities_hash" in sql
+    assert "^sha256:[a-f0-9]{64}$" in sql
+    assert "SourceFetchAttempt reservation canonical lineage mismatch" in sql
+
+
 def _provider(handler) -> DoubaoAccountDiscoveryProvider:
     return DoubaoAccountDiscoveryProvider(
         access_key_id="AKLTtest",
