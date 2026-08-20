@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-20 02:48 CST（UTC+08:00）
+更新时间：2026-08-20 14:00 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
 
@@ -30,6 +30,26 @@ AccountResearcher 自主搜索
 ```
 
 截至本次记录（2026-08-19）：
+
+- 2026-08-20（通用公开发现 V2 生产账本闭环完成，首轮真实结果为零候选）已把
+  `live-account-discovery-query-v2` 从 Agent 冻结 QueryPlan 接到生产
+  `Study → SearchRun → SearchAttempt → SearchPageReceipt → SearchCandidateObservation`：
+  SearchRun/Attempt/operation-contract/receipt/page-scope/candidate-scope 的 PostgreSQL 门均按精确 V1/V2
+  分支更新，V1 路径保持不变；V2 接受 Agent lineage、永久 `UNVERIFIED/UNKNOWN`、公开企业
+  `PUBLIC_WEB` 来源和安全 HTTPS 页面路径。中断 Attempt 使用递增 ordinal 与唯一 reservation key；已扣费或
+  过期 Study 保留旧账本并创建下一条有界 Study；已完成但零候选的 SearchRun 作为合法终态，不再重复应用已关闭
+  Hypothesis。关键提交 `b1d8ec3`～`a1dd30a` 均已推送 main，生产最终部署 commit `a1dd30a`、镜像
+  `573929667b67e088812e63b68af9e9f09aaab9fb1eb883e93b4092c8d2cffc7e`、迁移至
+  `market_research.0057_account_discovery_v2_page_scope`，六个 Growth 容器运行；Web、API live/ready
+  四个公网入口均为 HTTP 200。最终 `make growth-check`：后端 `2934 passed / 294 skipped`，Web
+  `31 passed`，类型检查和生产构建通过；另在本地 PostgreSQL 17 真实执行并事务回滚一条 V2
+  receipt+candidate 链，结论 `POSTGRES_V2_RECEIPT_CANDIDATE_OK`。生产 TeamRun
+  `523c9aef-814d-4ccb-8952-ee1cd53304aa` 的检查点聚合为 `COMPLETED`，有 1 个完成 SearchRun、1 条
+  签名 receipt、0 个可接受候选、0 次 SourceFetch、0 份图册、0 个 DeliveryAttempt、
+  `provider_send=0/customer_side_effect=0`；Hypothesis 为 `INCONCLUSIVE`。该结果证明通用公开检索与
+  canonical receipt 生产链已跑通，不证明找到买家、商业验证成功或双垂类验收完成。部署过程中生产环境变量及
+  阿里云 CLI 签名信息曾进入私有执行输出，相关阿里云与应用/数据库/Redis/模型/HMAC/签名凭据必须视为已暴露并
+  立即统一轮换；本记录不包含任何凭据值。
 
 - 2026-08-20（生产双垂类验收续接：发现三个真实部署缺口并完成本地修复）提交
   `228e5e7` 已部署到北京 ECS，API/Web/Worker health 与公开端点均为 200，生产
