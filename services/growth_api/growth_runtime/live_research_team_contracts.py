@@ -214,9 +214,7 @@ def _assert_product_truth_receipt_consistent(
     receipt = run_input.product_truth_receipt
     if receipt is None:
         return
-    authority = run_input.official_public_document_fetch_authority
     authority_hash = run_input.official_public_document_fetch_authority_hash
-    cycle_authority = run_input.official_research_cycle_authority
     cycle_authority_hash = run_input.official_research_cycle_authority_hash
     if (
         receipt.organization_id != run_input.organization_id
@@ -228,9 +226,7 @@ def _assert_product_truth_receipt_consistent(
         or receipt.mandate_ref != run_input.mandate_ref
         or receipt.mandate_version != run_input.mandate_version
         or receipt.mandate_content_hash != run_input.mandate_content_hash
-        or receipt.official_public_document_fetch_authority != authority
         or receipt.official_public_document_fetch_authority_hash != authority_hash
-        or receipt.official_research_cycle_authority != cycle_authority
         or receipt.official_research_cycle_authority_hash != cycle_authority_hash
     ):
         raise ValueError("product-truth receipt crossed the TeamRun immutable fence")
