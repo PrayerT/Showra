@@ -422,7 +422,12 @@ class LiveResearchSupervisorWorkflowV1:
         return await workflow.execute_activity(
             TERMINALIZE_LIVE_RESEARCH_TEAM_RUN_ACTIVITY_V2,
             LiveResearchTeamTerminalRequestV2(
-                run_input=run_input,
+                # The TeamRun input arrives through the passed-through Supervisor
+                # contracts while this DTO is defined in the sandboxed team
+                # contracts module; Temporal's workflow sandbox can hold a
+                # distinct class object with the same module and qualname, so
+                # cross that boundary as canonical primitives.
+                run_input=run_input.model_dump(mode="json"),
                 requested_status=LiveResearchTeamTerminalStatusV2.FAILED,
                 error_code="LIVE_RESEARCH_TEAM_CHILD_FAILED",
                 idempotency_key=f"live-research-terminal:{digest}",
