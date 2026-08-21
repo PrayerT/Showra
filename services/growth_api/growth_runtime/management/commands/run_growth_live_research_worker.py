@@ -196,10 +196,17 @@ async def _activate_worker_deployments(
     client: Client,
     *,
     deployment_versions: tuple[tuple[str, str], ...],
-    attempts: int = 60,
-    retry_delay_seconds: float = 0.25,
+    attempts: int = 240,
+    retry_delay_seconds: float = 0.5,
 ) -> None:
-    """Activate PINNED versions leaf-to-root after their pollers register."""
+    """Activate PINNED versions leaf-to-root after their pollers register.
+
+    On a cold start (fresh image load + Temporal connect + four queue pollers
+    registering + routing), the deployment can take well over the old 15s
+    window to become routable; exhausting it too early crashes the worker once
+    for no reason.  240 x 0.5s = 120s gives the pollers room without masking a
+    real, permanent routability failure.
+    """
 
     last_error: RPCError | None = None
     for attempt in range(attempts):
