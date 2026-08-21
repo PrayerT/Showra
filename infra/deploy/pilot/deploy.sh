@@ -120,16 +120,18 @@ REMOTE_SCRIPT=$(cat <<REMOTE
 set -euo pipefail
 cd /opt/showra/runtime
 curl -fsSL "$DOWNLOAD_URL" -o "$TARBALL"
-docker load -i "$TARBALL"
+docker load -i "$TARBALL" > /tmp/showra-load.log 2>&1
 rm -f "$TARBALL"
 # docker save 会写入 docker.io/ 命名空间，而 podman-compose 短名解析为 localhost/；
 # 显式重打标签，避免 compose 命中旧镜像。
 for image in catalog-api growth-api showroom-web admin-web growth-web; do
   docker tag "docker.io/showra/\$image:$IMAGE_TAG" "localhost/showra/\$image:$IMAGE_TAG" 2>/dev/null || true
 done
-docker compose up -d
-docker compose exec -T growth-api python manage.py migrate --noinput
-docker compose exec -T catalog-api python manage.py migrate --noinput
+# podman-compose 会把 podman run/exec 的完整命令行（含 -e SECRET=...）打到
+# 执行结果里，因此把 up 和 migrate 输出重定向到文件，只保留不含密钥的 ps 摘要。
+docker compose up -d > /tmp/showra-compose-up.log 2>&1
+docker compose exec -T growth-api python manage.py migrate --noinput > /tmp/showra-migrate-growth.log 2>&1
+docker compose exec -T catalog-api python manage.py migrate --noinput > /tmp/showra-migrate-catalog.log 2>&1
 docker compose ps
 REMOTE
 )
@@ -140,7 +142,8 @@ COMMAND_ID=$(printf '%s' "$RUN_RESULT" | jq -r '.CommandId')
 INVOKE_ID=$(printf '%s' "$RUN_RESULT" | jq -r '.InvokeId')
 
 log "deploy command submitted (CommandId=$COMMAND_ID, InvokeId=$INVOKE_ID)"
-for _ in $(seq 1 80); do
+# 远端 RunCommand 超时为 600s；轮询窗口需覆盖它，避免误报 "did not reach Success"。
+for _ in $(seq 1 150); do
   RESULT_JSON=$(aliyun ecs DescribeInvocationResults     --RegionId "$REGION"     --InvokeId "$INVOKE_ID" 2>/dev/null || true)
   STATUS=$(printf '%s' "$RESULT_JSON" | jq -r '.Invocation.InvocationResults.InvocationResult[0].InvocationStatus // empty' 2>/dev/null || true)
   [[ "$STATUS" == "Success" ]] && break
