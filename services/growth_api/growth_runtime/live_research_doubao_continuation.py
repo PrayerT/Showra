@@ -38,6 +38,11 @@ from .live_research_team_contracts import (
     LiveResearchRoleWorkItemRefV1,
     LiveResearchTeamRunInputV1,
 )
+from .live_research_team_django_port import (
+    LIVE_RESEARCH_EXECUTION_INTENTS_USAGE_KEY_V1,
+    LIVE_RESEARCH_PERSISTENCE_SCHEMA_V1,
+    LIVE_RESEARCH_TIMELINE_USAGE_KEY_V1,
+)
 
 LIVE_RESEARCH_DOUBAO_CONTINUATION_USAGE_KEY_V1 = "live_research_doubao_continuation_v1"
 LIVE_RESEARCH_DOUBAO_CONTINUATION_MATERIALIZED_USAGE_KEY_V1 = (
@@ -102,6 +107,13 @@ def materialize_doubao_team_run_continuation(source_run_id) -> bool:
     now = timezone.now()
     if TeamRun.objects.filter(id=next_run_id).exists():
         return False
+    resolved_subject = {
+        "subject_ref": next_input.mandate_ref,
+        "subject_content_hash": next_input.mandate_content_hash,
+        "subject_type": "GROWTH_MANDATE",
+        "subject_id": str(mandate.id),
+        "subject_version": mandate.version,
+    }
     next_run = TeamRun(
         id=next_run_id,
         organization=organization,
@@ -114,14 +126,17 @@ def materialize_doubao_team_run_continuation(source_run_id) -> bool:
         trigger_type=TeamRunTriggerType.SCHEDULED,
         mandate=mandate,
         mandate_version=mandate.version,
-        input_cursor="",
+        input_cursor=next_input.mandate_ref,
         limits=next_input.limits.model_dump(mode="json"),
         status=TeamRunStatus.QUEUED,
         outcome="",
         child_workflow_id=child_workflow_id,
         usage={
-            "schema": "showra.growth.live-research-doubao-team-run-ledger.v1",
+            "schema_version": LIVE_RESEARCH_PERSISTENCE_SCHEMA_V1,
             "run_input": next_input.model_dump(mode="json"),
+            "resolved_subject": resolved_subject,
+            LIVE_RESEARCH_TIMELINE_USAGE_KEY_V1: {"entries": []},
+            LIVE_RESEARCH_EXECUTION_INTENTS_USAGE_KEY_V1: [],
             "source_doubao_continuation_ref": f"team-run:{source_run.id}",
         },
         result_refs=[],
