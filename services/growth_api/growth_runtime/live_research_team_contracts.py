@@ -204,24 +204,36 @@ class LiveResearchTeamRunInputV1(StrictLiveResearchTeamDTO):
             or authority.max_fetches_per_search > cycle_authority.max_official_pdf_fetches_total
         ):
             raise ValueError("official research cycle authority crossed its document authority")
-        receipt = self.product_truth_receipt
-        if receipt is not None and (
-            receipt.organization_id != self.organization_id
-            or receipt.team_id != self.team_id
-            or receipt.runtime_binding_id != self.runtime_binding_id
-            or receipt.requesting_team_run_ref != self.team_run_id
-            or receipt.activation_epoch != self.activation_epoch
-            or receipt.binding_generation != self.binding_generation
-            or receipt.mandate_ref != self.mandate_ref
-            or receipt.mandate_version != self.mandate_version
-            or receipt.mandate_content_hash != self.mandate_content_hash
-            or receipt.official_public_document_fetch_authority != authority
-            or receipt.official_public_document_fetch_authority_hash != authority_hash
-            or receipt.official_research_cycle_authority != cycle_authority
-            or receipt.official_research_cycle_authority_hash != cycle_authority_hash
-        ):
-            raise ValueError("product-truth receipt crossed the TeamRun immutable fence")
+        _assert_product_truth_receipt_consistent(self)
         return self
+
+
+def _assert_product_truth_receipt_consistent(
+    run_input: LiveResearchTeamRunInputV1,
+) -> None:
+    receipt = run_input.product_truth_receipt
+    if receipt is None:
+        return
+    authority = run_input.official_public_document_fetch_authority
+    authority_hash = run_input.official_public_document_fetch_authority_hash
+    cycle_authority = run_input.official_research_cycle_authority
+    cycle_authority_hash = run_input.official_research_cycle_authority_hash
+    if (
+        receipt.organization_id != run_input.organization_id
+        or receipt.team_id != run_input.team_id
+        or receipt.runtime_binding_id != run_input.runtime_binding_id
+        or receipt.requesting_team_run_ref != run_input.team_run_id
+        or receipt.activation_epoch != run_input.activation_epoch
+        or receipt.binding_generation != run_input.binding_generation
+        or receipt.mandate_ref != run_input.mandate_ref
+        or receipt.mandate_version != run_input.mandate_version
+        or receipt.mandate_content_hash != run_input.mandate_content_hash
+        or receipt.official_public_document_fetch_authority != authority
+        or receipt.official_public_document_fetch_authority_hash != authority_hash
+        or receipt.official_research_cycle_authority != cycle_authority
+        or receipt.official_research_cycle_authority_hash != cycle_authority_hash
+    ):
+        raise ValueError("product-truth receipt crossed the TeamRun immutable fence")
 
 
 class LiveResearchExecutionLaneRequestV3(StrictLiveResearchTeamDTO):

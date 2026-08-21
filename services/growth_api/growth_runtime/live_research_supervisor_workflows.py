@@ -64,6 +64,7 @@ from .live_research_team_contracts import (
     LiveResearchTeamTerminalReceiptV2,
     LiveResearchTeamTerminalRequestV2,
     LiveResearchTeamTerminalStatusV2,
+    _assert_product_truth_receipt_consistent,
 )
 from .live_research_team_names import (
     LIVE_RESEARCH_TEAM_TASK_QUEUE_V2,
@@ -336,12 +337,10 @@ class LiveResearchSupervisorWorkflowV1:
                 child_task_queue = LIVE_RESEARCH_TEAM_TASK_QUEUE_V2
             else:
                 product_truth = await self._prepare_product_truth(run_input)
-                active_run_input = LiveResearchTeamRunInputV1.model_validate(
-                    {
-                        **run_input.model_dump(mode="json"),
-                        "product_truth_receipt": product_truth.model_dump(mode="json"),
-                    }
+                active_run_input = run_input.model_copy(
+                    update={"product_truth_receipt": product_truth}
                 )
+                _assert_product_truth_receipt_consistent(active_run_input)
                 child_workflow_id = live_research_team_child_workflow_id_v2(
                     team_id=active_run_input.team_id,
                     activation_epoch=active_run_input.activation_epoch,
