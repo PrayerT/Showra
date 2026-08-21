@@ -382,6 +382,17 @@ def materialize_pending_live_research_rounds(*, batch_size: int = 100) -> int:
     return reconcile_pending_live_research_round_intents_v2(batch_size=batch_size)
 
 
+@shared_task(name="growth.runtime.materialize_pending_doubao_continuations")
+def materialize_pending_doubao_continuations(*, batch_size: int = 100) -> int:
+    """Recover Doubao whole-web ITERATE decisions into SYSTEM WAKE/outbox rows."""
+
+    from growth_runtime.live_research_doubao_continuation import (
+        reconcile_pending_doubao_team_run_continuations,
+    )
+
+    return reconcile_pending_doubao_team_run_continuations(batch_size=batch_size)
+
+
 def _pilot_source_ref(candidate) -> tuple[str, str, str, str] | None:
     for item in candidate.source_ref_documents:
         if not isinstance(item, dict):

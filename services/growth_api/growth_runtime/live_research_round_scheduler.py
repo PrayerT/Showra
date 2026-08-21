@@ -75,8 +75,12 @@ from .live_research_round_planning import (
     reduce_live_research_cycle_v2,
 )
 from .live_research_round_strategy import LiveResearchRoundActionV1
-from .live_research_supervisor_names import LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1
-from .live_research_team_contracts import LiveResearchTeamRunResultV1
+from .live_research_supervisor_names import (
+    LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1,
+)
+from .live_research_team_contracts import (
+    LiveResearchTeamRunResultV1,
+)
 from .portfolio_django_port import mandate_content_hash
 
 LIVE_RESEARCH_ROUND_SCHEDULING_INTENT_USAGE_KEY_V2 = "live_research_round_scheduling_intent_v2"
@@ -84,6 +88,10 @@ LIVE_RESEARCH_ROUND_MATERIALIZATION_USAGE_KEY_V2 = "live_research_round_material
 LIVE_RESEARCH_DISCOVERY_ROUND_RUN_INPUT_USAGE_KEY_V2 = "live_research_discovery_round_run_input_v2"
 LIVE_RESEARCH_DISCOVERY_ROUND_RUNTIME_LANE_V2 = "AGENT_LED_LIVE_RESEARCH_V2"
 LIVE_RESEARCH_DISCOVERY_ROUND_CHILD_LANE_V2 = "AGENT_LED_LIVE_RESEARCH_DISCOVERY_ROUND_V2"
+LIVE_RESEARCH_DOUBAO_CONTINUATION_USAGE_KEY_V1 = "live_research_doubao_continuation_v1"
+LIVE_RESEARCH_DOUBAO_CONTINUATION_MATERIALIZED_USAGE_KEY_V1 = (
+    "live_research_doubao_continuation_materialized_v1"
+)
 
 Reference = Annotated[
     StrictStr,
