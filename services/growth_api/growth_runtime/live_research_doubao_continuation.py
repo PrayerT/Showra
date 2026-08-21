@@ -79,7 +79,10 @@ def materialize_doubao_team_run_continuation(source_run_id) -> bool:
     role_work_items = tuple(
         LiveResearchRoleWorkItemRefV1(
             role=role,
-            work_item_ref=f"team-work-item:{next_ref}:{role.value.lower()}",
+            work_item_ref=(
+                f"team-work-item:"
+                f"{uuid.uuid5(uuid.NAMESPACE_URL, f'{next_ref}:{role.value.lower()}')}"
+            ),
         )
         for role in LIVE_RESEARCH_TEAM_ROLE_ORDER_V1
     )
