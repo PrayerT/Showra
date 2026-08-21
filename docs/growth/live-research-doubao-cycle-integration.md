@@ -14,6 +14,18 @@
 - 因此豆包 run 的 usage 里没有 live_research_cycle_plan_v2 / live_research_round_plan_v2 /
   live_research_initial_round_batch_v2，续跑种子也无法构造。
 
+## 关键事实（已生产核实）
+- 豆包 run 的 run_input 确实带 official_research_cycle_authority（非空）。
+- 但豆包 run 的 query plan 里 REGULATORY_DISCLOSURE 变体数为 0，whole-web 变体数为 7：
+  即 Agent 选的是纯豆包全网检索，query plan 里没有 CNINFO 官方披露变体。
+- cycle 规划 DTO（LiveResearchCyclePlanningRequestV2）把 provider_id / provider_version /
+  source_type / original_discovery_request 全部 Literal 成 CNINFO 官方披露，
+  且 original_discovery_request 是「日期窗口披露请求」。豆包是全网检索、没有日期窗口，
+  因此无法复用现有 _freeze_initial_cycle_plan 冻结 CNINFO cycle plan。
+
+结论：不是删守卫能解决，必须做 schema 泛化（给 cycle DTO 增加豆包 whole-web 来源），
+或新增一条独立、更简单的「豆包有界检索循环」续跑路径。
+
 ## 设计：豆包 = 发现搜索，CNINFO = 验证
 不新增第二套 cycle，而是让「豆包搜索 + CNINFO 复取」作为 cycle 的发现阶段接入现有
 cycle 账本，保持 reducer/scheduler 复用。
