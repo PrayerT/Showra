@@ -675,6 +675,26 @@ export interface BudgetStatusView {
   updated_at: string | null;
 }
 
+export interface LiveResearchCounts {
+  total: number;
+  running: number;
+  completed?: number;
+  failed?: number;
+  succeeded?: number;
+  failed_retryable?: number;
+  failed_terminal?: number;
+  ambiguous?: number;
+}
+
+export interface LiveResearchSummary {
+  search_runs: LiveResearchCounts;
+  search_attempts: LiveResearchCounts;
+  candidate_observations: number;
+  source_evidence_snapshots: number;
+  legal_entity_identities: number;
+  live_shadow_studies: number;
+}
+
 export interface CursorPage<T> {
   count: number;
   limit: number;
@@ -1097,6 +1117,12 @@ export async function getBudgetStatusView(
   signal?: AbortSignal,
 ): Promise<BudgetStatusView> {
   return getJson<BudgetStatusView>(`/budget-status?${modeScopeQuery(scope)}`, signal);
+}
+
+export async function getLiveResearchSummary(
+  signal?: AbortSignal,
+): Promise<LiveResearchSummary> {
+  return getJson<LiveResearchSummary>("/live-research-summary", signal);
 }
 
 export async function getProspectJourneyDetail(

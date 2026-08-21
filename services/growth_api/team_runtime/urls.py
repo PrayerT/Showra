@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     AgentArtifactDetailView,
     AgentArtifactLineageView,
+    LiveResearchSummaryView,
     RuntimeCommandDetailView,
     TeamEventDetailView,
     TeamEventListView,
@@ -20,6 +21,11 @@ from .views import (
 )
 
 urlpatterns = [
+    path(
+        "live-research-summary",
+        LiveResearchSummaryView.as_view(),
+        name="growth-live-research-summary",
+    ),
     path("team-runs", TeamRunListView.as_view(), name="growth-team-runs"),
     path(
         "team-runs/<uuid:team_run_id>",

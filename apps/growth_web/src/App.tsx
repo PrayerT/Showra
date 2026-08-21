@@ -63,6 +63,7 @@ import {
   getJourneyOperationsView,
   getProviderHealthView,
   getBudgetStatusView,
+  getLiveResearchSummary,
   loginGrowth,
   onGrowthAuthenticationExpired,
   pollGrowthRuntimeCommand,
@@ -83,6 +84,7 @@ import {
   type PersonalizedPageVersion,
   type ProviderHealthView,
   type BudgetStatusView,
+  type LiveResearchSummary,
   type ProductMarketHypothesis,
   type ProspectJourney,
   type ProspectJourneyDetail,
@@ -129,6 +131,7 @@ interface ConsoleState {
   journeys: ResourceState<JourneyOperationsView>;
   providerHealth: ResourceState<ProviderHealthView>;
   budgetStatus: ResourceState<BudgetStatusView>;
+  liveResearchSummary: ResourceState<LiveResearchSummary>;
 }
 
 interface AuthenticatedIdentity {
@@ -150,6 +153,7 @@ const initialState: ConsoleState = {
   journeys: { kind: "loading" },
   providerHealth: { kind: "loading" },
   budgetStatus: { kind: "loading" },
+  liveResearchSummary: { kind: "loading" },
 };
 
 const pageTitles: Record<MainPage, { eyebrow: string; title: string }> = {
@@ -838,6 +842,23 @@ export default function App() {
         }));
       }
     }
+
+    try {
+      const liveResearchSummary = await getLiveResearchSummary(signal);
+      if (!signal?.aborted) {
+        setState((current) => ({
+          ...current,
+          liveResearchSummary: { kind: "ready", data: liveResearchSummary },
+        }));
+      }
+    } catch (error) {
+      if (!signal?.aborted) {
+        setState((current) => ({
+          ...current,
+          liveResearchSummary: { kind: "error", message: errorMessage(error) },
+        }));
+      }
+    }
   }, []);
 
   // 只刷新 Provider 健康度与预算状态的轻量轮询，不动其他页面状态；
@@ -1104,6 +1125,7 @@ export default function App() {
               journeys={state.journeys}
               providerHealth={state.providerHealth}
               budgetStatus={state.budgetStatus}
+              liveResearchSummary={state.liveResearchSummary}
               control={state.control}
               onRetry={() => void loadConsole()}
             />

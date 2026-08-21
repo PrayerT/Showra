@@ -746,6 +746,23 @@ function successfulApiFetch() {
         updated_at: "2026-08-06T02:00:00Z",
       });
     }
+    if (path.endsWith("/live-research-summary")) {
+      return jsonResponse({
+        search_runs: { total: 3, running: 1, completed: 1, failed: 1 },
+        search_attempts: {
+          total: 4,
+          running: 0,
+          succeeded: 2,
+          failed_retryable: 1,
+          failed_terminal: 0,
+          ambiguous: 1,
+        },
+        candidate_observations: 2,
+        source_evidence_snapshots: 1,
+        legal_entity_identities: 0,
+        live_shadow_studies: 1,
+      });
+    }
     throw new Error(`Unexpected request: ${path}${url.search}`);
   });
 }

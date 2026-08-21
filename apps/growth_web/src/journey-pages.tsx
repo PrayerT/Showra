@@ -26,6 +26,7 @@ import {
   type HandoffResolutionAction,
   type JourneyOperationsView,
   type GrowthPortfolioView,
+  type LiveResearchSummary,
   type PersonalizedPageVersion,
   type ProspectJourney,
   type ProspectJourneyDetail,
@@ -133,12 +134,14 @@ function ResultsPage({
   journeys,
   providerHealth,
   budgetStatus,
+  liveResearchSummary,
   control,
   onRetry,
 }: {
   journeys: ResourceState<JourneyOperationsView>;
   providerHealth: ResourceState<ProviderHealthView>;
   budgetStatus: ResourceState<BudgetStatusView>;
+  liveResearchSummary: ResourceState<LiveResearchSummary>;
   control: ResourceState<GrowthControlPlaneView>;
   onRetry: () => void;
 }) {
@@ -309,6 +312,33 @@ function ResultsPage({
                 <dd>{failedRuns}</dd>
               </div>
             </dl>
+            {liveResearchSummary.kind === "ready" && (
+              <>
+                <p className="section-kicker">研究产出</p>
+                <dl className="research-progress">
+                  <div>
+                    <dt>搜索任务</dt>
+                    <dd>{liveResearchSummary.data.search_runs.total}</dd>
+                  </div>
+                  <div>
+                    <dt>搜索尝试成功</dt>
+                    <dd>{liveResearchSummary.data.search_attempts.succeeded ?? 0}</dd>
+                  </div>
+                  <div>
+                    <dt>候选企业</dt>
+                    <dd>{liveResearchSummary.data.candidate_observations}</dd>
+                  </div>
+                  <div>
+                    <dt>来源证据</dt>
+                    <dd>{liveResearchSummary.data.source_evidence_snapshots}</dd>
+                  </div>
+                  <div>
+                    <dt>验证通过实体</dt>
+                    <dd>{liveResearchSummary.data.legal_entity_identities}</dd>
+                  </div>
+                </dl>
+              </>
+            )}
             <p className="empty-copy" role="note">
               当前为仅研究授权，机器在影子模式下检索与研判，不创建客户旅程、不触达客户；
               激活触达授权后，这里会显示从发现到成交的获客漏斗。

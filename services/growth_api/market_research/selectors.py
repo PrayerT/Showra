@@ -16,9 +16,12 @@ from .models import (
     LiveShadowStrategyDecision,
     LiveShadowStudy,
     SearchAttempt,
+    SearchAttemptStatus,
     SearchCandidateObservation,
     SearchRun,
+    SearchRunStatus,
     ShadowQualificationDecision,
+    SourceEvidenceSnapshot,
 )
 
 OrganizationId = UUID | str
@@ -174,3 +177,43 @@ def list_downstream_targets(*, organization_id: OrganizationId) -> QuerySet[Down
         .select_related("candidate_observation")
         .order_by("-produced_at", "-id")
     )
+
+
+def get_live_research_summary(*, organization_id: OrganizationId) -> dict:
+    """Read-only counts for the LIVE research ledger shown in the console.
+
+    These are the actual research outputs (search runs, attempts, candidate
+    observations, source evidence and verified identities), not the
+    customer-facing prospect journeys.
+    """
+    live = dict(
+        organization_id=organization_id,
+        execution_mode=ExecutionMode.LIVE,
+        simulation=False,
+    )
+    search_runs = SearchRun.objects.filter(**live).aggregate(
+        total=models.Count("id"),
+        running=models.Count("id", filter=Q(status=SearchRunStatus.RUNNING)),
+        completed=models.Count("id", filter=Q(status=SearchRunStatus.COMPLETED)),
+        failed=models.Count("id", filter=Q(status=SearchRunStatus.FAILED)),
+    )
+    search_attempts = SearchAttempt.objects.filter(**live).aggregate(
+        total=models.Count("id"),
+        running=models.Count("id", filter=Q(status=SearchAttemptStatus.RUNNING)),
+        succeeded=models.Count("id", filter=Q(status=SearchAttemptStatus.SUCCEEDED)),
+        failed_retryable=models.Count(
+            "id", filter=Q(status=SearchAttemptStatus.FAILED_RETRYABLE)
+        ),
+        failed_terminal=models.Count(
+            "id", filter=Q(status=SearchAttemptStatus.FAILED_TERMINAL)
+        ),
+        ambiguous=models.Count("id", filter=Q(status=SearchAttemptStatus.AMBIGUOUS)),
+    )
+    return {
+        "search_runs": search_runs,
+        "search_attempts": search_attempts,
+        "candidate_observations": SearchCandidateObservation.objects.filter(**live).count(),
+        "source_evidence_snapshots": SourceEvidenceSnapshot.objects.filter(**live).count(),
+        "legal_entity_identities": LegalEntityIdentity.objects.filter(**live).count(),
+        "live_shadow_studies": LiveShadowStudy.objects.filter(**live).count(),
+    }

@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from common.idempotency import require_idempotency_key
+from market_research.selectors import get_live_research_summary
 from organizations.models import OrganizationRole
 from organizations.permissions import OrganizationContextPermission
 from teams.services import cancel_team_run
@@ -395,6 +396,13 @@ class TeamMemoryInvalidateView(OrganizationAPIView):
         except MemoryRecord.DoesNotExist as exc:
             raise NotFound("资源不存在。") from exc
         return Response(MemoryRecordSerializer(memory).data)
+
+
+class LiveResearchSummaryView(OrganizationAPIView):
+    def get(self, request):
+        return Response(
+            get_live_research_summary(organization_id=request.organization.id)
+        )
 
 
 class RuntimeCommandDetailView(OrganizationAPIView):
