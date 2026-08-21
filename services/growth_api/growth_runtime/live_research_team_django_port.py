@@ -6189,6 +6189,15 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             TeamRunStatus.RUNNING,
         }:
             _fail("LIVE_RESEARCH_TEAM_RUN_TERMINAL", "terminal TeamRun cannot be admitted")
+        if team_run.usage.get("run_input") != run_input.model_dump(mode="json"):
+            # A pre-materialized continuation persists its run_input before the
+            # Supervisor attaches the ProductTruth receipt.  Freeze the live
+            # receipt here so later lane/role activities re-read the same
+            # immutable input instead of the receipt-less materializer shape.
+            usage = dict(team_run.usage)
+            usage["run_input"] = run_input.model_dump(mode="json")
+            team_run.usage = usage
+            team_run.save(update_fields=["usage", "updated_at"])
         work_items = self._ensure_work_items(
             organization=organization,
             team_run=team_run,
