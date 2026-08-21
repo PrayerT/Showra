@@ -265,6 +265,7 @@ LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSIONS_USAGE_KEY_V1 = (
 )
 LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPTS_USAGE_KEY_V1 = "live_research_doubao_execution_attempts_v1"
 LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1 = "live_research_doubao_cninfo_evidence_v1"
+LIVE_RESEARCH_DOUBAO_CONTINUATION_USAGE_KEY_V1 = "live_research_doubao_continuation_v1"
 LIVE_RESEARCH_TERMINAL_USAGE_KEY_V2 = "live_research_team_terminal_v2"
 LIVE_RESEARCH_EXECUTION_LANE_USAGE_KEY_V3 = "live_research_execution_lane_v3"
 LIVE_RESEARCH_EXACT_PREPARATION_COMPLETION_USAGE_KEY_V3 = (
@@ -1032,6 +1033,37 @@ def _doubao_whole_web_search_recorded(team_run: TeamRun) -> bool:
         if receipt.get("admitted") and receipt.get("official_execution_admission_ref") is None:
             return True
     return False
+
+
+def _doubao_continuation_decision(
+    team_run: TeamRun,
+    *,
+    cycle_authority,
+) -> dict | None:
+    """Record a bounded Doubao whole-web continuation decision.
+
+    The Doubao lane is a single bounded web search plus CNInfo refetch, so it
+    has no date-window cycle ledger.  This projects the same ITERATE/STOP
+    signal from the refetch evidence count so the control plane can keep
+    rotating internal research without an official CNInfo cycle plan.
+    """
+
+    if cycle_authority is None:
+        return None
+    evidence = team_run.usage.get(LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1)
+    net_new = len(evidence) if isinstance(evidence, list) else 0
+    round_number = 1
+    max_rounds = int(getattr(cycle_authority, "max_rounds", 1))
+    action = "ITERATE" if net_new > 0 and round_number < max_rounds else "STOP"
+    reason_codes = ("NET_NEW_ISSUERS_FOUND",) if net_new > 0 else ("NO_NET_NEW_ISSUERS",)
+    return {
+        "schema_version": "showra.growth.live-research-doubao-continuation.v1",
+        "round_number": round_number,
+        "max_rounds": max_rounds,
+        "net_new_issuer_count": net_new,
+        "action": action,
+        "reason_codes": list(reason_codes),
+    }
 
 
 def _canonical_buyer_evidence_refs(team_run: TeamRun) -> tuple[str, ...]:
@@ -5756,6 +5788,15 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                     "LIVE_RESEARCH_INITIAL_SOURCE_VERIFIER_WORK_ITEMS_NOT_TERMINAL",
                     "every planned initial verifier child must be terminal",
                 )
+        doubao_continuation = None
+        if (
+            graph.run_input.official_research_cycle_authority is not None
+            and _doubao_whole_web_search_recorded(graph.team_run)
+        ):
+            doubao_continuation = _doubao_continuation_decision(
+                graph.team_run,
+                cycle_authority=graph.run_input.official_research_cycle_authority,
+            )
         usage = dict(graph.team_run.usage)
         usage[LIVE_RESEARCH_RESULT_USAGE_KEY_V1] = result.model_dump(mode="json")
         if closure is not None:
@@ -5765,6 +5806,8 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             usage[LIVE_RESEARCH_CYCLE_DECISION_USAGE_KEY_V2] = closure.decision.model_dump(
                 mode="json"
             )
+        if doubao_continuation is not None:
+            usage[LIVE_RESEARCH_DOUBAO_CONTINUATION_USAGE_KEY_V1] = doubao_continuation
         graph.team_run.usage = usage
         graph.team_run.save(update_fields=["usage", "updated_at"])
         if closure is not None and closure.intent is not None:
