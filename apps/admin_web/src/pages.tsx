@@ -27,6 +27,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  Factory,
   FileCheck2,
   FileImage,
   FileDown,
@@ -457,12 +458,20 @@ function currentPathId() {
   return window.location.pathname.split("/").filter(Boolean).pop() || "";
 }
 
+function testFactoryDefaults(): { email: string; password: string } {
+  const email = import.meta.env.VITE_ADMIN_TEST_FACTORY_EMAIL ?? "";
+  const password = import.meta.env.VITE_ADMIN_TEST_FACTORY_PASSWORD ?? "";
+  if (email && password) return { email, password };
+  return { email: "admin@jiaguang.cn", password: "showra-demo" };
+}
+
 export function LoginPage() {
   const [step, setStep] = useState<"login" | "org">("login");
-  const [email, setEmail] = useState(import.meta.env.DEV ? "admin@jiaguang.cn" : "");
-  const [password, setPassword] = useState(import.meta.env.DEV ? "showra-demo" : "");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
+  const [testFactoryStatus, setTestFactoryStatus] = useState("");
   const { login, organizations, selectOrganization } = useShowra();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -476,6 +485,13 @@ export function LoginPage() {
     } finally {
       setSubmitting(false);
     }
+  };
+  const fillTestFactoryAccount = () => {
+    const defaults = testFactoryDefaults();
+    setEmail(defaults.email);
+    setPassword(defaults.password);
+    setMessage("");
+    setTestFactoryStatus("已填入测试账号");
   };
   const enter = async (id: string, role?: string) => {
     setSubmitting(true);
@@ -548,6 +564,19 @@ export function LoginPage() {
               <Button type="submit" disabled={submitting}>
                 {submitting ? "正在登录…" : "登录"} <ArrowRight size={17} />
               </Button>
+              <Button
+                variant="secondary"
+                onClick={fillTestFactoryAccount}
+                disabled={submitting}
+                aria-describedby="test-factory-status"
+              >
+                <Factory size={17} aria-hidden="true" /> 填入测试账号
+              </Button>
+              {testFactoryStatus && (
+                <p className="test-factory-status" id="test-factory-status" role="status">
+                  {testFactoryStatus}
+                </p>
+              )}
               <p className="form-help">
                 还没有账号？ <a href="mailto:sales@showra.ai">联系 Showra 开通企业空间</a>
               </p>

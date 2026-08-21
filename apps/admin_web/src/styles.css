@@ -2886,6 +2886,18 @@ td small {
   margin-top: 20px;
 }
 
+.login-panel form > .button.secondary {
+  margin-top: 10px;
+}
+
+.test-factory-status {
+  margin: 9px 0 0;
+  color: #047857;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: center;
+}
+
 .input-affix {
   position: relative;
 }
