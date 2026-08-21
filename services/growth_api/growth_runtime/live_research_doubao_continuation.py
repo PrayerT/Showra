@@ -39,6 +39,7 @@ from .live_research_team_contracts import (
     LiveResearchTeamRunInputV1,
 )
 from .live_research_team_django_port import (
+    LIVE_RESEARCH_DOUBAO_ROUND_NUMBER_USAGE_KEY_V1,
     LIVE_RESEARCH_EXECUTION_INTENTS_USAGE_KEY_V1,
     LIVE_RESEARCH_PERSISTENCE_SCHEMA_V1,
     LIVE_RESEARCH_TIMELINE_USAGE_KEY_V1,
@@ -107,6 +108,9 @@ def materialize_doubao_team_run_continuation(source_run_id) -> bool:
     now = timezone.now()
     if TeamRun.objects.filter(id=next_run_id).exists():
         return False
+    source_round_number = int(
+        source_run.usage.get(LIVE_RESEARCH_DOUBAO_ROUND_NUMBER_USAGE_KEY_V1, 1) or 1
+    )
     resolved_subject = {
         "subject_ref": next_input.mandate_ref,
         "subject_content_hash": next_input.mandate_content_hash,
@@ -137,6 +141,7 @@ def materialize_doubao_team_run_continuation(source_run_id) -> bool:
             "resolved_subject": resolved_subject,
             LIVE_RESEARCH_TIMELINE_USAGE_KEY_V1: {"entries": []},
             LIVE_RESEARCH_EXECUTION_INTENTS_USAGE_KEY_V1: [],
+            LIVE_RESEARCH_DOUBAO_ROUND_NUMBER_USAGE_KEY_V1: source_round_number + 1,
             "source_doubao_continuation_ref": f"team-run:{source_run.id}",
         },
         result_refs=[],

@@ -266,6 +266,7 @@ LIVE_RESEARCH_DOUBAO_EXECUTION_ADMISSIONS_USAGE_KEY_V1 = (
 LIVE_RESEARCH_DOUBAO_EXECUTION_ATTEMPTS_USAGE_KEY_V1 = "live_research_doubao_execution_attempts_v1"
 LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1 = "live_research_doubao_cninfo_evidence_v1"
 LIVE_RESEARCH_DOUBAO_CONTINUATION_USAGE_KEY_V1 = "live_research_doubao_continuation_v1"
+LIVE_RESEARCH_DOUBAO_ROUND_NUMBER_USAGE_KEY_V1 = "live_research_doubao_round_number_v1"
 LIVE_RESEARCH_TERMINAL_USAGE_KEY_V2 = "live_research_team_terminal_v2"
 LIVE_RESEARCH_EXECUTION_LANE_USAGE_KEY_V3 = "live_research_execution_lane_v3"
 LIVE_RESEARCH_EXACT_PREPARATION_COMPLETION_USAGE_KEY_V3 = (
@@ -1072,8 +1073,22 @@ def _doubao_continuation_decision(
     if cycle_authority is None:
         return None
     evidence = team_run.usage.get(LIVE_RESEARCH_DOUBAO_CNINFO_EVIDENCE_USAGE_KEY_V1)
-    net_new = len(evidence) if isinstance(evidence, list) else 0
-    round_number = 1
+    # Count distinct candidate-name hints rather than raw evidence bundles: one
+    # candidate can produce several refetch bundles and must not inflate the
+    # "net new issuers" signal.  The whole-web lane is a lead pool, so this is
+    # a deterministic name-level dedupe, not a canonical identity merge.
+    evidence_list = evidence if isinstance(evidence, list) else []
+    net_new = len(
+        {
+            (bundle.get("candidate_name_hint") or "").strip().casefold()
+            for bundle in evidence_list
+            if isinstance(bundle, dict)
+        }
+        - {""}
+    )
+    round_number = int(
+        team_run.usage.get(LIVE_RESEARCH_DOUBAO_ROUND_NUMBER_USAGE_KEY_V1, 1) or 1
+    )
     max_rounds = int(getattr(cycle_authority, "max_rounds", 1))
     action = "ITERATE" if net_new > 0 and round_number < max_rounds else "STOP"
     reason_codes = ("NET_NEW_ISSUERS_FOUND",) if net_new > 0 else ("NO_NET_NEW_ISSUERS",)
