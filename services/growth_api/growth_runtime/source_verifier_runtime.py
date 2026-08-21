@@ -21,8 +21,7 @@ from pydantic_ai import models
 from pydantic_ai.durable_exec.temporal import PydanticAIPlugin
 from pydantic_ai.models.function import FunctionModel
 from temporalio.client import Client
-from temporalio.common import VersioningBehavior, WorkerDeploymentVersion
-from temporalio.worker import Worker, WorkerDeploymentConfig
+from temporalio.worker import Worker
 
 from .llm import LLM_PROVIDER_OFFLINE, llm_provider
 from .source_verifier_activities import (
@@ -33,7 +32,6 @@ from .source_verifier_agents import SOURCE_VERIFIER_LIVE_AGENTS_V3
 from .source_verifier_names import (
     SOURCE_VERIFIER_AGENT_V3,
     SOURCE_VERIFIER_BUILD_ID_FALLBACK_V3,
-    SOURCE_VERIFIER_DEPLOYMENT_NAME_V3,
     SOURCE_VERIFIER_TASK_QUEUE_V3,
 )
 from .source_verifier_workflows import SourceVerifierLiveTeamRunWorkflowV3
@@ -149,14 +147,6 @@ def build_source_verifier_worker_v3(
         max_concurrent_workflow_tasks=8,
         max_concurrent_activities=4,
         graceful_shutdown_timeout=timedelta(seconds=10),
-        deployment_config=WorkerDeploymentConfig(
-            version=WorkerDeploymentVersion(
-                deployment_name=SOURCE_VERIFIER_DEPLOYMENT_NAME_V3,
-                build_id=resolved_build_id,
-            ),
-            use_worker_versioning=True,
-            default_versioning_behavior=VersioningBehavior.PINNED,
-        ),
     )
 
 

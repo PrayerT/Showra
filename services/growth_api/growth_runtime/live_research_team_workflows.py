@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 from temporalio import workflow
-from temporalio.common import RetryPolicy, VersioningBehavior, WorkflowIDReusePolicy
+from temporalio.common import RetryPolicy, WorkflowIDReusePolicy
 from temporalio.exceptions import ApplicationError
 from temporalio.exceptions import CancelledError as TemporalCancelledError
 from temporalio.workflow import ChildWorkflowCancellationType, ParentClosePolicy
@@ -1600,7 +1600,6 @@ class _LiveResearchTeamRunWorkflowBase:
 
 @workflow.defn(
     name=LIVE_RESEARCH_TEAM_WORKFLOW_V1,
-    versioning_behavior=VersioningBehavior.PINNED,
 )
 class LiveResearchTeamRunWorkflowV1(_LiveResearchTeamRunWorkflowBase):
     """Frozen receipt-shaped V1 lane retained for existing history Replay."""
@@ -1617,7 +1616,6 @@ class LiveResearchTeamRunWorkflowV1(_LiveResearchTeamRunWorkflowBase):
 
 @workflow.defn(
     name=LIVE_RESEARCH_TEAM_WORKFLOW_V2,
-    versioning_behavior=VersioningBehavior.PINNED,
 )
 class LiveResearchTeamRunWorkflowV2(PydanticAIWorkflow, _LiveResearchTeamRunWorkflowBase):
     """Typed Agent proposal lane with Search held behind the Risk stage."""

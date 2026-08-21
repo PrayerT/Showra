@@ -17,8 +17,7 @@ from typing import Literal
 
 from pydantic_ai.models.function import FunctionModel
 from temporalio.client import Client
-from temporalio.common import VersioningBehavior, WorkerDeploymentVersion
-from temporalio.worker import Worker, WorkerDeploymentConfig
+from temporalio.worker import Worker
 
 from .live_research_discovery_round_activities import (
     LiveResearchDiscoveryRoundRuntimePortV2,
@@ -37,7 +36,6 @@ from .live_research_product_truth_runtime import (
 )
 from .live_research_supervisor_names import (
     LIVE_RESEARCH_SUPERVISOR_BUILD_ID_FALLBACK_V1,
-    LIVE_RESEARCH_SUPERVISOR_DEPLOYMENT_NAME_V1,
     LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1,
     LIVE_RESEARCH_SUPERVISOR_WORKFLOW_V1,
 )
@@ -261,14 +259,6 @@ def build_live_research_supervisor_worker_v1(
         max_concurrent_workflow_tasks=8,
         max_concurrent_activities=1,
         graceful_shutdown_timeout=timedelta(seconds=10),
-        deployment_config=WorkerDeploymentConfig(
-            version=WorkerDeploymentVersion(
-                deployment_name=LIVE_RESEARCH_SUPERVISOR_DEPLOYMENT_NAME_V1,
-                build_id=resolved_build_id,
-            ),
-            use_worker_versioning=True,
-            default_versioning_behavior=VersioningBehavior.PINNED,
-        ),
     )
 
 

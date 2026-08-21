@@ -18,14 +18,7 @@ from temporalio.client import Client
 from temporalio.service import RPCError
 
 from growth_runtime.config import RuntimeConfigurationError, RuntimeConnectionSettings
-from growth_runtime.live_research_product_truth_names import (
-    LIVE_RESEARCH_PRODUCT_TRUTH_DEPLOYMENT_NAME_V1,
-)
-from growth_runtime.live_research_product_truth_runtime import (
-    live_research_product_truth_build_id_v1,
-)
 from growth_runtime.live_research_supervisor_names import (
-    LIVE_RESEARCH_SUPERVISOR_DEPLOYMENT_NAME_V1,
     LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1,
 )
 from growth_runtime.live_research_supervisor_runtime import (
@@ -38,14 +31,9 @@ from growth_runtime.live_research_supervisor_runtime import (
     build_django_source_verifier_port_v3,
     build_live_research_runtime_workers_v1,
     connect_live_research_runtime_client_v1,
-    live_research_supervisor_build_id_v1,
 )
-from growth_runtime.live_research_team_names import LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V2
-from growth_runtime.live_research_team_runtime import live_research_team_build_id_v2
 from growth_runtime.live_shadow_names import LIVE_SHADOW_NAMESPACE_V1
 from growth_runtime.llm import llm_model, llm_provider
-from growth_runtime.source_verifier_names import SOURCE_VERIFIER_DEPLOYMENT_NAME_V3
-from growth_runtime.source_verifier_runtime import source_verifier_build_id_v3
 
 BUSINESS_PROVIDER_ENABLE_ENVIRONMENT_NAMES = (
     "GROWTH_LIVE_SEARCH_PROVIDER",
@@ -143,25 +131,7 @@ class Command(BaseCommand):
             discovery_round_port=discovery_round_port,
             source_verifier_port=source_verifier_port,
         )
-        deployment_versions = (
-            (SOURCE_VERIFIER_DEPLOYMENT_NAME_V3, source_verifier_build_id_v3()),
-            (LIVE_RESEARCH_TEAM_DEPLOYMENT_NAME_V2, live_research_team_build_id_v2()),
-            (
-                LIVE_RESEARCH_PRODUCT_TRUTH_DEPLOYMENT_NAME_V1,
-                live_research_product_truth_build_id_v1(),
-            ),
-            (
-                LIVE_RESEARCH_SUPERVISOR_DEPLOYMENT_NAME_V1,
-                live_research_supervisor_build_id_v1(),
-            ),
-        )
-        await _run_worker_set(
-            workers,
-            activate=lambda: _activate_worker_deployments(
-                client,
-                deployment_versions=deployment_versions,
-            ),
-        )
+        await _run_worker_set(workers)
 
 
 async def _set_current_worker_deployment_version(

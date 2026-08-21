@@ -17,11 +17,9 @@ from typing import Any
 
 from pydantic_ai.durable_exec.temporal import PydanticAIPlugin
 from temporalio.client import Client
-from temporalio.common import VersioningBehavior, WorkerDeploymentVersion
-from temporalio.worker import Worker, WorkerDeploymentConfig
+from temporalio.worker import Worker
 
 from .live_research_supervisor_names import (
-    LIVE_RESEARCH_SUPERVISOR_DEPLOYMENT_NAME_V1,
     LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1,
 )
 
@@ -97,7 +95,7 @@ def build_live_research_supervisor_compatibility_worker_v1(
 ) -> Worker:
     """Build exactly one versioned root poller and zero Activity pollers."""
 
-    resolved_build_id = require_pinned_supervisor_build_id_v1(build_id)
+    require_pinned_supervisor_build_id_v1(build_id)
     if task_queue != LIVE_RESEARCH_SUPERVISOR_TASK_QUEUE_V1:
         raise LiveResearchCompatibilityConfigurationError(
             "the compatibility Worker requires the stable Supervisor root queue"
@@ -112,14 +110,6 @@ def build_live_research_supervisor_compatibility_worker_v1(
         max_concurrent_workflow_tasks=1,
         max_concurrent_activities=1,
         graceful_shutdown_timeout=timedelta(seconds=10),
-        deployment_config=WorkerDeploymentConfig(
-            version=WorkerDeploymentVersion(
-                deployment_name=LIVE_RESEARCH_SUPERVISOR_DEPLOYMENT_NAME_V1,
-                build_id=resolved_build_id,
-            ),
-            use_worker_versioning=True,
-            default_versioning_behavior=VersioningBehavior.PINNED,
-        ),
     )
 
 
