@@ -735,6 +735,27 @@ def _child_workflow_id(run_input: LiveResearchTeamRunInputV1) -> str:
     )
 
 
+def _run_input_without_product_truth(
+    value: LiveResearchTeamRunInputV1 | dict,
+) -> dict:
+    """Dump a TeamRun input with the later-attached receipt detached.
+
+    The Doubao materializer freezes the next TeamRun input while the
+    Supervisor attaches the fresh ProductTruth receipt only when it dispatches
+    the child.  The persisted ``run_input`` can therefore carry
+    ``product_truth_receipt=None`` while the live admission/terminalization
+    request carries the new receipt.  Scope and terminal fences compare the
+    immutable control-graph fields, not the receipt that arrives later.
+    """
+    if isinstance(value, LiveResearchTeamRunInputV1):
+        return value.model_copy(
+            update={"product_truth_receipt": None}
+        ).model_dump(mode="json")
+    normalized = dict(value)
+    normalized["product_truth_receipt"] = None
+    return normalized
+
+
 def _has_exact_current_degraded_recovery_wake(
     *,
     run_input: LiveResearchTeamRunInputV1,
@@ -5514,7 +5535,8 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
                 "TeamRun immutable input is absent or invalid",
             ) from exc
         if (
-            persisted_input != run_input
+            _run_input_without_product_truth(persisted_input)
+            != _run_input_without_product_truth(run_input)
             or team_run.organization_id != organization_id
             or team_run.team_id != team_id
             or team_run.runtime_binding_id != binding_id
@@ -6157,7 +6179,8 @@ class DjangoPostgresLiveResearchTeamRuntimePortV1:
             or team_run.limits != run_input.limits.model_dump(mode="json")
             or team_run.child_workflow_id != _child_workflow_id(run_input)
             or team_run.usage.get("schema_version") != LIVE_RESEARCH_PERSISTENCE_SCHEMA_V1
-            or team_run.usage.get("run_input") != run_input.model_dump(mode="json")
+            or _run_input_without_product_truth(team_run.usage.get("run_input"))
+            != _run_input_without_product_truth(run_input)
             or team_run.usage.get("resolved_subject") != subject.model_dump(mode="json")
         ):
             _fail("LIVE_RESEARCH_TEAM_RUN_SCOPE_MISMATCH", "persisted TeamRun drifted")
