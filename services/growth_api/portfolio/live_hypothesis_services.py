@@ -98,6 +98,11 @@ _ALLOWED_BINDING_STATES = frozenset(
         RuntimeObservedState.PROVISIONED,
         RuntimeObservedState.STARTING,
         RuntimeObservedState.RUNNING,
+        # A bounded child failure leaves the Supervisor DEGRADED while the
+        # binding is still RUNNING-desired and its product truth is valid.
+        # Post-hoc canonical materialization replays completed research and
+        # must accept that state instead of refusing the hypothesis selection.
+        RuntimeObservedState.DEGRADED,
     }
 )
 _ALLOWED_ROLES = frozenset({OrganizationRole.ORG_ADMIN, OrganizationRole.OPERATOR})
@@ -960,7 +965,12 @@ def select_live_research_hypothesis(
         )
         .first()
     )
-    if team is None or team.status != TeamStatus.ACTIVE:
+    # Post-hoc canonical materialization replays a COMPLETED research run and
+    # must still be able to select its already-frozen hypothesis while the live
+    # Supervisor is DEGRADED (a bounded child failure does not invalidate the
+    # team's product truth).  ACTIVE and DEGRADED both carry a valid mandate
+    # and portfolio lineage.
+    if team is None or team.status not in {TeamStatus.ACTIVE, TeamStatus.DEGRADED}:
         _fail("LIVE_HYPOTHESIS_TEAM_INVALID", "active company Growth team was not found")
     mandate = (
         GrowthMandate.objects.select_for_update()
