@@ -2988,7 +2988,9 @@ def commit_search_page_receipt(
         or boundary_checked_at >= study.expires_at
         or study.mandate.status != "ACTIVE"
         or study.runtime_binding.desired_state != "RUNNING"
-        or study.runtime_binding.observed_state != "RUNNING"
+        # DEGRADED is a RUNNING-desired transient (one bounded child failed);
+        # canonical replay of already-completed research must still commit.
+        or study.runtime_binding.observed_state not in {"RUNNING", "DEGRADED"}
         or study.runtime_binding.activation_epoch != study.runtime_activation_epoch
         or study.runtime_binding.generation != study.runtime_generation
     ):
@@ -3298,7 +3300,9 @@ def commit_account_discovery_receipt(
         or boundary_checked_at >= study.expires_at
         or study.mandate.status != "ACTIVE"
         or study.runtime_binding.desired_state != "RUNNING"
-        or study.runtime_binding.observed_state != "RUNNING"
+        # DEGRADED is a RUNNING-desired transient (one bounded child failed);
+        # canonical replay of already-completed research must still commit.
+        or study.runtime_binding.observed_state not in {"RUNNING", "DEGRADED"}
         or study.runtime_binding.activation_epoch != study.runtime_activation_epoch
         or study.runtime_binding.generation != study.runtime_generation
     ):
@@ -4364,7 +4368,9 @@ def commit_source_fetch_receipt(
         or boundary_checked_at >= study.expires_at
         or study.mandate.status != "ACTIVE"
         or study.runtime_binding.desired_state != "RUNNING"
-        or study.runtime_binding.observed_state != "RUNNING"
+        # DEGRADED is a RUNNING-desired transient (one bounded child failed);
+        # canonical replay of already-completed research must still commit.
+        or study.runtime_binding.observed_state not in {"RUNNING", "DEGRADED"}
         or study.runtime_binding.activation_epoch != study.runtime_activation_epoch
         or study.runtime_binding.generation != study.runtime_generation
     ):
