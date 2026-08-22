@@ -1413,7 +1413,13 @@ def _assert_live_shadow_preflight(study: LiveShadowStudy, *, checked_at: datetim
         or runtime.mandate_version != study.mandate_version
         or runtime.execution_profile != "LIVE_SHADOW"
         or runtime.desired_state != RuntimeDesiredState.RUNNING
-        or runtime.observed_state != RuntimeObservedState.RUNNING
+        # DEGRADED is a RUNNING-desired transient; post-hoc canonical replay
+        # must be allowed to create its Study while the live Supervisor is
+        # degraded after one bounded child failure.
+        or runtime.observed_state not in {
+            RuntimeObservedState.RUNNING,
+            RuntimeObservedState.DEGRADED,
+        }
         or runtime.activation_epoch != study.runtime_activation_epoch
         or runtime.generation != study.runtime_generation
     ):
