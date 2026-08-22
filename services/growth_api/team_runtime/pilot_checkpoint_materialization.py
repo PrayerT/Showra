@@ -251,13 +251,28 @@ def materialize_agent_canonical_discovery(*, team_run: TeamRun) -> dict[str, str
 
     actor = _actor_for_run(team_run)
     _close_completed_research_selection(team_run=team_run, actor=actor)
-    application = apply_live_research_exact_preparation_to_hypothesis_v1(
-        organization=team_run.organization,
-        actor=actor,
-        research_team_run_id=team_run.id,
-        preparation_receipt_hash=exact.preparation_receipt_hash,
-        request_id=f"pilot-checkpoint:{team_run.id}",
+    # The first doubao round selects the team's unique research hypothesis;
+    # later continuation rounds must reuse that already-SELECTED hypothesis
+    # instead of re-selecting (which the unique-selection fence rejects).
+    hypothesis = (
+        ProductMarketHypothesis.objects.select_related("product_snapshot")
+        .filter(
+            team=team_run.team,
+            execution_mode="LIVE",
+            simulation=False,
+            status=ProductMarketHypothesisStatus.SELECTED,
+        )
+        .first()
     )
+    if hypothesis is None:
+        application = apply_live_research_exact_preparation_to_hypothesis_v1(
+            organization=team_run.organization,
+            actor=actor,
+            research_team_run_id=team_run.id,
+            preparation_receipt_hash=exact.preparation_receipt_hash,
+            request_id=f"pilot-checkpoint:{team_run.id}",
+        )
+        hypothesis = application.hypothesis
     binding_id = _uuid_ref(admission.search_provider_binding_ref, "search-provider-binding:")
     admission_id = _uuid_ref(admission.search_provider_admission_ref, "search-provider-admission:")
     binding = SearchProviderBinding.objects.get(
@@ -284,15 +299,14 @@ def materialize_agent_canonical_discovery(*, team_run: TeamRun) -> dict[str, str
         request.query_plan,
         query_plan_artifact_ref=request.query_plan_artifact_ref,
         query_plan_artifact_hash=request.query_plan_artifact_hash,
-        canonical_product_snapshot_ref=str(application.hypothesis.product_snapshot_id),
+        canonical_product_snapshot_ref=str(hypothesis.product_snapshot_id),
         canonical_product_snapshot_hash=(
-            application.hypothesis.product_snapshot.content_hash.removeprefix("sha256:")
+            hypothesis.product_snapshot.content_hash.removeprefix("sha256:")
         ),
-        canonical_product_terms=(application.hypothesis.product_snapshot.product_name,),
+        canonical_product_terms=(hypothesis.product_snapshot.product_name,),
         max_page_size=5,
         provider_max_page_size=int(binding.source_policy_document["max_page_size"]),
     )
-    hypothesis = application.hypothesis
     base_study_key = canonical_sha256(
         {
             "schema_version": "showra.growth.pilot-checkpoint-study-key.v3",
