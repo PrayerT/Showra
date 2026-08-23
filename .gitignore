@@ -67,3 +67,6 @@ celerybeat-schedule*
 
 # dsh MCP 运行时本地缓存（mcp-servers.patch.yml / skills）
 /.dsh/
+
+# tanchi 上线脚本（含运行时密钥，本地 0700，勿提交）
+/infra/deploy/pilot/tanchi-onboard.sh
