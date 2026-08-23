@@ -42,6 +42,7 @@ const envSchema = z.object({
   SHOWRA_PUBLIC_ORIGIN: z.string().min(1).default("https://showra.yisuitec.com"),
   SHOWRA_CATALOG_PRODUCT_SNAPSHOT_IDS: z.string().optional(),
   EXTRA_TRUSTED_ORIGINS: z.string().default(""),
+  COOKIE_DOMAIN: z.string().default(""),
 
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
   TRUSTED_PROXY_COUNT: z.coerce.number().int().min(0).default(0),

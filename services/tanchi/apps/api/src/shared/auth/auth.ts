@@ -183,6 +183,7 @@ export const auth = betterAuth({
       sameSite: "lax",
       secure: !isDevelopment,
       path: "/",
+      ...(env.COOKIE_DOMAIN !== "" ? { domain: env.COOKIE_DOMAIN } : {}),
     },
     useSecureCookies: !isDevelopment,
     database: {
