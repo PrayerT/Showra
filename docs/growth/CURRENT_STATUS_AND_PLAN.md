@@ -94,6 +94,9 @@ AccountResearcher 自主搜索
   并云端验证：登录页→企业看板全中文、整体浅色、无深色残留、文字可读。提交 `9975fcb`/`b7a0352`/`59a4bed`。
   主色已按 Showra 设计系统（`design-system/showra/MASTER.md`，Industrial slate + stock green）把 tanchi 的
   indigo 紫蓝（#0501F0）改为 Showra Accent/CTA 翠绿（#059669），文字/背景用 slate 中性色（提交 `e767b5f`）。
+  交付界面进一步收敛（提交 `b3073f5`）：去掉邮件页（禁止自动外发无需发信配置）；设置页精简为「产品（只读，
+  来自 Catalog）+ 市场（地区/每天企业数/每天运行次数）+ 目标客户（名称/原型/描述/价值主张/切入角度/黄金法则，
+  完整可调）」，去掉公司/资源/账单与市场技术字段；目标客户的策略字段（切入角度/价值/黄金法则）保留为用户可调。
 
 - 2026-08-20（通用公开发现 V2 生产账本闭环完成，首轮真实结果为零候选）已把
   `live-account-discovery-query-v2` 从 Agent 冻结 QueryPlan 接到生产
