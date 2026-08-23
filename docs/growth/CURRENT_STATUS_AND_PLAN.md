@@ -78,6 +78,16 @@ AccountResearcher 自主搜索
   `SECURE_SSL_REDIRECT` 301 到 https 而报 `certificate verification error`（与 showroom-web 同款），修复后
   图册创建成功（commit `7090cb6`）。全程 `provider_send=0 / customer_side_effect=0`，无真实外发；本结果证明
   云端运行时与 Catalog 集成真实跑通，不构成真实买家/发送证据。
+  ⑨ 前端收敛为中文精简界面（2026-08-23）：把 `apps/growth_web` 重写为 tanchi 引擎的中文前端——
+  认证从旧 Django JWT 改为 tanchi Better Auth cookie，API 层改连 tanchi-api，删除旧 Temporal 九角色
+  页面，新做四页（企业列表表格 / 企业详情（研究事实表+来源+可编辑草稿+图册）/ 草稿列表 / 设置）。界面
+  精简、表为主，风格与 Showra 浅色一致（非 tanchi 深色玻璃）。后端配套：`market.runs_per_day`（迁移
+  026，1..4 约束）让引擎从固定 `0 2 * * *` 改为每小时 tick + 按「每天运行次数」分散触发；tanchi-api
+  增加 `COOKIE_DOMAIN` + `EXTRA_TRUSTED_ORIGINS` 支持 showra-growth.yisuitec.com 同域访问。Caddy 把
+  `showra-growth.yisuitec.com/api/v1/*` 反代到 `tanchi-api:3000`。已部署并云端端到端验证：登录 → 10 家
+  真实企业表格 → 企业详情（6 条事实+来源、4 个切入角度、可编辑草稿+图册链接）→ 设置页「每天运行次数」
+  下拉（1~4 次，显示触发时刻）。提交 `7090cb6`（前端重写+cookie domain）、`a85dc86`（部署配置）。
+  定时 tier 上限暂未接（当前 billing 关闭=unlimited），留待后续。
 
 - 2026-08-20（通用公开发现 V2 生产账本闭环完成，首轮真实结果为零候选）已把
   `live-account-discovery-query-v2` 从 Agent 冻结 QueryPlan 接到生产
