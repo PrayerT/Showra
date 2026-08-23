@@ -139,8 +139,8 @@ docker compose exec -T growth-api python manage.py migrate --noinput > /tmp/show
 docker compose exec -T catalog-api python manage.py migrate --noinput > /tmp/showra-migrate-catalog.log 2>&1
 # LIVE 模式隔离门禁：迁移若回退了冻结触发器（如 0057 回退 0035/0036），
 # 这里会立刻失败，而不是等 live worker 启动后才崩溃。
-GROWTH_LIVE_DATABASE_URL="$(grep -E '^GROWTH_LIVE_DATABASE_URL=' .env | head -n1 | cut -d= -f2-)"
-docker exec --env GROWTH_DATABASE_URL="$GROWTH_LIVE_DATABASE_URL" showra-pilot_growth-api_1 \
+GROWTH_LIVE_DATABASE_URL="\$(grep -E '^GROWTH_LIVE_DATABASE_URL=' .env | head -n1 | cut -d= -f2-)"
+docker exec --env GROWTH_DATABASE_URL="\$GROWTH_LIVE_DATABASE_URL" showra-pilot_growth-api_1 \
   python manage.py check_growth_mode_isolation \
   --expected-mode LIVE --expected-role showra_growth_live > /tmp/showra-live-isolation.log 2>&1
 docker compose ps
