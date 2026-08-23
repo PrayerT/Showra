@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-22 14:00 CST（UTC+08:00）
+更新时间：2026-08-23 16:00 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth（→ tanchi 迁移中）、首个粉末冶金甲方有限 Pilot
 
@@ -39,7 +39,34 @@ AccountResearcher 自主搜索
 → 低频真实发送、事件、一次跟进和 Handoff
 ```
 
-截至本次记录（2026-08-19）：
+截至本次记录（2026-08-23）：
+
+- 2026-08-23（tanchi 云端上线：Growth 的「从简」替换已在阿里云 Pilot 运行）把 tanchi 作为
+  独立获客运行时正式部署到北京 ECS `<REDACTED_ECS_ID>`（EIP `<REDACTED_EIP>`）：
+  ① **新增部署单元**：`tanchi-api`（Bun/Hono，`tanchi-api.yisuitec.com`）+ `tanchi-web`（React/Vite SPA，
+  `tanchi.yisuitec.com`），经 Caddy edge 反向代理 + 生产 Let's Encrypt 证书，两个公网入口 HTTP 200。
+  ② **数据库与密钥**：在 catalog RDS `<REDACTED_RDS_ID_2>` 新建 `tanchi` 库（owner=showra_catalog_admin）；
+  tanchi 运行时密钥（AUTH_SECRET/ENCRYPTION_KEY 在 ECS 上用 `openssl rand` 现场生成，仅 DEEPSEEK_API_KEY
+  经云助手写入）追加到 `/opt/showra/runtime/.env`（0600 root:root）；版本化迁移
+  `023_showra_product.sql`/`024_showra_catalog_ref.sql`/`025_showra_region.sql` 已在云端 tanchi 库应用。
+  ③ **Catalog 集成**：tanchi-api 以 `SHOWRA_CATALOG_SERVICE_SIGNING_KEY`（与 catalog-api 同一
+  CATALOG_GROWTH_SIGNING_KEY）+ `SHOWRA_CATALOG_ORGANIZATION_ID=f8d6181fcc13469fa75cad5406bb2d0a` 调用
+  `catalog-api:8000` 的 `catalog/product-snapshots` 与 `catalog/growth-product-catalogs`（两接口公网
+  探针 401=路由存在且受鉴权保护）。LLM 走 DeepSeek Anthropic 兼容端点 + DashScope 联网搜索。
+  ④ **DNS**：新增 `tanchi.yisuitec.com` / `tanchi-api.yisuitec.com` 两条 A 记录指向 EIP（AliDNS，TTL 600）。
+  ⑤ **部署期间修复的三个真实缺口**（均已提交）：
+     (a) `infra/deploy/pilot/deploy.sh` 云助手 heredoc 未转义 `$GROWTH_LIVE_DATABASE_URL`/`$(grep ...)`，
+       在本地被 `set -u` 展开报 unbound variable → 转义修复（commit `5a66cf8`）；
+     (b) `services/tanchi` 下新增的 Showra 集成文件（3 个迁移 + 5 个 `src/shared|modules/catalog` 文件）被
+       以 600 权限落盘，Docker `COPY` 保留该模式、容器 `USER bun` 运行时 `EACCES` → 统一 `chmod 644`；
+     (c) tanchi-api 健康检查用 `curl`，而 `oven/bun:1.4.0-slim` 不含 curl → 容器永远 `starting`；改用
+       `bun -e 'fetch(...)'`（compose + Dockerfile 两处，commit `3d0cb62`）。
+  ⑥ **遗留问题（已知）**：`deploy.sh --deploy` 只上传镜像 tarball，不同步 `compose.yaml`/`Caddyfile`（本轮
+   已手动经 OSS 云助手同步）；podman-compose 1.0.6 在 config-hash 变化时 recreation 会报 "name already in use"，
+   需先 `podman rm -f` 再 `up -d`。二者建议在后续把 `--deploy` 补成「配置同步 + 干净重建」以保持可复现。
+  ⑦ 未做：不接回复/跟进/实验转正、无 SMTP 自动外发（`SHOWRA_CATALOG_PRODUCT_SNAPSHOT_IDS` 为空，由 agent
+  运行时自主选品）；真实引擎运行（企业发现/研究/图册草稿）仍需登录 tanchi 界面创建市场+ICP 后触发，
+  本轮只证明运行时与 Catalog 集成已上线，不构成真实买家/发送证据。
 
 - 2026-08-20（通用公开发现 V2 生产账本闭环完成，首轮真实结果为零候选）已把
   `live-account-discovery-query-v2` 从 Agent 冻结 QueryPlan 接到生产
