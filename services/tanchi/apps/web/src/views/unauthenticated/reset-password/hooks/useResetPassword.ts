@@ -13,17 +13,17 @@ const useResetPassword = () => {
     onError: ({ error }) => {
       switch (error.message) {
         case PasswordResetErrors.invalidToken:
-          toast.error('This reset link is invalid or has expired.');
+          toast.error('重置链接无效或已过期。');
           break;
         case PasswordResetErrors.rateLimited:
-          toast.error('Please wait a moment before trying again.');
+          toast.error('请稍后再试。');
           break;
         default:
-          toast.error('Something went wrong, please try again later.');
+          toast.error('出错了，请稍后重试。');
       }
     },
     onSuccess: () => {
-      toast.success('Password updated. You can sign in now.');
+      toast.success('密码已更新，现在可以登录。');
       navigate('/sign-in');
     },
     promise: async ({ newPassword, token }: ResetPasswordInput) => {

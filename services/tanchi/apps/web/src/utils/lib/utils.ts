@@ -23,7 +23,7 @@ const sanitizeError = (maybeError: unknown): Error => {
   if (typeof maybeError === 'string') {
     return new Error(maybeError);
   }
-  return new Error('Unexpected error');
+  return new Error('意外错误');
 };
 
 export const throwSanitizeError = (message: string): never => {

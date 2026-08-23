@@ -13,27 +13,27 @@ const useUpdateSettings = ({ onSaved }: UseUpdateSettingsProps) =>
     onError: ({ error }) => {
       switch (error.message) {
         case SettingsErrors.invalidWebsite:
-          toast.error('Enter a valid website URL.');
+          toast.error('请输入有效的网站 URL。');
           break;
         case SettingsErrors.invalidLanguage:
-          toast.error('Invalid outreach language.');
+          toast.error('外联语言无效。');
           break;
         case SettingsErrors.invalidResource:
-          toast.error('A resource URL is invalid.');
+          toast.error('资源 URL 无效。');
           break;
         case SettingsErrors.invalidFollowUp:
-          toast.error('Follow-up cadence is invalid.');
+          toast.error('跟进节奏无效。');
           break;
         case SettingsErrors.invalidLeadsPerDay:
           toast.error('Leads per day must be between 1 and 200.');
           break;
         default:
-          toast.error('Some fields are invalid, please review them.');
+          toast.error('部分字段无效，请检查。');
       }
     },
     onSuccess: ({ returnedData }) => {
       onSaved(returnedData);
-      toast.success('Settings saved.');
+      toast.success('设置已保存。');
     },
     promise: (dto: SettingsDto) => updateSettingsAxios(dto),
   });

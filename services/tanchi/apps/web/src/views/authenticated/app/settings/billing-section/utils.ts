@@ -11,7 +11,7 @@ export const statusHeadline = (billing: BillingStatusDto): string => {
   switch (billing.state) {
     case 'trialing':
       return billing.trialEndsAt === null
-        ? 'Free trial'
+        ? '免费试用'
         : `Free trial — ends ${formatBillingDate(billing.trialEndsAt)}`;
     case 'active':
       if (billing.cancelAtPeriodEnd) {
@@ -20,7 +20,7 @@ export const statusHeadline = (billing: BillingStatusDto): string => {
           : `Solo plan — ends ${formatBillingDate(billing.periodEndsAt)}`;
       }
       return billing.periodEndsAt === null
-        ? 'Solo plan'
+        ? '单用户方案'
         : `Solo plan — renews ${formatBillingDate(billing.periodEndsAt)}`;
     case 'expired':
       return 'No active subscription — engine paused';

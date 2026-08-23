@@ -18,15 +18,15 @@ const useSignIn = () => {
     onError: ({ error }) => {
       switch (error.message) {
         case SignInErrors.invalidCredentials:
-          toast.error('Incorrect email or password.');
+          toast.error('邮箱或密码不正确。');
           break;
         default:
-          toast.error('Something went wrong, please try again later.');
+          toast.error('出错了，请稍后重试。');
       }
     },
     onSuccess: () => {
       refreshSession();
-      toast.success('Signed in.');
+      toast.success('已登录。');
       navigate('/');
     },
     promise: async (data: SignInDto) => {

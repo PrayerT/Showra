@@ -5,15 +5,15 @@ export const signUpSchema = z.object({
     .string()
     .trim()
     .refine((value) => value.split(/\s+/).filter(Boolean).length >= 2, {
-      error: 'Enter your first and last name.',
+      error: '请输入姓名。',
     }),
-  company: z.string().trim().min(1, 'Company name is required.'),
-  email: z.email('Invalid email.'),
+  company: z.string().trim().min(1, '公司名称为必填。'),
+  email: z.email('邮箱无效。'),
   password: z
     .string()
     .min(12, 'At least 12 characters.')
-    .regex(/[A-Z]/, 'Add an uppercase letter.')
-    .regex(/[0-9]/, 'Add a number.'),
+    .regex(/[A-Z]/, '请包含大写字母。')
+    .regex(/[0-9]/, '请输入数字。'),
 });
 
 export type SignUpValues = z.infer<typeof signUpSchema>;

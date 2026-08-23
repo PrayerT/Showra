@@ -20,13 +20,13 @@ const UsageRow = ({ label, used, limit }: UsageRowProps) => {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between text-[13px]">
-        <span className="text-[#ABA8C0]">{label}</span>
+        <span className="text-[#6b6757]">{label}</span>
         <span className="text-[#EDECF5]">
           {limit === null ? `${used}` : `${used} / ${limit}`}
         </span>
       </div>
       {limit !== null && (
-        <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+        <div className="h-1.5 overflow-hidden rounded-full bg-black/[0.07]">
           <div
             className={
               ratio >= 1
@@ -118,7 +118,7 @@ const BillingSection = () => {
             >
               {statusHeadline(billing)}
             </p>
-            <p className="text-xs leading-relaxed text-[#6F6C85]">
+            <p className="text-xs leading-relaxed text-[#9a9583]">
               {billing.state === 'expired'
                 ? 'Sourcing, research and drafting are paused. Your data and pending drafts stay available.'
                 : 'Monthly usage resets on the 1st.'}
@@ -132,12 +132,12 @@ const BillingSection = () => {
         </div>
         <div className="flex flex-col gap-3">
           <UsageRow
-            label="Prospects sourced this month"
+            label="本月发现企业"
             used={billing.usage.leads.used}
             limit={billing.usage.leads.limit}
           />
           <UsageRow
-            label="Copilot messages this month"
+            label="本月助手消息"
             used={billing.usage.chatMessages.used}
             limit={billing.usage.chatMessages.limit}
           />

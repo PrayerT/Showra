@@ -9,10 +9,10 @@ const useRequestPasswordReset = () =>
     onError: ({ error }) => {
       switch (error.message) {
         case PasswordResetErrors.rateLimited:
-          toast.error('Please wait a moment before trying again.');
+          toast.error('请稍后再试。');
           break;
         default:
-          toast.error('Something went wrong, please try again later.');
+          toast.error('出错了，请稍后重试。');
       }
     },
     promise: async (email: string) => {

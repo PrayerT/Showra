@@ -11,7 +11,7 @@ const IdealClientsStep = ({ icps, onUpdate }: IdealClientsStepProps) => (
     {icps.map((icp, index) => (
       <div
         key={index}
-        className="rounded-xl border border-white/10 bg-[rgba(10,10,31,0.5)] p-[15px]"
+        className="rounded-xl border border-black/10 bg-[rgba(10,10,31,0.5)] p-[15px]"
       >
         <div className="mb-3 flex items-center gap-2.5">
           <span className="bg-brand-600/[0.22] text-brand-300 flex size-[22px] shrink-0 items-center justify-center rounded-md text-[11px] font-medium">
@@ -19,7 +19,7 @@ const IdealClientsStep = ({ icps, onUpdate }: IdealClientsStepProps) => (
           </span>
           <DarkInput
             className="h-[42px]"
-            placeholder="Profile name"
+            placeholder="画像名称"
             value={icp.name}
             onChange={(event) => onUpdate(index, { name: event.target.value })}
           />
@@ -36,10 +36,10 @@ const IdealClientsStep = ({ icps, onUpdate }: IdealClientsStepProps) => (
               }
             />
           </LabeledField>
-          <LabeledField label="Description">
+          <LabeledField label="描述">
             <DarkTextarea
               rows={2}
-              placeholder="Who they are, their situation, what they struggle with."
+              placeholder="他们是谁、处境如何、痛点是什么。"
               value={icp.description}
               onChange={(event) =>
                 onUpdate(index, { description: event.target.value })
@@ -49,7 +49,7 @@ const IdealClientsStep = ({ icps, onUpdate }: IdealClientsStepProps) => (
           <LabeledField label="Perceived value (optional)">
             <DarkTextarea
               rows={2}
-              placeholder="What they get from you, in their words."
+              placeholder="用他们的话描述他们从你这里得到什么。"
               value={icp.perceivedValue}
               onChange={(event) =>
                 onUpdate(index, { perceivedValue: event.target.value })

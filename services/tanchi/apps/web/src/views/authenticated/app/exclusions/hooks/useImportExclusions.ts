@@ -16,7 +16,7 @@ const useImportExclusions = ({ onImported }: UseImportExclusionsProps) =>
           toast.error('Invalid file. Upload a CSV under 5 MB.');
           break;
         case SuppressionErrors.noEmailsFound:
-          toast.error('No email addresses found in that file.');
+          toast.error('该文件中未找到邮箱地址。');
           break;
         default:
           toast.error("Couldn't import the file, please try again.");

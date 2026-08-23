@@ -10,7 +10,7 @@ const useGenerateProfile = ({ onGenerated }: UseGenerateProfileProps) =>
     onError: () => toast.error("Couldn't generate the profile, please try again."),
     onSuccess: ({ returnedData }) => {
       onGenerated(returnedData.companyProfile);
-      toast.success('Company profile generated.');
+      toast.success('公司介绍已生成。');
     },
     promise: () => generateSettingsProfileAxios(),
   });

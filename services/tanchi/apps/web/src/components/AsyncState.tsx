@@ -9,11 +9,11 @@ export const AppLoader = () => (
 
 export const AppError = ({ onRetry }: Readonly<{ onRetry: () => void }>) => (
   <div className="flex h-full flex-col items-center justify-center gap-3">
-    <p className="text-[#ABA8C0]">Something went wrong.</p>
+    <p className="text-[#6b6757]">出错了。</p>
     <button
       type="button"
       onClick={onRetry}
-      className="h-9 rounded-lg border border-white/10 bg-white/[0.04] px-4 text-[13px] text-[#ABA8C0] transition-colors hover:bg-white/[0.08]"
+      className="h-9 rounded-lg border border-black/10 bg-black/[0.04] px-4 text-[13px] text-[#6b6757] transition-colors hover:bg-black/[0.08]"
     >
       Retry
     </button>
@@ -26,12 +26,12 @@ export const AppEmpty = ({
   hint,
 }: Readonly<{ icon: ReactNode; title: string; hint: string }>) => (
   <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-    <div className="text-glass-dim flex size-14 items-center justify-center rounded-2xl border border-white/8 bg-white/[0.03]">
+    <div className="text-glass-dim flex size-14 items-center justify-center rounded-2xl border border-black/8 bg-black/[0.03]">
       {icon}
     </div>
     <div>
-      <div className="text-[15px] font-medium text-[#F3F2F8]">{title}</div>
-      <div className="mx-auto mt-1 max-w-[360px] text-[13px] leading-snug text-[#6F6C85]">
+      <div className="text-[15px] font-medium text-[#1e1c17]">{title}</div>
+      <div className="mx-auto mt-1 max-w-[360px] text-[13px] leading-snug text-[#9a9583]">
         {hint}
       </div>
     </div>

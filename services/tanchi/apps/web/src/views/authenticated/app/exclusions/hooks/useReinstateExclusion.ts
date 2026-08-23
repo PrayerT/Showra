@@ -10,7 +10,7 @@ const useReinstateExclusion = ({ onReinstated }: UseReinstateExclusionProps) =>
     onError: ({ error }) => {
       switch (error.message) {
         case SuppressionErrors.inexistingExclusion:
-          toast.error('This exclusion no longer exists.');
+          toast.error('该排除项已不存在。');
           break;
         default:
           toast.error("Couldn't reinstate, please try again.");

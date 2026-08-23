@@ -23,10 +23,10 @@ const errorToast = (code: string): void => {
       toast.error('Message must be between 1 and 8000 characters.');
       break;
     case ChatErrors.llmFailed:
-      toast.error('The assistant could not respond. Please try again.');
+      toast.error('助手无法回复，请重试。');
       break;
     case ChatErrors.subscriptionExpired:
-      toast.error('Your trial has ended. Subscribe in Settings to keep going.');
+      toast.error('试用期已结束，请在设置里订阅以继续。');
       break;
     case ChatErrors.chatQuotaReached:
       toast.error('Monthly copilot quota reached. It resets on the 1st.');

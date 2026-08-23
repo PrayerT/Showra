@@ -38,14 +38,14 @@ const CountrySelect = ({ value, onChange }: CountrySelectProps) => {
             <span className="text-base leading-none">{countryFlag(value)}</span>
             <span className="truncate">{countryName(value)}</span>
           </span>
-          <ChevronsUpDown size={15} className="shrink-0 text-[#6F6C85]" />
+          <ChevronsUpDown size={15} className="shrink-0 text-[#9a9583]" />
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-(--radix-popover-trigger-width) p-0">
         <Command>
           <CommandInput placeholder="Search a country…" />
           <CommandList>
-            <CommandEmpty>No country found.</CommandEmpty>
+            <CommandEmpty>未找到国家。</CommandEmpty>
             {COUNTRY_CODES.map((code) => (
               <CommandItem
                 key={code}

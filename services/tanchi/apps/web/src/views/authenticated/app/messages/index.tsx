@@ -11,14 +11,14 @@ const Messages = () => {
 
   if (status === 'loading') {
     return (
-      <AppScreen title="Messages">
+      <AppScreen title="草稿">
         <AppLoader />
       </AppScreen>
     );
   }
   if (status === 'error') {
     return (
-      <AppScreen title="Messages">
+      <AppScreen title="草稿">
         <AppError onRetry={refetch} />
       </AppScreen>
     );
@@ -28,18 +28,18 @@ const Messages = () => {
 
   if (messages.length === 0) {
     return (
-      <AppScreen title="Messages">
+      <AppScreen title="草稿">
         <AppEmpty
           icon={<History size={22} />}
-          title="No messages yet"
-          hint="Every message the agent drafts and sends shows up here, with its status."
+          title="还没有草稿"
+          hint="Agent 起草和发送的每条消息都会显示在这里，并带状态。"
         />
       </AppScreen>
     );
   }
 
   return (
-    <AppScreen title="Messages">
+    <AppScreen title="草稿">
       <div className="h-full overflow-y-auto px-[30px] py-7">
         <div className="mx-auto flex max-w-[720px] flex-col gap-2">
           {messages.map((message) => (

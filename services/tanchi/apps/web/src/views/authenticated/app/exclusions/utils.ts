@@ -5,8 +5,8 @@ export type ScopeFilter = 'all' | ExclusionScope;
 
 export const SCOPE_FILTERS: ReadonlyArray<{ value: ScopeFilter; label: string }> = [
   { value: 'all', label: 'All' },
-  { value: 'person', label: 'People' },
-  { value: 'company', label: 'Companies' },
+  { value: 'person', label: '人员' },
+  { value: 'company', label: '企业' },
 ];
 
 export const dayLabel = (iso: string): string =>
@@ -23,5 +23,5 @@ export const matchesScope = (
 
 export const entryLabel = (entry: SuppressionEntryDto): string =>
   entry.scope === 'company'
-    ? entry.companyDomain ?? 'Unknown company'
-    : entry.email ?? 'Unknown address';
+    ? entry.companyDomain ?? '未知公司'
+    : entry.email ?? '未知地址';

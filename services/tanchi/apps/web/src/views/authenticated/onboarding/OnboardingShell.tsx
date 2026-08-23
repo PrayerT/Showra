@@ -53,10 +53,10 @@ const OnboardingShell = ({
             <div className="glass-hairline" />
 
             <div className="mb-2.5 flex items-center justify-between">
-              <span className="text-[11px] uppercase tracking-[0.06em] text-[#9EA3AE]">
+              <span className="text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">
                 Step {stepIndex + 1} of {stepCount}
               </span>
-              <span className="text-xs text-[#9EA3AE]">{stepName}</span>
+              <span className="text-xs text-[#9a9583]">{stepName}</span>
             </div>
 
             <div className="mb-6 flex gap-1.5">
@@ -77,7 +77,7 @@ const OnboardingShell = ({
             <div className="text-glass-fg mb-1.5 text-[20px] font-medium tracking-tighter">
               {stepTitle}
             </div>
-            <div className="mb-[22px] text-sm leading-[1.45] text-[#A7ACB8]">
+            <div className="mb-[22px] text-sm leading-[1.45] text-[#6b6757]">
               {stepSubtitle}
             </div>
 
@@ -102,7 +102,7 @@ const OnboardingShell = ({
                   <Loader2 className="size-5 animate-spin" />
                 ) : (
                   <>
-                    {isLastStep ? 'Finish' : 'Continue'}
+                    {isLastStep ? '完成' : '继续'}
                     {!isLastStep && <ArrowRight size={17} />}
                   </>
                 )}

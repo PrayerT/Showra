@@ -19,20 +19,20 @@ const AppBackground = () => (
         zIndex: 0,
         pointerEvents: 'none',
         background:
-          'radial-gradient(120% 100% at 50% 38%, #13132D 0%, #0D0D22 48%, #0A0A1F 100%)',
+          'radial-gradient(120% 100% at 50% 38%, #ffffff 0%, #faf9f5 48%, #f5f4ee 100%)',
       }}
     />
     <div
       style={glow(
         { top: '-18%', left: '-12%', width: '55vw', height: '55vw', filter: 'blur(60px)' },
-        'rgba(5,1,240,0.16)',
+        'rgba(5,1,240,0.06)',
         'sl-drift-a 26s ease-in-out infinite',
       )}
     />
     <div
       style={glow(
         { bottom: '-22%', right: '-10%', width: '60vw', height: '60vw', filter: 'blur(70px)' },
-        'rgba(5,1,240,0.12)',
+        'rgba(5,1,240,0.05)',
         'sl-drift-b 32s ease-in-out infinite',
       )}
     />

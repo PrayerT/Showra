@@ -14,22 +14,22 @@ const useEditSender = ({ onEdited }: UseEditSenderProps) =>
     onError: ({ error }) => {
       switch (error.message) {
         case SenderErrors.invalidFromEmail:
-          toast.error('Invalid sender email.');
+          toast.error('发件邮箱无效。');
           break;
         case SenderErrors.invalidHost:
           toast.error('Invalid SMTP/IMAP host.');
           break;
         case SenderErrors.invalidPort:
-          toast.error('Invalid port.');
+          toast.error('端口无效。');
           break;
         case SenderErrors.invalidSecret:
-          toast.error('Invalid password.');
+          toast.error('密码无效。');
           break;
         case SenderErrors.invalidSignature:
-          toast.error('Signature is too long.');
+          toast.error('签名过长。');
           break;
         case SenderErrors.inexistingSender:
-          toast.error('This mailbox no longer exists.');
+          toast.error('该邮箱已不存在。');
           break;
         case SenderErrors.notInMyOrg:
           toast.error("You can't edit this mailbox.");

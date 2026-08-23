@@ -21,23 +21,23 @@ const ResourcesStep = ({
   onGenerate,
 }: ResourcesStepProps) => (
   <div className="flex flex-col gap-3.5">
-    <LabeledField label="Product page">
+    <LabeledField label="产品页">
       <DarkInput
         placeholder="https://"
         value={productPageUrl}
         onChange={(event) => onChange({ productPageUrl: event.target.value })}
       />
     </LabeledField>
-    <LabeledField label="Sales deck">
+    <LabeledField label="销售资料">
       <DarkInput
-        placeholder="Add a link"
+        placeholder="添加链接"
         value={salesDeckUrl}
         onChange={(event) => onChange({ salesDeckUrl: event.target.value })}
       />
     </LabeledField>
     <div>
       <div className="mb-[7px] flex items-center justify-between">
-        <span className="text-[13px] text-[#A7ACB8]">Company profile</span>
+        <span className="text-[13px] text-[#6b6757]">公司介绍</span>
         <Button variant="outline" size="sm" isLoading={generating} onClick={onGenerate}>
           {!generating && <Sparkles size={13} />}
           Generate
@@ -45,7 +45,7 @@ const ResourcesStep = ({
       </div>
       <DarkTextarea
         rows={4}
-        placeholder="Let the AI draft it from your website, or write it yourself."
+        placeholder="让 AI 根据你的网站起草，或自己填写。"
         value={companyProfile}
         onChange={(event) => onChange({ companyProfile: event.target.value })}
       />

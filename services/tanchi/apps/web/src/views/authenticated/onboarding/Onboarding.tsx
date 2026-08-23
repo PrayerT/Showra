@@ -26,25 +26,25 @@ const STEPS: ReadonlyArray<
   Readonly<{ name: string; title: string; subtitle: string }>
 > = [
   {
-    name: 'Company',
-    title: 'Your company',
-    subtitle: 'The agent uses this to speak on your behalf, accurately.',
+    name: '公司',
+    title: '你的公司',
+    subtitle: 'Agent 用这个准确代表你发言。',
   },
   {
-    name: 'Resources',
-    title: 'Your resources',
-    subtitle: 'What the agent will read to understand your offer.',
+    name: '资源',
+    title: '你的资源',
+    subtitle: 'Agent 会读这些来理解你的产品。',
   },
   {
     name: 'Targets',
-    title: 'Your targets',
+    title: '你的目标',
     subtitle: 'Define 1 to 3 profiles. The agent will prioritize them.',
   },
   {
-    name: 'Ideal clients',
-    title: 'Your ideal clients',
+    name: '目标客户',
+    title: '你的目标客户',
     subtitle:
-      'Detail each profile. The agent personalizes and picks the angle from these.',
+      '详细描述每个画像，Agent 据此个性化并选择切入角度。',
   },
 ];
 

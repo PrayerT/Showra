@@ -17,7 +17,7 @@ const startCheckout = async (organizationId: string): Promise<void> => {
 const useSubscribe = () =>
   useAsyncEvent({
     onError: () => {
-      toast.error('Could not start the checkout, please try again.');
+      toast.error('无法开始支付，请重试。');
     },
     promise: (organizationId: string) => startCheckout(organizationId),
   });

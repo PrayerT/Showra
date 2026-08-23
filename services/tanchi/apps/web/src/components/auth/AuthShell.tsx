@@ -48,7 +48,7 @@ const AuthShell = ({
               <div className="text-glass-fg mb-1.5 text-[25px] font-semibold tracking-tighter">
                 {title}
               </div>
-              <div className="mx-auto max-w-[300px] text-sm leading-[1.45] text-[#A7ACB8]">
+              <div className="mx-auto max-w-[300px] text-sm leading-[1.45] text-[#6b6757]">
                 {subtitle}
               </div>
             </div>

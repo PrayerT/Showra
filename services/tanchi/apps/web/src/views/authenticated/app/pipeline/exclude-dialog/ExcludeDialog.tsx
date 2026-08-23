@@ -25,8 +25,8 @@ type ExcludeDialogProps = Readonly<{
 }>;
 
 const OPTIONS: ReadonlyArray<{ value: ExclusionScope; icon: typeof User; label: string }> = [
-  { value: 'person', icon: User, label: 'Exclude this person' },
-  { value: 'company', icon: Building2, label: 'Exclude the whole company' },
+  { value: 'person', icon: User, label: '排除此人' },
+  { value: 'company', icon: Building2, label: '排除整家公司' },
 ];
 
 const ExcludeDialog = ({
@@ -80,7 +80,7 @@ const ExcludeDialog = ({
                 'flex items-center gap-3 rounded-[12px] border px-3.5 py-3 text-left transition-colors',
                 scope === value
                   ? 'border-brand-400/60 bg-brand-600/[0.16]'
-                  : 'border-white/8 bg-white/[0.03] hover:bg-white/[0.06]',
+                  : 'border-black/8 bg-black/[0.03] hover:bg-black/[0.06]',
               )}
             >
               <Icon
@@ -90,7 +90,7 @@ const ExcludeDialog = ({
               <span
                 className={cn(
                   'text-[13px] font-medium',
-                  scope === value ? 'text-[#F3F2F8]' : 'text-[#ABA8C0]',
+                  scope === value ? 'text-[#1e1c17]' : 'text-[#6b6757]',
                 )}
               >
                 {label}
@@ -99,7 +99,7 @@ const ExcludeDialog = ({
           ))}
         </div>
 
-        <p className="text-xs leading-relaxed text-[#6F6C85]">{optionHint}</p>
+        <p className="text-xs leading-relaxed text-[#9a9583]">{optionHint}</p>
 
         <div className="flex flex-col gap-1.5">
           <Textarea
@@ -113,7 +113,7 @@ const ExcludeDialog = ({
             </span>
             <span
               className={cn(
-                'shrink-0 text-xs tabular-nums text-[#6F6C85]',
+                'shrink-0 text-xs tabular-nums text-[#9a9583]',
                 reasonLength > REASON_MAX_LENGTH && 'text-danger',
               )}
             >
@@ -122,7 +122,7 @@ const ExcludeDialog = ({
           </div>
         </div>
 
-        <p className="text-xs leading-relaxed text-[#6F6C85]">
+        <p className="text-xs leading-relaxed text-[#9a9583]">
           They'll never be proposed by the AI again. Reversible any time from the Exclusions
           page.
         </p>

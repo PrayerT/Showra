@@ -13,12 +13,10 @@ const EnginePreparationCard = () => {
   };
 
   return (
-    <div className="rounded-xl border border-white/8 bg-white/[0.03] p-3">
-      <div className="mb-2 text-[11px] uppercase tracking-[0.06em] text-[#6F6C85]">
-        Next preparation
-      </div>
-      <div className="text-[13px] leading-snug text-[#ABA8C0]">
-        Tonight the agent sources new prospects and drafts messages.
+    <div className="rounded-xl border border-black/8 bg-black/[0.03] p-3">
+      <div className="mb-2 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">下次准备</div>
+      <div className="text-[13px] leading-snug text-[#6b6757]">
+        引擎将自动发现新企业并起草外联。
       </div>
       <Button
         variant="outline"
@@ -28,7 +26,7 @@ const EnginePreparationCard = () => {
         onClick={run}
       >
         {!isLoading && <Play size={12} />}
-        Run now
+        立即运行
       </Button>
     </div>
   );

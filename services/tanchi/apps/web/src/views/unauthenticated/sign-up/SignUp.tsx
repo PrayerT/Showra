@@ -43,8 +43,8 @@ const SignUp = () => {
   return (
     <AuthShell
       glyph={<UserPlus size={17} className="text-ink" strokeWidth={1.7} />}
-      title="Create account"
-      subtitle="Set up your prospecting in a few minutes."
+      title="创建账号"
+      subtitle="几分钟完成获客设置。"
       footerText="Already have an account?"
       footerLinkLabel="Sign in"
       footerTo="/sign-in"
@@ -59,7 +59,7 @@ const SignUp = () => {
                 <FormControl>
                   <GlassField
                     icon={<User size={18} />}
-                    placeholder="Full name"
+                    placeholder="姓名"
                     autoComplete="name"
                     {...field}
                   />
@@ -77,7 +77,7 @@ const SignUp = () => {
                 <FormControl>
                   <GlassField
                     icon={<Building2 size={18} />}
-                    placeholder="Company name"
+                    placeholder="公司名称"
                     autoComplete="organization"
                     {...field}
                   />
@@ -96,7 +96,7 @@ const SignUp = () => {
                   <GlassField
                     icon={<Mail size={18} />}
                     type="email"
-                    placeholder="Email"
+                    placeholder="邮箱"
                     autoComplete="email"
                     {...field}
                   />
@@ -115,7 +115,7 @@ const SignUp = () => {
                   <GlassField
                     icon={<Lock size={18} />}
                     type={showPw ? 'text' : 'password'}
-                    placeholder="Password"
+                    placeholder="密码"
                     autoComplete="new-password"
                     {...field}
                     suffix={
@@ -123,7 +123,7 @@ const SignUp = () => {
                         type="button"
                         onClick={() => setShowPw((value) => !value)}
                         className="text-glass-dim flex p-1"
-                        aria-label={showPw ? 'Hide password' : 'Show password'}
+                        aria-label={showPw ? '隐藏密码' : '显示密码'}
                       >
                         {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
                       </button>

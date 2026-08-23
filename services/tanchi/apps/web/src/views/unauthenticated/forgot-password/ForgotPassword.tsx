@@ -31,14 +31,14 @@ const ForgotPassword = () => {
   return (
     <AuthShell
       glyph={<KeyRound size={17} className="text-ink" strokeWidth={1.7} />}
-      title="Forgot password"
-      subtitle="Enter your email and we'll send you a reset link."
+      title="忘记密码"
+      subtitle="输入邮箱，我们会发送重置链接。"
       footerText="Remembered it?"
       footerLinkLabel="Sign in"
       footerTo="/sign-in"
     >
       {submitted ? (
-        <p className="text-center text-sm leading-[1.5] text-[#A7ACB8]">
+        <p className="text-center text-sm leading-[1.5] text-[#6b6757]">
           If an account exists for that email, you&apos;ll receive a reset link
           shortly. Check your inbox and spam folder.
         </p>
@@ -57,7 +57,7 @@ const ForgotPassword = () => {
                     <GlassField
                       icon={<Mail size={18} />}
                       type="email"
-                      placeholder="Email"
+                      placeholder="邮箱"
                       autoComplete="email"
                       {...field}
                     />

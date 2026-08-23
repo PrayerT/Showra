@@ -8,11 +8,11 @@ export const fullName = (firstName: string, lastName: string): string =>
 
 export const relativeTime = (iso: string): string => {
   const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes}分钟前`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+  if (hours < 24) return `${hours}小时前`;
+  return `${Math.floor(hours / 24)}天前`;
 };
 
 const daysSince = (iso: string): number => {
@@ -22,29 +22,29 @@ const daysSince = (iso: string): number => {
 
 export const ageLabel = (createdAt: string): string => {
   const days = daysSince(createdAt);
-  return days === 0 ? 'today' : `${days}d`;
+  return days === 0 ? '今天' : `${days}天`;
 };
 
 export const followUpLabel = (iso: string | null): string | null => {
   if (iso === null) return null;
   const diff = new Date(iso).getTime() - Date.now();
   const days = Math.round(diff / DAY_MS);
-  if (days < 0) return 'overdue';
-  if (days === 0) return 'today';
-  if (days === 1) return 'tomorrow';
-  return `in ${days}d`;
+  if (days < 0) return '逾期';
+  if (days === 0) return '今天';
+  if (days === 1) return '明天';
+  return `${days}天后`;
 };
 
 export const monthLabel = (iso: string | null): string | null => {
   if (iso === null) return null;
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short' });
+  return new Date(iso).toLocaleDateString('zh-CN', { month: 'short' });
 };
 
 export const isDueToday = (iso: string | null): boolean =>
-  followUpLabel(iso) === 'today' || followUpLabel(iso) === 'overdue';
+  followUpLabel(iso) === '今天' || followUpLabel(iso) === '逾期';
 
 export const timelineDotColor = (kind: string): string => {
-  if (kind === 'reply' || kind === 'positive' || kind === 'won') return '#4ade80';
+  if (kind === 'reply' || kind === '正面' || kind === 'won') return '#4ade80';
   if (kind === 'sent' || kind === 'meeting') return '#7c79f6';
-  return '#6f6c85';
+  return '#9a9583';
 };

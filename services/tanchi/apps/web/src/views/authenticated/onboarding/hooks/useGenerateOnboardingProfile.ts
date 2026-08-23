@@ -13,12 +13,12 @@ const useGenerateOnboardingProfile = ({ onGenerated }: UseGenerateOnboardingProf
     onError: ({ error }) =>
       toast.error(
         error.message === 'invalidWebsite'
-          ? 'Add a valid website first.'
+          ? '请先添加有效的网站。'
           : "Couldn't generate the profile, please try again.",
       ),
     onSuccess: ({ returnedData }) => {
       onGenerated(returnedData.companyProfile);
-      toast.success('Company profile generated.');
+      toast.success('公司介绍已生成。');
     },
     promise: (dto: GenerateProfileDto) => generateOnboardingProfileAxios(dto),
   });

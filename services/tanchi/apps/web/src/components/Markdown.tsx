@@ -32,14 +32,14 @@ const components: Components = {
     <h3 className="text-[13.5px] font-semibold text-white">{children}</h3>
   ),
   blockquote: ({ children }) => (
-    <blockquote className="border-l-2 border-white/15 pl-3 text-[#ABA8C0]">
+    <blockquote className="border-l-2 border-black/15 pl-3 text-[#6b6757]">
       {children}
     </blockquote>
   ),
   code: ({ children, className }) => (
     <code
       className={cn(
-        'rounded bg-white/10 px-1 py-0.5 font-mono text-[12px]',
+        'rounded bg-black/10 px-1 py-0.5 font-mono text-[12px]',
         className,
       )}
     >
@@ -51,19 +51,19 @@ const components: Components = {
       {children}
     </pre>
   ),
-  hr: () => <hr className="border-white/10" />,
+  hr: () => <hr className="border-black/10" />,
   table: ({ children }) => (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-[12.5px]">{children}</table>
     </div>
   ),
   th: ({ children }) => (
-    <th className="border border-white/10 px-2 py-1 text-left font-semibold">
+    <th className="border border-black/10 px-2 py-1 text-left font-semibold">
       {children}
     </th>
   ),
   td: ({ children }) => (
-    <td className="border border-white/10 px-2 py-1">{children}</td>
+    <td className="border border-black/10 px-2 py-1">{children}</td>
   ),
 };
 

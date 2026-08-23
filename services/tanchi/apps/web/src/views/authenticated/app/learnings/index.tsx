@@ -9,14 +9,14 @@ const Learnings = () => {
 
   if (status === 'loading') {
     return (
-      <AppScreen title="Learnings">
+      <AppScreen title="学习">
         <AppLoader />
       </AppScreen>
     );
   }
   if (status === 'error') {
     return (
-      <AppScreen title="Learnings">
+      <AppScreen title="学习">
         <AppError onRetry={refetch} />
       </AppScreen>
     );
@@ -26,21 +26,21 @@ const Learnings = () => {
 
   if (learnings.length === 0) {
     return (
-      <AppScreen title="Learnings">
+      <AppScreen title="学习">
         <AppEmpty
           icon={<GraduationCap size={22} />}
-          title="No learnings yet"
-          hint="Once the agent has exchanged with a few prospects, it distills what works per ICP here."
+          title="还没有学习记录"
+          hint="Agent 与若干企业互动后，会在这里总结每个目标客户有效的方式。"
         />
       </AppScreen>
     );
   }
 
   return (
-    <AppScreen title="Learnings">
+    <AppScreen title="学习">
       <div className="h-full overflow-y-auto px-[30px] py-7">
         <div className="mx-auto max-w-[780px]">
-          <p className="mb-5 text-sm leading-relaxed text-[#ABA8C0]">
+          <p className="mb-5 text-sm leading-relaxed text-[#6b6757]">
             What the agent observes about your prospects, summarized plainly. Nothing to
             tune — this refines the next messages.
           </p>

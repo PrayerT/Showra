@@ -9,14 +9,14 @@ const Mailbox = () => {
 
   if (status === 'loading') {
     return (
-      <AppScreen title="Mailbox">
+      <AppScreen title="邮箱">
         <AppLoader />
       </AppScreen>
     );
   }
   if (status === 'error') {
     return (
-      <AppScreen title="Mailbox">
+      <AppScreen title="邮箱">
         <AppError onRetry={refetch} />
       </AppScreen>
     );
@@ -25,10 +25,10 @@ const Mailbox = () => {
   const senders = data ?? [];
 
   return (
-    <AppScreen title="Mailbox">
+    <AppScreen title="邮箱">
       <div className="h-full overflow-y-auto px-[30px] py-7">
         <div className="mx-auto flex max-w-[720px] flex-col gap-4">
-          <p className="text-sm leading-relaxed text-[#ABA8C0]">
+          <p className="text-sm leading-relaxed text-[#6b6757]">
             Connect your own mailbox. Emails go out from your address (SMTP) and replies are
             read back (IMAP). Edit a mailbox any time — changing connection settings requires
             testing it again before it can send.

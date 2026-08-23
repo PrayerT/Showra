@@ -27,7 +27,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           name="fromName"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>From name</FormLabel>
+              <FormLabel>发件人名称</FormLabel>
               <FormControl>
                 <Input {...field} />
               </FormControl>
@@ -40,7 +40,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           name="fromEmail"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>From email</FormLabel>
+              <FormLabel>发件邮箱</FormLabel>
               <FormControl>
                 <Input type="email" placeholder="you@company.com" {...field} />
               </FormControl>
@@ -53,7 +53,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           name="smtpHost"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>SMTP host</FormLabel>
+              <FormLabel>SMTP 主机</FormLabel>
               <FormControl>
                 <Input placeholder="smtp.company.com" {...field} />
               </FormControl>
@@ -66,7 +66,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           name="smtpPort"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>SMTP port</FormLabel>
+              <FormLabel>SMTP 端口</FormLabel>
               <FormControl>
                 <Input
                   type="number"
@@ -83,7 +83,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           name="imapHost"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>IMAP host</FormLabel>
+              <FormLabel>IMAP 主机</FormLabel>
               <FormControl>
                 <Input placeholder="imap.company.com" {...field} />
               </FormControl>
@@ -96,7 +96,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           name="imapPort"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>IMAP port</FormLabel>
+              <FormLabel>IMAP 端口</FormLabel>
               <FormControl>
                 <Input
                   type="number"
@@ -113,7 +113,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           name="username"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Username</FormLabel>
+              <FormLabel>用户名</FormLabel>
               <FormControl>
                 <Input {...field} />
               </FormControl>
@@ -126,13 +126,13 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           name="secret"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Password</FormLabel>
+              <FormLabel>密码</FormLabel>
               <FormControl>
                 <Input
                   type="password"
                   autoComplete="new-password"
                   placeholder={
-                    mode === 'edit' ? 'Leave empty to keep the current password' : undefined
+                    mode === 'edit' ? '留空则保持当前密码' : undefined
                   }
                   {...field}
                 />
@@ -146,7 +146,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           name="dailyCap"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Daily cap</FormLabel>
+              <FormLabel>每日上限</FormLabel>
               <FormControl>
                 <Input
                   type="number"
@@ -165,7 +165,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
         name="signature"
         render={({ field }) => (
           <FormItem className="mt-3.5">
-            <FormLabel>Signature</FormLabel>
+            <FormLabel>签名</FormLabel>
             <FormControl>
               <Textarea
                 rows={4}
@@ -174,14 +174,14 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
               />
             </FormControl>
             <div className="flex items-start justify-between gap-3">
-              <p className="text-xs leading-relaxed text-[#6F6C85]">
+              <p className="text-xs leading-relaxed text-[#9a9583]">
                 Added automatically at the bottom of every email you send from this mailbox.
                 The AI no longer writes a signature in drafts, so this is the only one that
                 appears.
               </p>
               <span
                 className={cn(
-                  'shrink-0 pt-0.5 text-xs tabular-nums text-[#6F6C85]',
+                  'shrink-0 pt-0.5 text-xs tabular-nums text-[#9a9583]',
                   signatureLength > SIGNATURE_MAX_LENGTH && 'text-danger',
                 )}
               >
@@ -198,7 +198,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           control={form.control}
           name="smtpSecure"
           render={({ field }) => (
-            <label className="flex items-center gap-2 text-[13px] text-[#ABA8C0]">
+            <label className="flex items-center gap-2 text-[13px] text-[#6b6757]">
               <input
                 type="checkbox"
                 checked={field.value}
@@ -212,7 +212,7 @@ const SenderFields = ({ form, mode }: SenderFieldsProps) => {
           control={form.control}
           name="imapSecure"
           render={({ field }) => (
-            <label className="flex items-center gap-2 text-[13px] text-[#ABA8C0]">
+            <label className="flex items-center gap-2 text-[13px] text-[#6b6757]">
               <input
                 type="checkbox"
                 checked={field.value}

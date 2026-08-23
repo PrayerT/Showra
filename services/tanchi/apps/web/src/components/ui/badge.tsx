@@ -11,7 +11,7 @@ const badgeVariants = cva(
         success: 'text-success bg-[rgba(74,222,128,0.14)]',
         warning: 'text-warn bg-[rgba(251,191,119,0.14)]',
         danger: 'text-danger bg-[rgba(255,138,128,0.14)]',
-        neutral: 'border border-white/8 bg-white/[0.05] text-[#ABA8C0]',
+        neutral: 'border border-black/8 bg-black/[0.05] text-[#6b6757]',
       },
     },
     defaultVariants: { variant: 'brand' },

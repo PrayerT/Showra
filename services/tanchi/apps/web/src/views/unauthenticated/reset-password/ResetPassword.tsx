@@ -36,14 +36,14 @@ const ResetPassword = () => {
   return (
     <AuthShell
       glyph={<ShieldCheck size={17} className="text-ink" strokeWidth={1.7} />}
-      title="Reset password"
-      subtitle="Choose a new password for your account."
+      title="重置密码"
+      subtitle="为你的账号设置新密码。"
       footerText="Remembered it?"
       footerLinkLabel="Sign in"
       footerTo="/sign-in"
     >
       {token === null ? (
-        <p className="text-center text-sm leading-[1.5] text-[#A7ACB8]">
+        <p className="text-center text-sm leading-[1.5] text-[#6b6757]">
           This reset link is invalid or has expired.{' '}
           <Link to="/forgot-password" className="text-brand-600 no-underline">
             Request a new one
@@ -65,7 +65,7 @@ const ResetPassword = () => {
                     <GlassField
                       icon={<Lock size={18} />}
                       type={showPw ? 'text' : 'password'}
-                      placeholder="New password"
+                      placeholder="新密码"
                       autoComplete="new-password"
                       {...field}
                       suffix={
@@ -73,7 +73,7 @@ const ResetPassword = () => {
                           type="button"
                           onClick={() => setShowPw((value) => !value)}
                           className="text-glass-dim flex p-1"
-                          aria-label={showPw ? 'Hide password' : 'Show password'}
+                          aria-label={showPw ? '隐藏密码' : '显示密码'}
                         >
                           {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
                         </button>
@@ -100,7 +100,7 @@ const ResetPassword = () => {
                     <GlassField
                       icon={<Lock size={18} />}
                       type={showPw ? 'text' : 'password'}
-                      placeholder="Confirm new password"
+                      placeholder="确认新密码"
                       autoComplete="new-password"
                       {...field}
                     />

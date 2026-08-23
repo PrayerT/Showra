@@ -12,31 +12,31 @@ const useSignUp = () => {
     onError: ({ error }) => {
       switch (error.message) {
         case SignUpErrors.emailAlreadyExists:
-          toast.error('An account already exists with this email.');
+          toast.error('该邮箱已注册。');
           break;
         case SignUpErrors.invalidEmail:
-          toast.error('Invalid email.');
+          toast.error('邮箱无效。');
           break;
         case SignUpErrors.invalidPassword:
           toast.error('Invalid password (at least 12 characters).');
           break;
         case SignUpErrors.invalidFirstName:
         case SignUpErrors.invalidLastName:
-          toast.error('Invalid name.');
+          toast.error('名称无效。');
           break;
         case SignUpErrors.invalidCompany:
-          toast.error('Invalid company name.');
+          toast.error('公司名称无效。');
           break;
         case SignUpErrors.signupDisabled:
           toast.error('Sign-ups are disabled on this instance.');
           break;
         default:
-          toast.error('Something went wrong, please try again later.');
+          toast.error('出错了，请稍后重试。');
       }
     },
     onSuccess: () => {
       refreshSession();
-      toast.success('Account created.');
+      toast.success('账号已创建。');
     },
     promise: (data: SignUpDto) => signUpAxios(data),
   });

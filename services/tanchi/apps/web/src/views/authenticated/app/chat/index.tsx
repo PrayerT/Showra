@@ -38,7 +38,7 @@ const Chat = () => {
   const conversations = data ?? [];
 
   return (
-    <AppScreen title="Copilot">
+    <AppScreen title="助手">
       <div className="flex h-full">
         {status === 'loading' && data === undefined && <AppLoader />}
         {status === 'error' && data === undefined && <AppError onRetry={refetch} />}
@@ -57,8 +57,8 @@ const Chat = () => {
               {id === undefined ? (
                 <AppEmpty
                   icon={<MessageSquare size={22} />}
-                  title="Your prospecting copilot"
-                  hint="Pick a conversation on the left, or start a new one to ask about your prospects, rework a message, or get an angle."
+                  title="你的获客助手"
+                  hint="在左侧选择对话，或新建对话来询问企业、改写消息或获取切入角度。"
                 />
               ) : (
                 <ConversationView key={id} id={id} onConversationChanged={refetch} />

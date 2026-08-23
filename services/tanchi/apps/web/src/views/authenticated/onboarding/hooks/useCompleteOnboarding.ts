@@ -12,10 +12,10 @@ const useCompleteOnboarding = () => {
     onError: ({ error }) => {
       switch (error.message) {
         case CompleteOnboardingErrors.noActiveOrganization:
-          toast.error('No active organization found.');
+          toast.error('未找到活跃组织。');
           break;
         case CompleteOnboardingErrors.invalidWebsite:
-          toast.error('Please enter a valid website URL.');
+          toast.error('请输入有效的网站 URL。');
           break;
         case CompleteOnboardingErrors.tooManyIcps:
           toast.error('You can define at most 3 ideal client profiles.');
@@ -23,15 +23,15 @@ const useCompleteOnboarding = () => {
         case CompleteOnboardingErrors.invalidCompanyName:
         case CompleteOnboardingErrors.invalidResource:
         case CompleteOnboardingErrors.invalidIcp:
-          toast.error('Some fields are invalid, please review them.');
+          toast.error('部分字段无效，请检查。');
           break;
         default:
-          toast.error('Something went wrong, please try again later.');
+          toast.error('出错了，请稍后重试。');
       }
     },
     onSuccess: () => {
       dispatch({ type: 'ONBOARDING_COMPLETED' });
-      toast.success('Setup complete.');
+      toast.success('设置完成。');
     },
     promise: (data: CompleteOnboardingDto) => completeOnboardingAxios(data),
   });

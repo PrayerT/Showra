@@ -35,16 +35,16 @@ const ProspectCard = ({
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       style={{ opacity: dragging ? 0.4 : 1 }}
-      className="group cursor-pointer rounded-xl border border-white/8 bg-[#1B1B3B] p-[10px_11px] shadow-[0_8px_20px_-14px_rgba(0,0,0,0.7)] transition-colors hover:border-brand-400/50"
+      className="group cursor-pointer rounded-xl border border-black/8 bg-[#ffffff] p-[10px_11px] shadow-[0_8px_20px_-14px_rgba(0,0,0,0.7)] transition-colors hover:border-brand-400/50"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-[11px] font-medium text-[#ABA8C0]">
+          <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-black/[0.06] text-[11px] font-medium text-[#6b6757]">
             {initialsOf(prospect.firstName, prospect.lastName)}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="truncate text-[13px] tracking-tight text-[#F3F2F8]">
+              <span className="truncate text-[13px] tracking-tight text-[#1e1c17]">
                 {fullName(prospect.firstName, prospect.lastName)}
               </span>
               {prospect.hot && (
@@ -54,24 +54,24 @@ const ProspectCard = ({
                 />
               )}
             </div>
-            <div className="truncate text-[11px] text-[#6F6C85]">{prospect.company}</div>
+            <div className="truncate text-[11px] text-[#9a9583]">{prospect.company}</div>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            title="Exclude"
-            aria-label="Exclude prospect"
+            title="排除"
+            aria-label="排除企业"
             onClick={(event) => {
               event.stopPropagation();
               setExcludeOpen(true);
             }}
-            className="flex size-[18px] items-center justify-center rounded-md text-[#6F6C85] opacity-0 transition-all hover:bg-white/[0.07] hover:text-[#ff8a80] focus-visible:opacity-100 group-hover:opacity-100"
+            className="flex size-[18px] items-center justify-center rounded-md text-[#9a9583] opacity-0 transition-all hover:bg-black/[0.07] hover:text-[#ff8a80] focus-visible:opacity-100 group-hover:opacity-100"
           >
             <Ban size={12} />
           </button>
           <span
-            title={prospect.origin === 'auto' ? 'moved automatically' : 'moved by you'}
+            title={prospect.origin === 'auto' ? '自动移动' : '你移动的'}
             className="flex size-[18px] items-center justify-center rounded-md"
             style={{
               background:
@@ -89,10 +89,10 @@ const ProspectCard = ({
 
       <div className="mt-[9px] flex items-center gap-[7px]">
         <ChannelIcon channel={prospect.channel} size={13} className="text-glass-dim" />
-        <span className="max-w-[108px] truncate rounded-md border border-white/8 bg-white/5 px-[7px] py-[2px] text-[10.5px] text-[#ABA8C0]">
+        <span className="max-w-[108px] truncate rounded-md border border-black/8 bg-black/5 px-[7px] py-[2px] text-[10.5px] text-[#6b6757]">
           {prospect.icp}
         </span>
-        <span className="ml-auto whitespace-nowrap text-[11px] text-[#6F6C85]">
+        <span className="ml-auto whitespace-nowrap text-[11px] text-[#9a9583]">
           {ageLabel(prospect.createdAt)}
         </span>
       </div>
@@ -101,7 +101,7 @@ const ProspectCard = ({
         (prospect.stage === 'contacted' || prospect.stage === 'following-up') && (
           <div
             className="mt-2 flex items-center gap-1 text-[11px]"
-            style={{ color: follow === 'today' || follow === 'overdue' ? '#7c79f6' : '#6f6c85' }}
+            style={{ color: follow === 'today' || follow === 'overdue' ? '#7c79f6' : '#9a9583' }}
           >
             <RotateCcw size={11} /> next follow-up {follow}
           </div>
@@ -109,7 +109,7 @@ const ProspectCard = ({
 
       {prospect.stage === 'replied' && (
         <div
-          className="mt-[9px] flex gap-1.5 border-t border-white/8 pt-[9px]"
+          className="mt-[9px] flex gap-1.5 border-t border-black/8 pt-[9px]"
           onClick={(event) => event.stopPropagation()}
         >
           <button
@@ -122,14 +122,14 @@ const ProspectCard = ({
           <button
             type="button"
             onClick={() => onQualify('not-interested')}
-            className="h-7 flex-1 cursor-pointer rounded-md border border-white/8 bg-white/[0.04] text-[11px] text-[#ABA8C0]"
+            className="h-7 flex-1 cursor-pointer rounded-md border border-black/8 bg-black/[0.04] text-[11px] text-[#6b6757]"
           >
             negative
           </button>
           <button
             type="button"
             onClick={() => onQualify('snoozed')}
-            className="h-7 flex-1 cursor-pointer rounded-md border border-white/8 bg-white/[0.04] text-[11px] text-[#ABA8C0]"
+            className="h-7 flex-1 cursor-pointer rounded-md border border-black/8 bg-black/[0.04] text-[11px] text-[#6b6757]"
           >
             later
           </button>

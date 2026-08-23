@@ -18,10 +18,10 @@ const restoreSubscription = async (organizationId: string): Promise<void> => {
 const useRestoreSubscription = ({ onRestored }: UseRestoreSubscriptionProps) =>
   useAsyncEvent({
     onError: () => {
-      toast.error('Could not resume the subscription, please try again.');
+      toast.error('无法恢复订阅，请重试。');
     },
     onSuccess: () => {
-      toast.success('Subscription resumed.');
+      toast.success('订阅已恢复。');
       onRestored();
     },
     promise: (organizationId: string) => restoreSubscription(organizationId),

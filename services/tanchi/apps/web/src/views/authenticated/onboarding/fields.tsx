@@ -2,7 +2,7 @@ import { type ComponentProps, type ReactNode } from 'react';
 import { cn } from '@/utils/lib/utils';
 
 const FieldLabel = ({ children }: Readonly<{ children: ReactNode }>) => (
-  <div className="mb-[7px] text-[13px] text-[#A7ACB8]">{children}</div>
+  <div className="mb-[7px] text-[13px] text-[#6b6757]">{children}</div>
 );
 
 const DarkInput = ({ className, ...props }: ComponentProps<'input'>) => (

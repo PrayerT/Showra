@@ -15,7 +15,7 @@ const startCancellation = async (organizationId: string): Promise<void> => {
 const useCancelSubscription = () =>
   useAsyncEvent({
     onError: () => {
-      toast.error('Could not open the billing portal, please try again.');
+      toast.error('无法打开账单门户，请重试。');
     },
     promise: (organizationId: string) => startCancellation(organizationId),
   });

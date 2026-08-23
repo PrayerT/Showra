@@ -9,14 +9,14 @@ type CompanyStepProps = Readonly<{
 
 const CompanyStep = ({ companyName, website, onChange }: CompanyStepProps) => (
   <div className="flex flex-col gap-3.5">
-    <LabeledField label="Company name">
+    <LabeledField label="公司名称">
       <DarkInput
         placeholder="Swee Studio"
         value={companyName}
         onChange={(event) => onChange({ companyName: event.target.value })}
       />
     </LabeledField>
-    <LabeledField label="Website">
+    <LabeledField label="网站">
       <DarkInput
         placeholder="https://"
         value={website}

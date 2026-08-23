@@ -33,7 +33,7 @@ type MarketCardProps = Readonly<{
 }>;
 
 const FieldLabel = ({ children }: Readonly<{ children: ReactNode }>) => (
-  <div className="mb-2 text-[11px] uppercase tracking-[0.06em] text-[#6F6C85]">{children}</div>
+  <div className="mb-2 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">{children}</div>
 );
 
 const MarketCard = ({
@@ -67,13 +67,13 @@ const MarketCard = ({
   };
 
   return (
-    <div className="rounded-[18px] border border-white/[0.07] bg-[#171733]">
+    <div className="rounded-[18px] border border-black/[0.07] bg-[#ffffff]">
       <div className="flex items-center gap-2.5 px-5 py-4">
         <button
           type="button"
           onClick={() => setExpanded((previous) => !previous)}
-          className="flex size-7 shrink-0 items-center justify-center rounded-md text-[#ABA8C0] hover:bg-white/5"
-          aria-label={expanded ? 'Collapse market' : 'Expand market'}
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-[#6b6757] hover:bg-black/5"
+          aria-label={expanded ? '收起市场' : '展开市场'}
         >
           {expanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
         </button>
@@ -83,7 +83,7 @@ const MarketCard = ({
           render={({ field }) => (
             <FormItem className="flex-1">
               <FormControl>
-                <Input className="h-[38px] font-medium" placeholder="Market name" {...field} />
+                <Input className="h-[38px] font-medium" placeholder="市场名称" {...field} />
               </FormControl>
             </FormItem>
           )}
@@ -99,7 +99,7 @@ const MarketCard = ({
             size="icon"
             className="size-8 shrink-0"
             onClick={onRemove}
-            aria-label="Remove market"
+            aria-label="删除市场"
           >
             <Trash2 size={16} />
           </Button>
@@ -107,10 +107,10 @@ const MarketCard = ({
       </div>
 
       {expanded && (
-        <div className="flex flex-col gap-6 border-t border-white/[0.07] px-5 py-5">
+        <div className="flex flex-col gap-6 border-t border-black/[0.07] px-5 py-5">
           <div className="grid grid-cols-2 gap-5">
             <div>
-              <FieldLabel>Country</FieldLabel>
+              <FieldLabel>国家</FieldLabel>
               <CountrySelect value={country ?? 'US'} onChange={handleCountryChange} />
             </div>
             <div>
@@ -138,7 +138,7 @@ const MarketCard = ({
           </div>
 
           <div>
-            <FieldLabel>Region scope</FieldLabel>
+            <FieldLabel>地区范围</FieldLabel>
             <FormField
               control={control}
               name={`markets.${index}.region`}
@@ -158,7 +158,7 @@ const MarketCard = ({
           </div>
 
           <div>
-            <FieldLabel>Outreach language</FieldLabel>
+            <FieldLabel>外联语言</FieldLabel>
             <FormField
               control={control}
               name={`markets.${index}.outreachLanguage`}
@@ -173,7 +173,7 @@ const MarketCard = ({
                       ))}
                     </SelectNative>
                   </FormControl>
-                  <p className="mt-1.5 text-xs text-[#6F6C85]">
+                  <p className="mt-1.5 text-xs text-[#9a9583]">
                     Auto-set from the country. Change it for multilingual markets
                     or when targeting a different language.
                   </p>
@@ -185,7 +185,7 @@ const MarketCard = ({
 
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <FieldLabel>Company profile for this market</FieldLabel>
+              <FieldLabel>该市场的公司介绍</FieldLabel>
               <Button
                 type="button"
                 variant="outline"
@@ -216,7 +216,7 @@ const MarketCard = ({
           </div>
 
           <div>
-            <FieldLabel>Search & send days</FieldLabel>
+            <FieldLabel>搜索与发送日</FieldLabel>
             <SearchSendDaysEditor
               control={control}
               name={`markets.${index}.followUp.excludedWeekdays`}
@@ -224,7 +224,7 @@ const MarketCard = ({
           </div>
 
           <div>
-            <FieldLabel>Follow-up cadence</FieldLabel>
+            <FieldLabel>跟进节奏</FieldLabel>
             <FollowUpEditor
               control={control}
               name={`markets.${index}.followUp.intervals`}

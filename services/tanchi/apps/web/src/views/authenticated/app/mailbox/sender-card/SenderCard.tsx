@@ -29,10 +29,10 @@ const SenderCard = ({ sender, onChanged }: SenderCardProps) => {
 
   if (isEditing) {
     return (
-      <div className="rounded-[14px] border border-white/[0.07] bg-[#171733] p-[18px_20px]">
+      <div className="rounded-[14px] border border-black/[0.07] bg-[#ffffff] p-[18px_20px]">
         <div className="mb-4 flex items-center gap-2">
           <Pencil size={15} className="text-glass-dim shrink-0" />
-          <span className="truncate text-sm font-medium text-[#F3F2F8]">
+          <span className="truncate text-sm font-medium text-[#1e1c17]">
             Edit {sender.fromName}
           </span>
         </div>
@@ -46,7 +46,7 @@ const SenderCard = ({ sender, onChanged }: SenderCardProps) => {
                 'Connection settings changed — run the connection test to reactivate this mailbox.',
               );
             } else {
-              toast.success('Mailbox updated.');
+              toast.success('邮箱已更新。');
             }
             onChanged();
           }}
@@ -56,16 +56,16 @@ const SenderCard = ({ sender, onChanged }: SenderCardProps) => {
   }
 
   return (
-    <div className="flex items-center gap-3 rounded-[14px] border border-white/[0.07] bg-[#171733] p-[16px_18px]">
+    <div className="flex items-center gap-3 rounded-[14px] border border-black/[0.07] bg-[#ffffff] p-[16px_18px]">
       <Server size={18} className="text-glass-dim shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium text-[#F3F2F8]">
+          <span className="truncate text-sm font-medium text-[#1e1c17]">
             {sender.fromName}
           </span>
           <Badge variant={STATUS_VARIANT[sender.status]}>{sender.status}</Badge>
         </div>
-        <div className="truncate text-xs text-[#6F6C85]">
+        <div className="truncate text-xs text-[#9a9583]">
           {sender.fromEmail} · {sender.smtpHost} · cap {sender.dailyCap}/day
         </div>
       </div>
@@ -73,7 +73,7 @@ const SenderCard = ({ sender, onChanged }: SenderCardProps) => {
         variant="outline"
         size="sm"
         onClick={() => setIsEditing(true)}
-        aria-label="Edit mailbox"
+        aria-label="编辑邮箱"
       >
         <Pencil size={14} />
         Edit
@@ -87,7 +87,7 @@ const SenderCard = ({ sender, onChanged }: SenderCardProps) => {
         className="size-8 hover:text-[#ff8a80]"
         isLoading={removing}
         onClick={() => remove(sender.id)}
-        aria-label="Delete mailbox"
+        aria-label="删除邮箱"
       >
         {!removing && <Trash2 size={15} />}
       </Button>

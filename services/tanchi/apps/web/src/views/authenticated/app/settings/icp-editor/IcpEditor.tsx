@@ -29,7 +29,7 @@ const IcpEditor = ({ control, marketIndex }: IcpEditorProps) => {
       {fields.map((item, index) => (
         <div
           key={item.id}
-          className="rounded-xl border border-white/10 bg-[rgba(10,10,31,0.5)] p-[15px]"
+          className="rounded-xl border border-black/10 bg-[rgba(10,10,31,0.5)] p-[15px]"
         >
           <div className="mb-3 flex items-center gap-2.5">
             <span className="bg-brand-600/[0.22] text-brand-300 flex size-[22px] shrink-0 items-center justify-center rounded-md text-[11px] font-medium">
@@ -41,7 +41,7 @@ const IcpEditor = ({ control, marketIndex }: IcpEditorProps) => {
               render={({ field }) => (
                 <FormItem className="flex-1">
                   <FormControl>
-                    <Input className="h-[38px]" placeholder="Profile name" {...field} />
+                    <Input className="h-[38px]" placeholder="画像名称" {...field} />
                   </FormControl>
                 </FormItem>
               )}
@@ -52,7 +52,7 @@ const IcpEditor = ({ control, marketIndex }: IcpEditorProps) => {
                 size="icon"
                 className="size-8 shrink-0"
                 onClick={() => remove(index)}
-                aria-label="Remove profile"
+                aria-label="删除画像"
               >
                 <X size={16} />
               </Button>
@@ -76,7 +76,7 @@ const IcpEditor = ({ control, marketIndex }: IcpEditorProps) => {
               render={({ field }) => (
                 <FormItem>
                   <FormControl>
-                    <Textarea rows={2} placeholder="Description" {...field} />
+                    <Textarea rows={2} placeholder="描述" {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

@@ -9,13 +9,13 @@ const useResendVerificationEmail = () =>
     onError: ({ error }) => {
       switch (error.message) {
         case VerificationErrors.rateLimited:
-          toast.error('Please wait a moment before requesting another email.');
+          toast.error('请稍后再请求发送邮件。');
           break;
         default:
-          toast.error('Could not send the email, please try again later.');
+          toast.error('无法发送邮件，请稍后重试。');
       }
     },
-    onSuccess: () => toast.success('Verification email sent.'),
+    onSuccess: () => toast.success('验证邮件已发送。'),
     promise: async (email: string) => {
       const { error } = await authClient.sendVerificationEmail({
         email,

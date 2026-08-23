@@ -37,7 +37,7 @@ const VerifyEmail = () => {
       onFooterClick={signOut}
     >
       <div className="flex flex-col gap-4">
-        <p className="text-center text-[13px] leading-[1.5] text-[#A7ACB8]">
+        <p className="text-center text-[13px] leading-[1.5] text-[#6b6757]">
           Click the link in the email to activate your account. It may take a
           minute to arrive, and don&apos;t forget to check your spam folder.
         </p>

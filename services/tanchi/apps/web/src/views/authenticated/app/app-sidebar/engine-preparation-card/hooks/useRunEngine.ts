@@ -10,10 +10,10 @@ const useRunEngine = ({ onDone }: UseRunEngineProps) =>
     onError: ({ error }) => {
       switch (error.message) {
         case EngineErrors.noIcps:
-          toast.error('Configure at least one ICP in Settings first.');
+          toast.error('请先在设置里配置至少一个目标客户。');
           break;
         case EngineErrors.subscriptionExpired:
-          toast.error('Your trial has ended. Subscribe in Settings to keep going.');
+          toast.error('试用期已结束，请在设置里订阅以继续。');
           break;
         default:
           toast.error("Couldn't run the engine, please try again.");

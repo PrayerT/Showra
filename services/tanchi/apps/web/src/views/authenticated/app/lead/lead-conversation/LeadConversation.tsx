@@ -97,8 +97,8 @@ const LeadConversation = ({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="rounded-2xl border border-white/[0.07] bg-[#171733] p-[20px_22px]">
-        <div className="mb-3.5 text-[11px] uppercase tracking-[0.06em] text-[#6F6C85]">
+      <div className="rounded-2xl border border-black/[0.07] bg-[#ffffff] p-[20px_22px]">
+        <div className="mb-3.5 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">
           Conversation
         </div>
 
@@ -111,13 +111,13 @@ const LeadConversation = ({
                     className="size-2 rounded-full"
                     style={{ background: timelineDotColor(event.kind) }}
                   />
-                  <span className="mt-[3px] w-px flex-1 bg-white/8" />
+                  <span className="mt-[3px] w-px flex-1 bg-black/8" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] text-[#F3F2F8]">{event.title}</div>
-                  <div className="mt-px text-xs text-[#6F6C85]">{timeAgo(event.at)}</div>
+                  <div className="text-[13.5px] text-[#1e1c17]">{event.title}</div>
+                  <div className="mt-px text-xs text-[#9a9583]">{timeAgo(event.at)}</div>
                 </div>
-                <span className="h-fit rounded-md border border-white/8 px-[7px] py-0.5 text-[10.5px] text-[#6F6C85]">
+                <span className="h-fit rounded-md border border-black/8 px-[7px] py-0.5 text-[10.5px] text-[#9a9583]">
                   {event.origin === 'auto' ? 'auto' : 'you'}
                 </span>
               </div>
@@ -127,7 +127,7 @@ const LeadConversation = ({
 
         {isPendingDraft(lead) && message && (
           <>
-            <div className="my-[6px] mb-2.5 flex items-center gap-1.5 text-[11px] uppercase tracking-[0.06em] text-[#6F6C85]">
+            <div className="my-[6px] mb-2.5 flex items-center gap-1.5 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">
               <ChannelIcon channel={lead.channel} size={13} /> Proposed message
               {message.status === 'edited' && (
                 <span className="text-brand-300 bg-brand-600/[0.18] ml-1 rounded-md px-1.5 py-px text-[10px] font-medium normal-case tracking-normal">
@@ -142,9 +142,9 @@ const LeadConversation = ({
                   <input
                     value={subject}
                     onChange={(event) => setSubject(event.target.value)}
-                    placeholder="Subject"
+                    placeholder="主题"
                     maxLength={SUBJECT_MAX_LENGTH}
-                    className="border-brand-600 mb-2 w-full rounded-xl border bg-[#0E0E22] p-[12px_16px] text-sm text-[#E7E6F0] outline-none"
+                    className="border-brand-600 mb-2 w-full rounded-xl border bg-[#faf9f5] p-[12px_16px] text-sm text-[#E7E6F0] outline-none"
                     style={{ boxShadow: '0 0 0 3px rgba(5,1,240,0.16)' }}
                   />
                 )}
@@ -154,10 +154,10 @@ const LeadConversation = ({
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   maxLength={BODY_MAX_LENGTH}
-                  className="border-brand-600 min-h-[168px] w-full resize-none overflow-hidden rounded-xl border bg-[#0E0E22] p-[15px_16px] text-sm leading-relaxed text-[#E7E6F0] outline-none"
+                  className="border-brand-600 min-h-[168px] w-full resize-none overflow-hidden rounded-xl border bg-[#faf9f5] p-[15px_16px] text-sm leading-relaxed text-[#E7E6F0] outline-none"
                   style={{ boxShadow: '0 0 0 3px rgba(5,1,240,0.16)' }}
                 />
-                <div className="mt-2 flex items-center gap-1.5 text-xs text-[#6F6C85]">
+                <div className="mt-2 flex items-center gap-1.5 text-xs text-[#9a9583]">
                   <Sparkles size={12} className="text-brand-400 shrink-0" />
                   Your edits teach the AI what works — each one sharpens future drafts.
                 </div>
@@ -180,22 +180,22 @@ const LeadConversation = ({
                 {isEmail && subject !== '' && (
                   <div
                     onClick={() => setEditing(true)}
-                    className="mb-2 cursor-text truncate rounded-xl border border-white/8 bg-[#0E0E22] px-4 py-2.5 text-[13px] text-[#ABA8C0]"
+                    className="mb-2 cursor-text truncate rounded-xl border border-black/8 bg-[#faf9f5] px-4 py-2.5 text-[13px] text-[#6b6757]"
                   >
-                    <span className="text-[#6F6C85]">Subject: </span>
+                    <span className="text-[#9a9583]">Subject: </span>
                     {subject}
                   </div>
                 )}
                 <div
                   onClick={() => setEditing(true)}
-                  className="cursor-text whitespace-pre-wrap rounded-xl border border-white/8 bg-[#0E0E22] p-[15px_16px] text-sm leading-relaxed text-[#E7E6F0]"
+                  className="cursor-text whitespace-pre-wrap rounded-xl border border-black/8 bg-[#faf9f5] p-[15px_16px] text-sm leading-relaxed text-[#E7E6F0]"
                 >
                   {draft}
                 </div>
                 {message.catalogRef !== null && (
-                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/8 bg-[#0E0E22] px-4 py-2.5">
+                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-black/8 bg-[#faf9f5] px-4 py-2.5">
                     <BookOpen size={14} className="text-brand-400 shrink-0" />
-                    <span className="text-[13px] text-[#6F6C85]">Product catalog</span>
+                    <span className="text-[13px] text-[#9a9583]">产品图册</span>
                     <a
                       href={message.catalogRef}
                       target="_blank"
@@ -223,7 +223,7 @@ const LeadConversation = ({
                 <div className="mt-4 flex items-center gap-2.5">
                   <Button className="h-[42px]" isLoading={sending} onClick={send}>
                     {!sending && <Check size={16} />}
-                    {isEmail ? 'Validate & send' : 'Validate draft'}
+                    {isEmail ? 'Validate & send' : '校验草稿'}
                   </Button>
                   <Button
                     variant="outline"
@@ -233,9 +233,9 @@ const LeadConversation = ({
                     Edit
                   </Button>
                 </div>
-                <div className="mt-2.5 text-xs text-[#6F6C85]">
+                <div className="mt-2.5 text-xs text-[#9a9583]">
                   {isEmail
-                    ? 'Sent automatically on validation'
+                    ? '验证后自动发送'
                     : `to send manually from ${channel.label}`}
                 </div>
               </>
@@ -244,13 +244,13 @@ const LeadConversation = ({
         )}
 
         {lead.stage === 'identified' && lead.message === null && (
-          <div className="text-[13.5px] leading-relaxed text-[#ABA8C0]">
+          <div className="text-[13.5px] leading-relaxed text-[#6b6757]">
             Dossier ready. The agent is preparing a message.
           </div>
         )}
 
         {isWaiting(lead) && (
-          <div className="text-[13.5px] leading-relaxed text-[#ABA8C0]">
+          <div className="text-[13.5px] leading-relaxed text-[#6b6757]">
             Message sent. Waiting for a reply — the agent will draft a follow-up
             if none comes.
           </div>
@@ -259,7 +259,7 @@ const LeadConversation = ({
         {lead.stage === 'replied' && (
           <>
             {lead.reply && (
-              <div className="border-success mb-4 rounded-[10px] border border-white/8 border-l-2 bg-white/[0.03] p-[13px_15px] text-[13.5px] leading-relaxed text-[#D9D7E4]">
+              <div className="border-success mb-4 rounded-[10px] border border-black/8 border-l-2 bg-black/[0.03] p-[13px_15px] text-[13.5px] leading-relaxed text-[#D9D7E4]">
                 {lead.reply}
               </div>
             )}
@@ -274,14 +274,14 @@ const LeadConversation = ({
               <button
                 type="button"
                 onClick={() => onQualify('not-interested')}
-                className="h-10 flex-1 cursor-pointer rounded-[9px] border border-white/8 bg-white/[0.04] text-[13px] text-[#ABA8C0]"
+                className="h-10 flex-1 cursor-pointer rounded-[9px] border border-black/8 bg-black/[0.04] text-[13px] text-[#6b6757]"
               >
                 negative
               </button>
               <button
                 type="button"
                 onClick={() => onQualify('snoozed')}
-                className="h-10 flex-1 cursor-pointer rounded-[9px] border border-white/8 bg-white/[0.04] text-[13px] text-[#ABA8C0]"
+                className="h-10 flex-1 cursor-pointer rounded-[9px] border border-black/8 bg-black/[0.04] text-[13px] text-[#6b6757]"
               >
                 later
               </button>
@@ -291,10 +291,10 @@ const LeadConversation = ({
 
         {isClosedStage(lead) && closed && (
           <>
-            <div className="mb-1.5 text-[15px] font-medium text-[#F3F2F8]">
+            <div className="mb-1.5 text-[15px] font-medium text-[#1e1c17]">
               {closed.title}
             </div>
-            <div className="text-[13.5px] leading-relaxed text-[#ABA8C0]">
+            <div className="text-[13.5px] leading-relaxed text-[#6b6757]">
               {closed.note}
             </div>
           </>

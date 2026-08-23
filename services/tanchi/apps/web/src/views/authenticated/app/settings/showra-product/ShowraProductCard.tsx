@@ -12,7 +12,7 @@ const ShowraProductCard = ({ product }: ShowraProductCardProps) => {
           <div>
             <p className="text-sm font-medium text-white">{product.name}</p>
             {product.applicationScenarios.length > 0 && (
-              <p className="mt-1 text-xs text-[#ABA8C0]">
+              <p className="mt-1 text-xs text-[#6b6757]">
                 {product.applicationScenarios.join(' / ')}
               </p>
             )}
@@ -21,7 +21,7 @@ const ShowraProductCard = ({ product }: ShowraProductCardProps) => {
 
         {product.sellingPoints.length > 0 && (
           <div>
-            <p className="mb-1.5 text-[11px] uppercase tracking-[0.06em] text-[#6F6C85]">
+            <p className="mb-1.5 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">
               卖点
             </p>
             <ul className="flex flex-col gap-1">
@@ -36,14 +36,14 @@ const ShowraProductCard = ({ product }: ShowraProductCardProps) => {
 
         {product.parameters.length > 0 && (
           <div>
-            <p className="mb-1.5 text-[11px] uppercase tracking-[0.06em] text-[#6F6C85]">
+            <p className="mb-1.5 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">
               参数
             </p>
             <div className="flex flex-wrap gap-2">
               {product.parameters.map((parameter) => (
                 <span
                   key={parameter.key}
-                  className="rounded-[8px] border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-xs text-[#E4E2F0]"
+                  className="rounded-[8px] border border-black/[0.08] bg-black/[0.03] px-2.5 py-1 text-xs text-[#E4E2F0]"
                 >
                   {parameter.key}: {parameter.value}
                 </span>
@@ -54,7 +54,7 @@ const ShowraProductCard = ({ product }: ShowraProductCardProps) => {
 
         {product.images.length > 0 && (
           <div>
-            <p className="mb-1.5 text-[11px] uppercase tracking-[0.06em] text-[#6F6C85]">
+            <p className="mb-1.5 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">
               图片
             </p>
             <div className="flex flex-wrap gap-2">
@@ -63,7 +63,7 @@ const ShowraProductCard = ({ product }: ShowraProductCardProps) => {
                   key={image}
                   src={image}
                   alt={product.name}
-                  className="h-16 w-16 rounded-[10px] border border-white/[0.08] object-cover"
+                  className="h-16 w-16 rounded-[10px] border border-black/[0.08] object-cover"
                 />
               ))}
             </div>

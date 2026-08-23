@@ -18,17 +18,17 @@ const marketSchema = z.object({
   region: z.string().trim().max(60),
   outreachLanguage: z.string().min(2).max(10),
   companyProfile: z.string().max(5000),
-  leadsPerDay: z.number('Enter a number.').int().min(1).max(200),
+  leadsPerDay: z.number('请输入数字。').int().min(1).max(200),
   followUp: z.object({
     intervals: z
-      .array(z.number('Enter a number of days.').int().min(1).max(60))
-      .min(1, 'Add at least one follow-up.')
+      .array(z.number('请输入天数。').int().min(1).max(60))
+      .min(1, '请至少添加一个跟进。')
       .max(10),
     excludedWeekdays: z
       .array(z.number().int().min(0).max(6))
-      .max(6, 'Keep at least one active day.'),
+      .max(6, '请至少保留一个启用日。'),
   }),
-  icps: z.array(icpSchema).min(1, 'Add at least one profile.').max(3),
+  icps: z.array(icpSchema).min(1, '请至少添加一个画像。').max(3),
 });
 
 export const settingsSchema = z.object({
@@ -40,7 +40,7 @@ export const settingsSchema = z.object({
     productPageUrl: z.string().max(2048),
     salesDeckUrl: z.string().max(2048),
   }),
-  markets: z.array(marketSchema).min(1, 'Add at least one market.').max(25),
+  markets: z.array(marketSchema).min(1, '请至少添加一个市场。').max(25),
 });
 
 export type SettingsFormValues = z.infer<typeof settingsSchema>;
@@ -74,13 +74,13 @@ export const DEFAULT_SETTINGS: SettingsFormValues = {
 };
 
 export const WEEKDAYS: ReadonlyArray<Readonly<{ value: number; label: string }>> = [
-  { value: 1, label: 'Mon' },
-  { value: 2, label: 'Tue' },
-  { value: 3, label: 'Wed' },
-  { value: 4, label: 'Thu' },
-  { value: 5, label: 'Fri' },
-  { value: 6, label: 'Sat' },
-  { value: 0, label: 'Sun' },
+  { value: 1, label: '周一' },
+  { value: 2, label: '周二' },
+  { value: 3, label: '周三' },
+  { value: 4, label: '周四' },
+  { value: 5, label: '周五' },
+  { value: 6, label: '周六' },
+  { value: 0, label: '周日' },
 ];
 
 export const toFormValues = (data: SettingsDto): SettingsFormValues => ({
@@ -106,13 +106,13 @@ export const toFormValues = (data: SettingsDto): SettingsFormValues => ({
 });
 
 export const LANGUAGES: ReadonlyArray<Readonly<{ code: string; label: string }>> = [
-  { code: 'en', label: 'English' },
-  { code: 'fr', label: 'French' },
-  { code: 'es', label: 'Spanish' },
-  { code: 'de', label: 'German' },
-  { code: 'it', label: 'Italian' },
-  { code: 'nl', label: 'Dutch' },
-  { code: 'pt', label: 'Portuguese' },
+  { code: 'en', label: '英语' },
+  { code: 'fr', label: '法语' },
+  { code: 'es', label: '西班牙语' },
+  { code: 'de', label: '德语' },
+  { code: 'it', label: '意大利语' },
+  { code: 'nl', label: '荷兰语' },
+  { code: 'pt', label: '葡萄牙语' },
 ];
 
 const MONTHLY_LEADS_REFERENCE = 200;

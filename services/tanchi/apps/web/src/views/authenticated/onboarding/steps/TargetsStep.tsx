@@ -51,7 +51,7 @@ const TargetsStep = ({ icps, maxIcps, onAdd, onRemove }: TargetsStepProps) => {
             value={draftName}
             onChange={(event) => setDraftName(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') {
+              if (event.key === '进入') {
                 event.preventDefault();
                 add();
               }

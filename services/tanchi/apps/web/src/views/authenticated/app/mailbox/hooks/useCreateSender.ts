@@ -11,16 +11,16 @@ const useCreateSender = ({ onCreated }: UseCreateSenderProps) =>
     onError: ({ error }) => {
       switch (error.message) {
         case SenderErrors.invalidFromEmail:
-          toast.error('Invalid sender email.');
+          toast.error('发件邮箱无效。');
           break;
         case SenderErrors.invalidHost:
           toast.error('Invalid SMTP/IMAP host.');
           break;
         case SenderErrors.invalidPort:
-          toast.error('Invalid port.');
+          toast.error('端口无效。');
           break;
         case SenderErrors.invalidSecret:
-          toast.error('Invalid password.');
+          toast.error('密码无效。');
           break;
         default:
           toast.error("Couldn't connect the mailbox, check the fields.");
@@ -28,7 +28,7 @@ const useCreateSender = ({ onCreated }: UseCreateSenderProps) =>
     },
     onSuccess: () => {
       onCreated();
-      toast.success('Mailbox connected. Test it to activate.');
+      toast.success('邮箱已连接，测试通过后启用。');
     },
     promise: (dto: CreateSenderDto) => createOneSenderAxios(dto),
   });

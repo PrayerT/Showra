@@ -43,14 +43,14 @@
   --color-ink-faint: #9a9583;
 
   /* -- "night" / "glass" universe (auth, onboarding) -- */
-  --color-night-900: #0a0a1f;
-  --color-night-800: #100e29;
-  --color-night-700: #141330;
-  --color-night-600: #16143a;
-  --color-glass-fg: #faf9f5;
-  --color-glass-muted: #a7acb8;
-  --color-glass-soft: #c4c8d2;
-  --color-glass-dim: #8e8aa5;
+  --color-night-900: #faf9f5;
+  --color-night-800: #ffffff;
+  --color-night-700: #ffffff;
+  --color-night-600: #f3f2ec;
+  --color-glass-fg: #1e1c17;
+  --color-glass-muted: #6b6757;
+  --color-glass-soft: #1e1c17;
+  --color-glass-dim: #9a9583;
 
   /* -- Statuses -- */
   --color-success: #4ade80;
@@ -124,32 +124,32 @@
 }
 
 .dark {
-  --background: var(--color-night-900);
-  --foreground: var(--color-glass-fg);
-  --card: var(--color-night-700);
-  --card-foreground: var(--color-glass-fg);
-  --popover: var(--color-night-700);
-  --popover-foreground: var(--color-glass-fg);
+  --background: var(--color-paper);
+  --foreground: var(--color-ink);
+  --card: #ffffff;
+  --card-foreground: var(--color-ink);
+  --popover: #ffffff;
+  --popover-foreground: var(--color-ink);
   --primary: var(--color-brand-600);
   --primary-foreground: #ffffff;
-  --secondary: var(--color-night-600);
-  --secondary-foreground: var(--color-glass-fg);
-  --muted: var(--color-night-600);
-  --muted-foreground: var(--color-glass-muted);
-  --accent: var(--color-night-600);
-  --accent-foreground: var(--color-glass-fg);
-  --destructive: var(--color-danger);
-  --border: rgba(255, 255, 255, 0.12);
-  --input: rgba(255, 255, 255, 0.15);
-  --ring: var(--color-brand-400);
-  --sidebar: var(--color-night-800);
-  --sidebar-foreground: var(--color-glass-fg);
+  --secondary: var(--color-paper-2);
+  --secondary-foreground: var(--color-ink);
+  --muted: var(--color-paper-2);
+  --muted-foreground: var(--color-ink-soft);
+  --accent: var(--color-brand-100);
+  --accent-foreground: var(--color-brand-800);
+  --destructive: var(--color-danger-deep);
+  --border: var(--color-sand-200);
+  --input: var(--color-sand-200);
+  --ring: var(--color-brand-600);
+  --sidebar: var(--color-paper);
+  --sidebar-foreground: var(--color-ink);
   --sidebar-primary: var(--color-brand-600);
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: var(--color-night-600);
-  --sidebar-accent-foreground: var(--color-glass-fg);
-  --sidebar-border: rgba(255, 255, 255, 0.12);
-  --sidebar-ring: var(--color-brand-400);
+  --sidebar-accent: var(--color-brand-100);
+  --sidebar-accent-foreground: var(--color-brand-800);
+  --sidebar-border: var(--color-sand-200);
+  --sidebar-ring: var(--color-brand-600);
 }
 
 /* Maps the semantic variables to the Tailwind colors (bg-background…). */
@@ -237,12 +237,12 @@
 @layer components {
   /* The dark translucent, blurred card. */
   .glass-card {
-    background: rgba(20, 19, 48, 0.46);
-    backdrop-filter: blur(36px) saturate(155%);
-    -webkit-backdrop-filter: blur(36px) saturate(155%);
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(24px) saturate(120%);
+    -webkit-backdrop-filter: blur(24px) saturate(120%);
+    border: 1px solid var(--color-sand-200);
     border-radius: var(--radius-card);
-    box-shadow: var(--shadow-glass);
+    box-shadow: var(--shadow-paper-card);
   }
 
   /* Gradient hairline placed at the bottom of a glass card. */
@@ -265,19 +265,17 @@
 
   /* "well" field: dark translucent inset. */
   .glass-well {
-    background: rgba(10, 10, 31, 0.42);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: #ffffff;
+    border: 1px solid var(--color-sand-200);
     border-radius: var(--radius-well);
-    box-shadow: var(--shadow-well);
+    box-shadow: none;
     transition: box-shadow 0.15s ease;
   }
   .glass-well:focus-within {
     box-shadow: var(--shadow-well-focus);
   }
   .glass-well input::placeholder {
-    color: var(--color-glass-dim);
+    color: var(--color-ink-faint);
     opacity: 1;
   }
 }

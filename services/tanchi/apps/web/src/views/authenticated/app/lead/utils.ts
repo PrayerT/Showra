@@ -23,11 +23,11 @@ export const isClosedStage = (lead: LeadDetailDto): boolean =>
   lead.stage === 'snoozed';
 
 export const CLOSED_COPY: Readonly<Record<string, Readonly<{ title: string; note: string }>>> = {
-  meeting: { title: 'Meeting upcoming', note: 'Next step: prepare the meeting.' },
-  won: { title: 'Deal won', note: 'Next step: hand off to the onboarding team.' },
+  meeting: { title: '即将会面', note: 'Next step: prepare the meeting.' },
+  won: { title: '成交', note: 'Next step: hand off to the onboarding team.' },
   'not-interested': {
-    title: 'Prospect not interested',
+    title: '企业不感兴趣',
     note: "No action needed. The agent won't write again.",
   },
-  snoozed: { title: 'Snoozed', note: 'To reactivate later.' },
+  snoozed: { title: '暂缓', note: '稍后可重新启用。' },
 };

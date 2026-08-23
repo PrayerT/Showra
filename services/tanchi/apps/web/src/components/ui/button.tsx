@@ -14,9 +14,9 @@ const buttonVariants = cva(
         destructive:
           'bg-destructive text-white shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive/20',
         outline:
-          'border border-white/10 bg-white/[0.04] text-[#ABA8C0] hover:bg-white/[0.08] hover:text-white',
-        secondary: 'bg-white/[0.06] text-[#F3F2F8] hover:bg-white/[0.1]',
-        ghost: 'text-[#ABA8C0] hover:bg-white/5 hover:text-white',
+          'border border-black/10 bg-black/[0.04] text-[#6b6757] hover:bg-black/[0.08] hover:text-white',
+        secondary: 'bg-black/[0.06] text-[#1e1c17] hover:bg-black/[0.1]',
+        ghost: 'text-[#6b6757] hover:bg-black/5 hover:text-white',
         link: 'text-brand-400 underline-offset-4 hover:underline',
       },
       size: {

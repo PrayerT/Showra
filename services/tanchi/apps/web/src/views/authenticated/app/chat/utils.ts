@@ -16,7 +16,7 @@ export const actionLabel = (name: ChatActionName): string =>
   ACTION_LABEL[name] ?? `${name.replace(/_/g, ' ')}…`;
 
 export const conversationTitle = (title: string): string =>
-  title.trim() === '' ? 'New conversation' : title;
+  title.trim() === '' ? '新建对话' : title;
 
 export const conversationTime = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });

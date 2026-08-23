@@ -80,21 +80,21 @@ const Settings = () => {
 
   if (status === 'loading') {
     return (
-      <AppScreen title="Settings">
+      <AppScreen title="设置">
         <AppLoader />
       </AppScreen>
     );
   }
   if (status === 'error') {
     return (
-      <AppScreen title="Settings">
+      <AppScreen title="设置">
         <AppError onRetry={refetch} />
       </AppScreen>
     );
   }
 
   return (
-    <AppScreen title="Settings">
+    <AppScreen title="设置">
       <div className="h-full overflow-y-auto px-[30px] py-7">
         <Form {...form}>
           <form
@@ -102,7 +102,7 @@ const Settings = () => {
             className="mx-auto flex max-w-[720px] flex-col gap-4"
           >
             <div className="flex items-center justify-between">
-              <p className="text-sm text-[#ABA8C0]">
+              <p className="text-sm text-[#6b6757]">
                 What the agent knows about you and who it writes to.
               </p>
               <Button
@@ -115,14 +115,14 @@ const Settings = () => {
               </Button>
             </div>
 
-            <SettingsSection title="Company">
+            <SettingsSection title="公司">
               <div className="flex flex-col gap-3.5">
                 <FormField
                   control={form.control}
                   name="company.name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Company name</FormLabel>
+                      <FormLabel>公司名称</FormLabel>
                       <FormControl>
                         <Input {...field} />
                       </FormControl>
@@ -135,7 +135,7 @@ const Settings = () => {
                   name="company.website"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Website</FormLabel>
+                      <FormLabel>网站</FormLabel>
                       <FormControl>
                         <Input placeholder="https://" {...field} />
                       </FormControl>
@@ -146,14 +146,14 @@ const Settings = () => {
               </div>
             </SettingsSection>
 
-            <SettingsSection title="Resources">
+            <SettingsSection title="资源">
               <div className="flex flex-col gap-3.5">
                 <FormField
                   control={form.control}
                   name="resources.productPageUrl"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Product page</FormLabel>
+                      <FormLabel>产品页</FormLabel>
                       <FormControl>
                         <Input placeholder="https://" {...field} />
                       </FormControl>
@@ -166,9 +166,9 @@ const Settings = () => {
                   name="resources.salesDeckUrl"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Sales deck</FormLabel>
+                      <FormLabel>销售资料</FormLabel>
                       <FormControl>
-                        <Input placeholder="Add a link" {...field} />
+                        <Input placeholder="添加链接" {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -181,8 +181,8 @@ const Settings = () => {
 
             <div className="mt-2 flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-medium text-white">Markets</h2>
-                <p className="text-xs text-[#6F6C85]">
+                <h2 className="text-sm font-medium text-white">市场</h2>
+                <p className="text-xs text-[#9a9583]">
                   One market per language / positioning. Each learns on its own.
                 </p>
               </div>

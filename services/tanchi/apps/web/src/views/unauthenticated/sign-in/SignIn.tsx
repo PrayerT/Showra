@@ -48,7 +48,7 @@ const SignIn = () => {
                   <GlassField
                     icon={<Mail size={18} />}
                     type="email"
-                    placeholder="Email"
+                    placeholder="邮箱"
                     autoComplete="email"
                     {...field}
                   />
@@ -67,7 +67,7 @@ const SignIn = () => {
                   <GlassField
                     icon={<Lock size={18} />}
                     type={showPw ? 'text' : 'password'}
-                    placeholder="Password"
+                    placeholder="密码"
                     autoComplete="current-password"
                     {...field}
                     suffix={
@@ -75,7 +75,7 @@ const SignIn = () => {
                         type="button"
                         onClick={() => setShowPw((value) => !value)}
                         className="text-glass-dim flex p-1"
-                        aria-label={showPw ? 'Hide password' : 'Show password'}
+                        aria-label={showPw ? '隐藏密码' : '显示密码'}
                       >
                         {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
                       </button>
@@ -90,7 +90,7 @@ const SignIn = () => {
           <div className="-mt-0.5 text-right">
             <Link
               to="/forgot-password"
-              className="text-[13px] font-medium text-[#C4C8D2] no-underline"
+              className="text-[13px] font-medium text-[#1e1c17] no-underline"
             >
               Forgot password?
             </Link>

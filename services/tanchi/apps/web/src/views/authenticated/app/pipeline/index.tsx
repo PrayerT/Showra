@@ -29,14 +29,14 @@ const Pipeline = () => {
 
   if (status === 'loading') {
     return (
-      <AppScreen title="Pipeline">
+      <AppScreen title="企业">
         <AppLoader />
       </AppScreen>
     );
   }
   if (status === 'error') {
     return (
-      <AppScreen title="Pipeline">
+      <AppScreen title="企业">
         <AppError onRetry={refetch} />
       </AppScreen>
     );
@@ -46,11 +46,11 @@ const Pipeline = () => {
 
   if (prospects.length === 0) {
     return (
-      <AppScreen title="Pipeline">
+      <AppScreen title="企业">
         <AppEmpty
           icon={<Sparkles size={22} />}
-          title="No prospects yet"
-          hint="Tonight the agent sources new prospects on your ICPs. Run it now from the sidebar to see them here."
+          title="还没有企业"
+          hint="Agent 会按你的目标客户发现新企业。点侧边栏「立即运行」即可在此查看。"
         />
       </AppScreen>
     );
@@ -81,7 +81,7 @@ const Pipeline = () => {
   const open = (id: string) => navigate(`/app/lead/${id}`);
 
   return (
-    <AppScreen title="Pipeline">
+    <AppScreen title="企业">
       <div className="flex h-full flex-col gap-3 px-[22px] pb-[18px] pt-4">
         <div className="flex shrink-0 items-center gap-2.5">
           <button
@@ -91,17 +91,15 @@ const Pipeline = () => {
             style={{
               borderColor: tonight ? 'rgba(124,121,246,0.5)' : 'rgba(255,255,255,0.1)',
               background: tonight ? 'rgba(5,1,240,0.2)' : 'rgba(255,255,255,0.04)',
-              color: tonight ? '#A9A6FF' : '#ABA8C0',
+              color: tonight ? '#A9A6FF' : '#6b6757',
             }}
           >
             <span
               className="size-[7px] rounded-full"
-              style={{ background: tonight ? '#7c79f6' : '#6f6c85' }}
-            />
-            To handle tonight
-          </button>
-          <span className="text-xs text-[#6F6C85]">
-            {tonight ? 'drafts, replies and follow-ups due today' : 'all stages'}
+              style={{ background: tonight ? '#7c79f6' : '#9a9583' }}
+            />今晚要处理</button>
+          <span className="text-xs text-[#9a9583]">
+            {tonight ? 'drafts, replies and follow-ups due today' : '全部阶段'}
           </span>
           {marketNames.length > 1 && (
             <div className="ml-auto flex items-center gap-1.5">
@@ -112,7 +110,7 @@ const Pipeline = () => {
                 style={{
                   borderColor: marketFilter === null ? 'rgba(124,121,246,0.5)' : 'rgba(255,255,255,0.1)',
                   background: marketFilter === null ? 'rgba(5,1,240,0.2)' : 'rgba(255,255,255,0.04)',
-                  color: marketFilter === null ? '#A9A6FF' : '#ABA8C0',
+                  color: marketFilter === null ? '#A9A6FF' : '#6b6757',
                 }}
               >
                 All markets
@@ -126,7 +124,7 @@ const Pipeline = () => {
                   style={{
                     borderColor: marketFilter === name ? 'rgba(124,121,246,0.5)' : 'rgba(255,255,255,0.1)',
                     background: marketFilter === name ? 'rgba(5,1,240,0.2)' : 'rgba(255,255,255,0.04)',
-                    color: marketFilter === name ? '#A9A6FF' : '#ABA8C0',
+                    color: marketFilter === name ? '#A9A6FF' : '#6b6757',
                   }}
                 >
                   {name}
@@ -154,7 +152,7 @@ const Pipeline = () => {
                   : 0
               }
               over={dragOver === stage}
-              emptyHint={tonight ? 'Nothing to handle here' : EMPTY_HINT[stage]}
+              emptyHint={tonight ? '这里没有要处理的' : EMPTY_HINT[stage]}
               draggingId={draggingId}
               onDragOver={allowDrop(stage)}
               onDrop={() => drop(stage)}

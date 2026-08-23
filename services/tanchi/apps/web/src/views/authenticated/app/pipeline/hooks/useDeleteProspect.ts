@@ -16,7 +16,7 @@ const useDeleteProspect = ({ onExcluded }: UseDeleteProspectProps) =>
           toast.error('Reason is too long (500 characters max).');
           break;
         case ProspectErrors.inexistingProspect:
-          toast.error('This prospect no longer exists.');
+          toast.error('该企业已不存在。');
           break;
         case ProspectErrors.notInMyOrg:
           toast.error("You can't exclude this prospect.");
@@ -27,7 +27,7 @@ const useDeleteProspect = ({ onExcluded }: UseDeleteProspectProps) =>
     },
     onSuccess: () => {
       onExcluded();
-      toast.success('Excluded. Reinstate it any time from the Exclusions page.');
+      toast.success('已排除。可随时在排除页恢复。');
     },
     promise: ({ id, dto }: DeleteProspectPayload) => deleteProspectAxios(id, dto),
   });

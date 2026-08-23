@@ -119,8 +119,8 @@ const ConversationBoard = ({
 
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <header className="flex shrink-0 items-center border-b border-white/8 px-6 py-3">
-        <span className="truncate text-sm font-medium tracking-tight text-[#F3F2F8]">
+      <header className="flex shrink-0 items-center border-b border-black/8 px-6 py-3">
+        <span className="truncate text-sm font-medium tracking-tight text-[#1e1c17]">
           {conversationTitle(title)}
         </span>
       </header>
@@ -128,7 +128,7 @@ const ConversationBoard = ({
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="mx-auto flex max-w-[760px] flex-col gap-3.5">
           {messages.length === 0 && draftUser === null && !streaming && (
-            <div className="mt-10 text-center text-[13.5px] leading-relaxed text-[#6F6C85]">
+            <div className="mt-10 text-center text-[13.5px] leading-relaxed text-[#9a9583]">
               Ask anything about your prospects. Add leads to the chat bar below to give the
               assistant context.
             </div>
@@ -148,7 +148,7 @@ const ConversationBoard = ({
 
       <footer className="shrink-0 px-6 pb-4 pt-1">
         <div className="mx-auto max-w-[760px]">
-          <div className="rounded-2xl border border-white/10 bg-[#0E0E22] transition-colors focus-within:border-brand-600/60">
+          <div className="rounded-2xl border border-black/10 bg-[#faf9f5] transition-colors focus-within:border-brand-600/60">
             <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-2.5">
               {leads.map((lead) => (
                 <LeadChip
@@ -169,7 +169,7 @@ const ConversationBoard = ({
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
+                  if (event.key === '进入' && !event.shiftKey) {
                     event.preventDefault();
                     submit();
                   }
@@ -184,13 +184,13 @@ const ConversationBoard = ({
                 className="size-9 shrink-0"
                 disabled={input.trim() === '' || streaming}
                 onClick={submit}
-                aria-label="Send message"
+                aria-label="发送消息"
               >
                 <Send size={16} />
               </Button>
             </div>
           </div>
-          <div className="mt-1.5 px-1 text-[11px] text-[#6F6C85]">
+          <div className="mt-1.5 px-1 text-[11px] text-[#9a9583]">
             Enter to send · Shift+Enter for a new line · attached leads give the assistant
             context
           </div>

@@ -29,7 +29,7 @@ const DaysInput = ({ value, onChange }: DaysInputProps) => (
           style={{
             borderColor: active ? 'rgba(124,121,246,0.4)' : 'rgba(255,255,255,0.1)',
             background: active ? 'rgba(5,1,240,0.2)' : 'transparent',
-            color: active ? '#A9A6FF' : '#ABA8C0',
+            color: active ? '#A9A6FF' : '#6b6757',
           }}
         >
           {day.label}
@@ -51,7 +51,7 @@ const SearchSendDaysEditor = ({ control, name }: SearchSendDaysEditorProps) => (
     render={({ field }) => (
       <FormItem>
         <DaysInput value={field.value} onChange={field.onChange} />
-        <p className="text-xs leading-relaxed text-[#6F6C85]">
+        <p className="text-xs leading-relaxed text-[#9a9583]">
           The agent sources new leads and sends messages (first touch and follow-ups) only on
           the selected days. On the other days it keeps analysing replies and planning
           follow-ups.

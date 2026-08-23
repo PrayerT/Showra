@@ -22,7 +22,7 @@ const useSendDraft = ({ onDone }: UseSendDraftProps) =>
       ),
     onSuccess: () => {
       onDone();
-      toast.success('Message sent.');
+      toast.success('消息已发送。');
     },
     promise: async ({ id, stage, senderId }: SendDraftData): Promise<LeadDetailDto> =>
       stage === 'identified'

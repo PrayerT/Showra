@@ -5,12 +5,12 @@ export const resetPasswordSchema = z
     newPassword: z
       .string()
       .min(12, 'At least 12 characters.')
-      .regex(/[A-Z]/, 'Add an uppercase letter.')
-      .regex(/[0-9]/, 'Add a number.'),
+      .regex(/[A-Z]/, '请包含大写字母。')
+      .regex(/[0-9]/, '请输入数字。'),
     confirmPassword: z.string(),
   })
   .refine((values) => values.newPassword === values.confirmPassword, {
-    error: 'Passwords do not match.',
+    error: '两次密码不一致。',
     path: ['confirmPassword'],
   });
 

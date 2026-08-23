@@ -31,10 +31,10 @@ const StageRow = ({
   return (
     <div
       onClick={() => onOpen(prospect.id)}
-      className="flex cursor-pointer items-center gap-2 rounded-[9px] border border-white/[0.05] bg-white/[0.02] px-3 py-2 transition-colors hover:bg-white/[0.05]"
+      className="flex cursor-pointer items-center gap-2 rounded-[9px] border border-black/[0.05] bg-black/[0.02] px-3 py-2 transition-colors hover:bg-black/[0.05]"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="truncate text-[12.5px] tracking-tight text-[#F3F2F8]">
+        <span className="truncate text-[12.5px] tracking-tight text-[#1e1c17]">
           {fullName(prospect.firstName, prospect.lastName)}
         </span>
         {prospect.hot && (
@@ -43,9 +43,9 @@ const StageRow = ({
             style={{ boxShadow: '0 0 0 3px rgba(124,121,246,0.16)' }}
           />
         )}
-        <span className="shrink-0 text-[#3F3D57]">·</span>
-        <span className="truncate text-[11.5px] text-[#ABA8C0]">{prospect.company}</span>
-        <span className="hidden max-w-[130px] shrink-0 truncate rounded-md border border-white/8 bg-white/5 px-[7px] py-[1px] text-[10.5px] text-[#6F6C85] sm:inline">
+        <span className="shrink-0 text-[#9a9583]">·</span>
+        <span className="truncate text-[11.5px] text-[#6b6757]">{prospect.company}</span>
+        <span className="hidden max-w-[130px] shrink-0 truncate rounded-md border border-black/8 bg-black/5 px-[7px] py-[1px] text-[10.5px] text-[#9a9583] sm:inline">
           {prospect.icp}
         </span>
       </div>
@@ -55,7 +55,7 @@ const StageRow = ({
           className={
             expired
               ? 'text-warn shrink-0 whitespace-nowrap text-[11px] font-medium'
-              : 'shrink-0 whitespace-nowrap text-[11px] text-[#6F6C85]'
+              : 'shrink-0 whitespace-nowrap text-[11px] text-[#9a9583]'
           }
         >
           {expired ? `ready · ${wake}` : wake}
@@ -70,7 +70,7 @@ const StageRow = ({
           value={prospect.stage}
           onChange={(event) => onMove(prospect.id, event.target.value as Stage)}
           className="h-7 w-auto rounded-md px-2 py-0 text-[11.5px]"
-          aria-label="Change stage"
+          aria-label="更改阶段"
         >
           {ALL_STAGES.map((stage) => (
             <option key={stage} value={stage}>
@@ -80,10 +80,10 @@ const StageRow = ({
         </SelectNative>
         <button
           type="button"
-          title="Exclude"
-          aria-label="Exclude prospect"
+          title="排除"
+          aria-label="排除企业"
           onClick={() => setExcludeOpen(true)}
-          className="flex size-7 items-center justify-center rounded-md border border-white/8 bg-white/[0.04] text-[#6F6C85] transition-colors hover:text-[#ff8a80]"
+          className="flex size-7 items-center justify-center rounded-md border border-black/8 bg-black/[0.04] text-[#9a9583] transition-colors hover:text-[#ff8a80]"
         >
           <Ban size={13} />
         </button>

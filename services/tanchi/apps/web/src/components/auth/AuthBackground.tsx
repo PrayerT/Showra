@@ -40,7 +40,7 @@ const AuthBackground = () => (
       style={{
         ...layer,
         background:
-          'radial-gradient(125% 105% at 50% 42%, #16143A 0%, #100E29 44%, #0A0A1F 100%)',
+          'radial-gradient(125% 105% at 50% 42%, #ffffff 0%, #ffffff 44%, #faf9f5 100%)',
       }}
     />
     <div

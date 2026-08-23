@@ -95,10 +95,10 @@ const CollapsibleStage = ({
             expanded && 'rotate-90',
           )}
         />
-        <span className="text-[13px] font-medium tracking-tight text-[#F3F2F8]">
+        <span className="text-[13px] font-medium tracking-tight text-[#1e1c17]">
           {STAGE_LABEL[stage]}
         </span>
-        <span className="min-w-5 rounded-[9px] border border-white/8 bg-white/[0.06] px-[7px] text-center text-[11px] text-[#ABA8C0]">
+        <span className="min-w-5 rounded-[9px] border border-black/8 bg-black/[0.06] px-[7px] text-center text-[11px] text-[#6b6757]">
           {prospects.length}
         </span>
         {toWakeCount > 0 && (
@@ -119,15 +119,15 @@ const CollapsibleStage = ({
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Filter by name, company or ICP"
+                placeholder="按姓名、公司或目标客户筛选"
                 className="h-8 pl-9 text-[12.5px]"
               />
             </div>
           )}
 
           {sorted.length === 0 ? (
-            <div className="rounded-[9px] border border-dashed border-white/10 px-3 py-5 text-center text-[12px] text-[#6F6C85]">
-              {query.trim().length > 0 ? 'No match.' : `Nobody in ${STAGE_LABEL[stage]}.`}
+            <div className="rounded-[9px] border border-dashed border-black/10 px-3 py-5 text-center text-[12px] text-[#9a9583]">
+              {query.trim().length > 0 ? '无匹配。' : `Nobody in ${STAGE_LABEL[stage]}.`}
             </div>
           ) : (
             <div className="flex max-h-[280px] flex-col gap-1.5 overflow-y-auto pr-0.5">
@@ -138,7 +138,7 @@ const CollapsibleStage = ({
                   </div>
                   {toWake.map((prospect) => renderRow(prospect, true))}
                   {rest.length > 0 && (
-                    <div className="px-1 pt-1.5 text-[10.5px] font-medium uppercase tracking-[0.06em] text-[#6F6C85]">
+                    <div className="px-1 pt-1.5 text-[10.5px] font-medium uppercase tracking-[0.06em] text-[#9a9583]">
                       Later
                     </div>
                   )}

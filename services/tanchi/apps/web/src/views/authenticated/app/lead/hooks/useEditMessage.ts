@@ -17,13 +17,13 @@ const useEditMessage = ({ onSaved }: UseEditMessageProps) =>
           toast.error('This message was already sent — it can no longer be edited.');
           break;
         case MessageErrors.invalidBody:
-          toast.error('The message body cannot be empty.');
+          toast.error('消息正文不能为空。');
           break;
         case MessageErrors.invalidSubject:
-          toast.error('Subject is too long.');
+          toast.error('主题过长。');
           break;
         case MessageErrors.inexistingMessage:
-          toast.error('This message no longer exists.');
+          toast.error('该消息已不存在。');
           break;
         default:
           toast.error("Couldn't save the message, please try again.");
@@ -31,7 +31,7 @@ const useEditMessage = ({ onSaved }: UseEditMessageProps) =>
     },
     onSuccess: ({ returnedData }) => {
       onSaved(returnedData);
-      toast.success('Draft saved. Your edits train the AI over time.');
+      toast.success('草稿已保存，你的修改会持续训练 AI。');
     },
     promise: ({ id, dto }: EditMessagePayload) => editMessageAxios(id, dto),
   });
