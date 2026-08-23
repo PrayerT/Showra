@@ -9,8 +9,9 @@
 ## 业务域边界
 
 - `services/api`、`apps/admin_web`、`apps/showroom_web` 与 `apps/mobile_flutter` 属于 Showra Catalog。
-- `services/growth_api` 与 `apps/growth_web` 属于 Showra Growth。
-- 两个业务域是独立部署单元。Growth 不得导入 Catalog 领域模块、连接 Catalog 数据表或复用其内部 ORM 模型。
+- `services/growth_api` 与 `apps/growth_web` 属于 Showra Growth（**迁移中，自研轮询编排已废弃**）。
+- `services/tanchi` 属于新的获客运行时（tanchi，Growth 的从简替换，Bun/Hono/PostgreSQL/BullMQ）。
+- 三个业务域是独立部署单元。Growth/Tanchi 不得导入 Catalog 领域模块、连接 Catalog 数据表或复用其内部 ORM 模型。
 - 跨域数据只通过版本化 HTTP API 和 `packages/contracts` 中的稳定契约传递。
 - 可以共享基础 UI、类型契约、本地 PostgreSQL/Redis 实例和工程工具链。
 

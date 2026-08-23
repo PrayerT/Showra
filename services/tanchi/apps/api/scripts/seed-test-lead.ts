@@ -1,0 +1,70 @@
+import { closeDb, db } from "../src/db.ts";
+
+const SUBJECT = "Test Tanchi — SMTP send";
+const BODY =
+  "Hello,\n\nThis is a test email sent from Tanchi. If you receive this message, SMTP sending works end to end.\n\nSee you very soon,\nThe Tanchi agent";
+
+async function main(): Promise<void> {
+  try {
+    const orgs = await db<Array<{ id: string }>>`
+      SELECT id FROM organization ORDER BY created_at DESC LIMIT 1
+    `;
+    const org = orgs[0];
+    if (!org) {
+      console.error("No organization in the database — do the onboarding first.");
+      process.exit(1);
+    }
+    const organizationId = org.id;
+
+    const icps = await db<Array<{ id: string }>>`
+      SELECT id FROM icp WHERE organization_id = ${organizationId}
+      ORDER BY position ASC LIMIT 1
+    `;
+    const icpId = icps[0]?.id ?? null;
+
+    const companyId = Bun.randomUUIDv7();
+    await db`
+      INSERT INTO companies (id, organization_id, name, domain, website, sector, size, hq)
+      VALUES (${companyId}, ${organizationId}, 'Acme Test', 'example.com',
+              'https://example.com', 'SaaS', '1-10', 'Paris')
+    `;
+
+    const leadId = Bun.randomUUIDv7();
+    await db`
+      INSERT INTO leads (
+        id, organization_id, company_id, icp_id, first_name, last_name, role,
+        email, email_status, channel, stage, origin, hot, score, qualification,
+        source_provider
+      )
+      VALUES (
+        ${leadId}, ${organizationId}, ${companyId}, ${icpId}, 'Contact', 'Acme',
+        'CEO', 'contact@example.com', 'verified', 'email', 'identified', 'manual',
+        true, 90, 'A', 'manual'
+      )
+    `;
+
+    const messageId = Bun.randomUUIDv7();
+    await db`
+      INSERT INTO messages (
+        id, organization_id, lead_id, icp_id, channel, subject, body, status,
+        origin, angle_type, length_bucket
+      )
+      VALUES (
+        ${messageId}, ${organizationId}, ${leadId}, ${icpId}, 'email',
+        ${SUBJECT}, ${BODY}, 'draft', 'manual', 'curiosity', 'short'
+      )
+    `;
+
+    console.log(`✓ Prospect created: ${leadId}`);
+    console.log("  email    : contact@example.com");
+    console.log("  stage    : identified (draft ready)");
+    console.log(`  Send     : POST /api/v1/prospects/${leadId}/contact`);
+  } catch (err) {
+    console.error("Seed failed:", err);
+    process.exit(1);
+  } finally {
+    await closeDb();
+  }
+}
+
+main();

@@ -64,3 +64,6 @@ celerybeat-schedule*
 /showroom-home.png
 /showroom-home2.png
 /showroom-targeted-page.png
+
+# dsh MCP 运行时本地缓存（mcp-servers.patch.yml / skills）
+/.dsh/

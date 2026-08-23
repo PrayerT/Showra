@@ -1,4 +1,4 @@
-.PHONY: bootstrap api-dev worker seed test lint growth-bootstrap growth-dev growth-api-dev growth-worker growth-agent-worker growth-agent-worker-health growth-agent-worker-stop growth-agent-worker-recovery-check growth-company-worker growth-company-worker-health growth-company-worker-stop growth-live-research-worker growth-live-research-worker-health growth-db-init growth-mode-role-init growth-mode-isolation-check growth-slice5a-fresh-acceptance growth-slice5b-multitenant-acceptance growth-temporal-db-init growth-temporal-namespace-init growth-temporal-up growth-temporal-stop growth-migrate growth-migration-check growth-test growth-lint growth-web-check growth-infra-check growth-check growth-smoke growth-runtime-smoke growth-runtime-replay growth-runtime-check web-install web-dev-admin web-dev-growth web-dev-showroom infra-up infra-down
+.PHONY: bootstrap api-dev worker seed test lint growth-bootstrap growth-dev growth-api-dev growth-worker growth-agent-worker growth-agent-worker-health growth-agent-worker-stop growth-agent-worker-recovery-check growth-company-worker growth-company-worker-health growth-company-worker-stop growth-live-research-worker growth-live-research-worker-health growth-db-init growth-mode-role-init growth-mode-isolation-check growth-slice5a-fresh-acceptance growth-slice5b-multitenant-acceptance growth-temporal-db-init growth-temporal-namespace-init growth-temporal-up growth-temporal-stop growth-migrate growth-migration-check growth-test growth-lint growth-web-check growth-infra-check growth-check growth-smoke growth-runtime-smoke growth-runtime-replay growth-runtime-check tanchi-install tanchi-migrate tanchi-dev tanchi-api-dev tanchi-web-dev tanchi-seed tanchi-check web-install web-dev-admin web-dev-growth web-dev-showroom infra-up infra-down
 
 bootstrap:
 	uv sync --project services/api --all-groups
@@ -22,6 +22,12 @@ growth-dev:
 growth-api-dev:
 	cd services/growth_api && uv run uvicorn config.asgi:application --host 0.0.0.0 --port 8001 --reload
 
+# ─────────────────────────────────────────────────────────────
+# 旧 Growth 自研轮询编排 —— 已废弃（DEPRECATED）
+# 由 tanchi（services/tanchi）的 BullMQ 队列 + repeatable job 取代。
+# 以下 Temporal worker 长轮询 + Celery beat 周期调度仅保留作为历史参考，
+# 不再作为获客运行时使用；勿在新的业务链路中依赖。
+# ─────────────────────────────────────────────────────────────
 growth-worker:
 	cd services/growth_api && uv run celery -A config worker -B -l info
 
@@ -147,6 +153,31 @@ web-dev-growth:
 
 web-dev-showroom:
 	npm run dev:showroom
+
+# ─────────────────────────────────────────────────────────────
+# tanchi（新 Growth 替换，独立部署单元，Bun 技术栈）
+# 详见 services/tanchi/README-demo.md 与 services/tanchi/CLAUDE.md
+# ─────────────────────────────────────────────────────────────
+tanchi-install:
+	cd services/tanchi && bun install
+
+tanchi-migrate:
+	cd services/tanchi && bun run --filter @app/api migrate
+
+tanchi-dev:
+	cd services/tanchi && bun run dev
+
+tanchi-api-dev:
+	cd services/tanchi/apps/api && bun --env-file=../../.env src/index.ts
+
+tanchi-web-dev:
+	cd services/tanchi/apps/web && bun run dev
+
+tanchi-seed:
+	cd services/tanchi && python3 bridge/extract-seed.py && python3 bridge/seed-tanchi.py
+
+tanchi-check:
+	cd services/tanchi && bun run typecheck && bun run test
 
 infra-up:
 	docker compose -f infra/docker/compose.yaml up -d --wait postgres redis

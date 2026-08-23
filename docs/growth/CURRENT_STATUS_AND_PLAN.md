@@ -1,8 +1,18 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-20 14:00 CST（UTC+08:00）
+更新时间：2026-08-22 14:00 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
-范围：Showra Catalog、Showra Growth、首个粉末冶金甲方有限 Pilot
+范围：Showra Catalog、Showra Growth（→ tanchi 迁移中）、首个粉末冶金甲方有限 Pilot
+
+> ⚠️ **2026-08-22 重大方向变更：Growth 向 tanchi 迁移（见 `services/tanchi/README-demo.md`）**
+> 决定把 Showra Growth 以「从简」方式迁移到开源框架 [tanchi](https://github.com/tanchihq/tanchi)
+> （Bun/Hono/PostgreSQL/BullMQ，raw-SQL 无 ORM）。本地 Demo 已跑通：从 Catalog 读取真实产品图册
+> （粉末冶金内外转子组件）→ 映射进 tanchi `EngineOffer` → 配置市场+ICP → 企业发现/研究/外联草稿，
+> 界面可见 8 家真实候选企业、来源链接与企业研究、8 条可编辑草稿，全程无 SMTP 外发。
+> 因此**废弃此前自研的轮询编排**：Temporal worker 长轮询 + Celery beat 周期调度不再作为获客运行时，
+> 由 tanchi 的 BullMQ 队列 + repeatable job 取代（`Makefile` 中 `growth-*` 轮询目标已标记 DEPRECATED）。
+> 迁移边界：不迁移旧 Growth 数据、不接 Temporal/九角色、不做独立证据验证/评分门/预算门、
+> 不接回复/跟进/实验转正、禁止 SMTP 自动外发。
 
 本文件是后续开发续接的当前台账。历史里程碑的完整证据仍以对应 acceptance 文档和本地 artifacts 为准；
 本文件负责统一回答四个问题：已经完成什么、当前真实运行到哪里、还有什么没有完成、接下来按什么顺序

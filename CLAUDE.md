@@ -4,12 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 仓库概览
 
-Showra 是面向仓库现场的产品资产、专业图册和落地页平台（详见 `README.md`）。本仓库是 Monorepo，包含两个**独立部署单元**：
+Showra 是面向仓库现场的产品资产、专业图册和落地页平台（详见 `README.md`）。本仓库是 Monorepo，包含三个**独立部署单元**：
 
 - **Catalog**（产品事实真源）：`services/api`（Python 3.12 / Django 5 / DRF / Channels / Celery）、`apps/admin_web`（React+Vite）、`apps/showroom_web`（Next.js）、`apps/mobile_flutter`（Flutter 采集端）。数据库 `showra`。
-- **Growth**（产品组合自主增长）：`services/growth_api`（Python 3.12 / Django 5 / DRF / Celery / Temporal / PydanticAI）、`apps/growth_web`（React+Vite）。数据库 `showra_growth`。
+- **Growth**（产品组合自主增长，**迁移中**）：`services/growth_api`（Python 3.12 / Django 5 / DRF / Celery / Temporal / PydanticAI）、`apps/growth_web`（React+Vite）。数据库 `showra_growth`。自 2026-08-22 起其自研轮询编排（Temporal + Celery beat）已废弃，正被 tanchi 取代。
+- **Tanchi**（新 Growth 替换）：`services/tanchi`（Bun / Hono / PostgreSQL raw-SQL / Redis+BullMQ，AGPL-3.0 上游 fork）。数据库 `tanchi`。见 `services/tanchi/README-demo.md` 与 `services/tanchi/CLAUDE.md`。
 
-**Growth 不得导入 Catalog 的 Python 模块、连接其数据表或复用其 ORM 模型。** 跨域数据只通过版本化 HTTP API 和 `packages/contracts`（TS DTO/Schema/事件 Envelope）传递。共享的只有基础 UI、契约、本地 PostgreSQL/Redis/Temporal 与工程工具链。
+**Growth/Tanchi 不得导入 Catalog 的 Python 模块、连接其数据表或复用其 ORM 模型。** 跨域数据只通过版本化 HTTP API 和 `packages/contracts`（TS DTO/Schema/事件 Envelope）传递。共享的只有基础 UI、契约、本地 PostgreSQL/Redis/Temporal 与工程工具链。
 
 动手改任何模块前，先读根目录 `AGENTS.md`（详细业务约束，同时会被自动加载），并按领域读对应文档（见下方"文档地图"）。保留用户未提交或与当前任务无关的改动。
 
