@@ -24,6 +24,6 @@ USER bun
 ENV HOME=/home/bun
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD curl -fsS "http://127.0.0.1:${PORT:-3000}/" || exit 1
+  CMD bun -e 'const r = await fetch("http://127.0.0.1:3000/"); process.exit(r.ok ? 0 : 1)'
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["bun", "src/index.ts"]

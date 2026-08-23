@@ -294,7 +294,7 @@ services:
         condition: service_healthy
     restart: always
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/ || exit 1"]
+      test: ["CMD-SHELL", "bun -e 'const r = await fetch(\"http://127.0.0.1:3000/\"); process.exit(r.ok ? 0 : 1)'"]
       interval: 15s
       timeout: 5s
       retries: 20
