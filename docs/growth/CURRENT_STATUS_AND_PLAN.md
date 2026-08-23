@@ -92,7 +92,8 @@ AccountResearcher 自主搜索
   把深色玻璃改为与 Showra 一致的浅色（白卡片+灰边框+深色文字）。全量文案汉化（导航/阶段名/空状态/表单/
   auth/onboarding/相对时间），配色通过 index.css token 重定义 + 组件硬编码深色 hex/rgba 批量替换。已部署
   并云端验证：登录页→企业看板全中文、整体浅色、无深色残留、文字可读。提交 `9975fcb`/`b7a0352`/`59a4bed`。
-  主色暂保留 tanchi 的 indigo（#0501F0，紫蓝），是否改 Showra 蓝待甲方确认。
+  主色已按 Showra 设计系统（`design-system/showra/MASTER.md`，Industrial slate + stock green）把 tanchi 的
+  indigo 紫蓝（#0501F0）改为 Showra Accent/CTA 翠绿（#059669），文字/背景用 slate 中性色（提交 `e767b5f`）。
 
 - 2026-08-20（通用公开发现 V2 生产账本闭环完成，首轮真实结果为零候选）已把
   `live-account-discovery-query-v2` 从 Agent 冻结 QueryPlan 接到生产
