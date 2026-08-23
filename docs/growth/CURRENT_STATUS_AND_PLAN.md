@@ -65,8 +65,19 @@ AccountResearcher 自主搜索
    已手动经 OSS 云助手同步）；podman-compose 1.0.6 在 config-hash 变化时 recreation 会报 "name already in use"，
    需先 `podman rm -f` 再 `up -d`。二者建议在后续把 `--deploy` 补成「配置同步 + 干净重建」以保持可复现。
   ⑦ 未做：不接回复/跟进/实验转正、无 SMTP 自动外发（`SHOWRA_CATALOG_PRODUCT_SNAPSHOT_IDS` 为空，由 agent
-  运行时自主选品）；真实引擎运行（企业发现/研究/图册草稿）仍需登录 tanchi 界面创建市场+ICP 后触发，
-  本轮只证明运行时与 Catalog 集成已上线，不构成真实买家/发送证据。
+  运行时自主选品）。
+  ⑧ 云端真实引擎端到端已验证（2026-08-23）：临时放开 `DISABLE_SIGNUP` → `bridge/seed-cloud.py` 走公网 API
+  sign-up/complete → SQL 直改 market（`CN/江苏/zh/leads_per_day=10`）并直写 `organization_profile.product_data`
+  → `POST /engine/run` 触发一轮。结果 `engine_run=complete(10,10,10)`：发现 10 家真实国内企业（江苏恒力液压、
+  宁波圣龙、江苏泛亚微透、扬州保来得、南京东吴、无锡中鼎、湖南美湖、东睦新材等，region=江苏 命中），10 份
+  dossier（`dossier_facts` 带真实来源 URL），10 条中文个性化草稿，7 条挂定制图册（`catalog_ref` = showra
+  `/s/<token>`）；另 3 条草稿 subject 为「名称/域名核实」类（研究判定主体待核实，不推图册，属正常）。此轮
+  一并验证了 4 个云端未验点：DeepSeek Anthropic 兼容端点可调、DashScope 联网搜索可用、TS 版 Catalog 服务
+  签名 token 有效（`product-snapshots` 200）、`growth-product-catalogs` 201 出图册。期间发现并修复一处真实
+  缺口：`CatalogClient` 缺 `X-Forwarded-Proto: https` 头，内部 `http://catalog-api:8000` 被 Catalog 的
+  `SECURE_SSL_REDIRECT` 301 到 https 而报 `certificate verification error`（与 showroom-web 同款），修复后
+  图册创建成功（commit `7090cb6`）。全程 `provider_send=0 / customer_side_effect=0`，无真实外发；本结果证明
+  云端运行时与 Catalog 集成真实跑通，不构成真实买家/发送证据。
 
 - 2026-08-20（通用公开发现 V2 生产账本闭环完成，首轮真实结果为零候选）已把
   `live-account-discovery-query-v2` 从 Agent 冻结 QueryPlan 接到生产
