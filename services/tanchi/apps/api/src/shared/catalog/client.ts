@@ -61,6 +61,7 @@ export class CatalogClient {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${scopedToken(this.config, init.scopes)}`,
       "Content-Type": "application/json",
+      "X-Forwarded-Proto": "https",
     };
     if (init.method === "POST") {
       headers["Idempotency-Key"] = Bun.randomUUIDv7();
