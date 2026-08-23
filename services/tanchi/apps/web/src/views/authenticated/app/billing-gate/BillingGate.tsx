@@ -28,10 +28,10 @@ const BillingGate = ({ children }: Properties) => {
     <div className="flex h-full w-full items-center justify-center px-6">
       <div className="glass-card flex w-full max-w-md flex-col items-center gap-5 p-10 text-center">
         <div className="flex size-12 items-center justify-center rounded-full bg-black/[0.07]">
-          <CreditCard size={22} className="text-[#EDECF5]" />
+          <CreditCard size={22} className="text-[#1e1c17]" />
         </div>
         <div className="flex flex-col gap-2">
-          <h2 className="text-lg font-semibold text-[#EDECF5]">
+          <h2 className="text-lg font-semibold text-[#1e1c17]">
             {firstVisit ? 'Start your 14-day free trial' : '你的订阅已结束'}
           </h2>
           <p className="text-sm leading-relaxed text-[#6b6757]">

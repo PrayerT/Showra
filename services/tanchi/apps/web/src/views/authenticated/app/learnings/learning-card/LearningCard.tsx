@@ -15,7 +15,7 @@ const LearningCard = ({ learning }: LearningCardProps) => (
         {learning.points.map((point) => (
           <div
             key={point}
-            className="flex items-start gap-2.5 text-[13px] leading-snug text-[#D9D7E4]"
+            className="flex items-start gap-2.5 text-[13px] leading-snug text-[#1e1c17]"
           >
             <span className="bg-brand-400 mt-[7px] size-[5px] shrink-0 rounded-full" />
             {point}

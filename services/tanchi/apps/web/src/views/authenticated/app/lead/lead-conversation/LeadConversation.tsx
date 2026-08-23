@@ -144,7 +144,7 @@ const LeadConversation = ({
                     onChange={(event) => setSubject(event.target.value)}
                     placeholder="主题"
                     maxLength={SUBJECT_MAX_LENGTH}
-                    className="border-brand-600 mb-2 w-full rounded-xl border bg-[#faf9f5] p-[12px_16px] text-sm text-[#E7E6F0] outline-none"
+                    className="border-brand-600 mb-2 w-full rounded-xl border bg-[#faf9f5] p-[12px_16px] text-sm text-[#1e1c17] outline-none"
                     style={{ boxShadow: '0 0 0 3px rgba(5,150,105,0.16)' }}
                   />
                 )}
@@ -154,7 +154,7 @@ const LeadConversation = ({
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   maxLength={BODY_MAX_LENGTH}
-                  className="border-brand-600 min-h-[168px] w-full resize-none overflow-hidden rounded-xl border bg-[#faf9f5] p-[15px_16px] text-sm leading-relaxed text-[#E7E6F0] outline-none"
+                  className="border-brand-600 min-h-[168px] w-full resize-none overflow-hidden rounded-xl border bg-[#faf9f5] p-[15px_16px] text-sm leading-relaxed text-[#1e1c17] outline-none"
                   style={{ boxShadow: '0 0 0 3px rgba(5,150,105,0.16)' }}
                 />
                 <div className="mt-2 flex items-center gap-1.5 text-xs text-[#9a9583]">
@@ -188,7 +188,7 @@ const LeadConversation = ({
                 )}
                 <div
                   onClick={() => setEditing(true)}
-                  className="cursor-text whitespace-pre-wrap rounded-xl border border-black/8 bg-[#faf9f5] p-[15px_16px] text-sm leading-relaxed text-[#E7E6F0]"
+                  className="cursor-text whitespace-pre-wrap rounded-xl border border-black/8 bg-[#faf9f5] p-[15px_16px] text-sm leading-relaxed text-[#1e1c17]"
                 >
                   {draft}
                 </div>
@@ -259,7 +259,7 @@ const LeadConversation = ({
         {lead.stage === 'replied' && (
           <>
             {lead.reply && (
-              <div className="border-success mb-4 rounded-[10px] border border-black/8 border-l-2 bg-black/[0.03] p-[13px_15px] text-[13.5px] leading-relaxed text-[#D9D7E4]">
+              <div className="border-success mb-4 rounded-[10px] border border-black/8 border-l-2 bg-black/[0.03] p-[13px_15px] text-[13.5px] leading-relaxed text-[#1e1c17]">
                 {lead.reply}
               </div>
             )}

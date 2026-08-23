@@ -30,7 +30,7 @@ const LeadAttachMenu = ({ candidates, attachedLeadIds, onAttach }: LeadAttachMen
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-6 items-center gap-1 rounded-full border border-dashed border-black/15 px-2 text-[11.5px] text-[#9a9583] transition-colors hover:border-black/25 hover:text-white"
+        className="flex h-6 items-center gap-1 rounded-full border border-dashed border-black/15 px-2 text-[11.5px] text-[#9a9583] transition-colors hover:border-black/25 hover:text-[#1e1c17]"
       >
         <AtSign size={12} /> Add a lead
       </button>

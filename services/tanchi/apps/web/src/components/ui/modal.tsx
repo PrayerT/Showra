@@ -43,7 +43,7 @@ const Modal = ({ open, onClose, title, children }: ModalProps) => {
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="-mr-1 -mt-0.5 shrink-0 text-[#9a9583] transition-colors hover:text-white"
+            className="-mr-1 -mt-0.5 shrink-0 text-[#9a9583] transition-colors hover:text-[#1e1c17]"
           >
             <X size={18} />
           </button>

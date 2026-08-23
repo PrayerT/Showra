@@ -10,7 +10,7 @@ const components: Components = {
   ul: ({ children }) => <ul className="list-disc space-y-1 pl-5">{children}</ul>,
   ol: ({ children }) => <ol className="list-decimal space-y-1 pl-5">{children}</ol>,
   li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-  strong: ({ children }) => <strong className="font-semibold text-white">{children}</strong>,
+  strong: ({ children }) => <strong className="font-semibold text-[#1e1c17]">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,
   a: ({ href, children }) => (
     <a
@@ -23,13 +23,13 @@ const components: Components = {
     </a>
   ),
   h1: ({ children }) => (
-    <h1 className="text-[15px] font-semibold text-white">{children}</h1>
+    <h1 className="text-[15px] font-semibold text-[#1e1c17]">{children}</h1>
   ),
   h2: ({ children }) => (
-    <h2 className="text-[14px] font-semibold text-white">{children}</h2>
+    <h2 className="text-[14px] font-semibold text-[#1e1c17]">{children}</h2>
   ),
   h3: ({ children }) => (
-    <h3 className="text-[13.5px] font-semibold text-white">{children}</h3>
+    <h3 className="text-[13.5px] font-semibold text-[#1e1c17]">{children}</h3>
   ),
   blockquote: ({ children }) => (
     <blockquote className="border-l-2 border-black/15 pl-3 text-[#6b6757]">

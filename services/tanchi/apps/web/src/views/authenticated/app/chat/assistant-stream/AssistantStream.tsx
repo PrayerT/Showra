@@ -17,7 +17,7 @@ const AssistantStream = ({ actions, text }: AssistantStreamProps) => {
       <div className="bg-brand-600/[0.18] text-brand-300 mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg">
         <Sparkles size={14} />
       </div>
-      <div className="max-w-[80%] rounded-2xl border border-black/[0.07] bg-[#ffffff] px-[15px] py-2.5 text-[13.5px] leading-relaxed text-[#E7E6F0]">
+      <div className="max-w-[80%] rounded-2xl border border-black/[0.07] bg-[#ffffff] px-[15px] py-2.5 text-[13.5px] leading-relaxed text-[#1e1c17]">
         {actions.length > 0 && (
           <div className={cn('flex flex-col gap-1', done && 'mb-2')}>
             {actions.map((name, index) => (

@@ -10,7 +10,7 @@ const ShowraProductCard = ({ product }: ShowraProductCardProps) => {
       <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-sm font-medium text-white">{product.name}</p>
+            <p className="text-sm font-medium text-[#1e1c17]">{product.name}</p>
             {product.applicationScenarios.length > 0 && (
               <p className="mt-1 text-xs text-[#6b6757]">
                 {product.applicationScenarios.join(' / ')}
@@ -26,7 +26,7 @@ const ShowraProductCard = ({ product }: ShowraProductCardProps) => {
             </p>
             <ul className="flex flex-col gap-1">
               {product.sellingPoints.map((point) => (
-                <li key={point} className="text-[13px] text-[#E4E2F0]">
+                <li key={point} className="text-[13px] text-[#1e1c17]">
                   • {point}
                 </li>
               ))}
@@ -43,7 +43,7 @@ const ShowraProductCard = ({ product }: ShowraProductCardProps) => {
               {product.parameters.map((parameter) => (
                 <span
                   key={parameter.key}
-                  className="rounded-[8px] border border-black/[0.08] bg-black/[0.03] px-2.5 py-1 text-xs text-[#E4E2F0]"
+                  className="rounded-[8px] border border-black/[0.08] bg-black/[0.03] px-2.5 py-1 text-xs text-[#1e1c17]"
                 >
                   {parameter.key}: {parameter.value}
                 </span>

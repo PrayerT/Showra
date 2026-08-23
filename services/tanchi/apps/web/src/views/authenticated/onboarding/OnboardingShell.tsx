@@ -87,7 +87,7 @@ const OnboardingShell = ({
               <button
                 type="button"
                 onClick={onBack}
-                className="text-glass-soft flex items-center gap-1.5 text-[14px] font-medium transition-colors hover:text-white"
+                className="text-glass-soft flex items-center gap-1.5 text-[14px] font-medium transition-colors hover:text-[#1e1c17]"
               >
                 <ArrowLeft size={16} /> Back
               </button>

@@ -24,7 +24,7 @@ const CommandInput = ({
     <CommandPrimitive.Input
       data-slot="command-input"
       className={cn(
-        'flex h-10 w-full bg-transparent py-3 text-sm text-[#E7E5F2] outline-none placeholder:text-[#9a9583] disabled:cursor-not-allowed disabled:opacity-50',
+        'flex h-10 w-full bg-transparent py-3 text-sm text-[#1e1c17] outline-none placeholder:text-[#9a9583] disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}

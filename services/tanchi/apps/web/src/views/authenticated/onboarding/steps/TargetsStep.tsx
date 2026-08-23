@@ -35,7 +35,7 @@ const TargetsStep = ({ icps, maxIcps, onAdd, onRemove }: TargetsStepProps) => {
                 type="button"
                 onClick={() => onRemove(index)}
                 aria-label={`Remove ${icp.name}`}
-                className="hover:text-white"
+                className="hover:text-[#1e1c17]"
               >
                 <X size={13} />
               </button>

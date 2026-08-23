@@ -105,7 +105,7 @@ const AppSidebar = () => {
           type="button"
           onClick={signOut}
           title="退出"
-          className="flex p-1 text-[#9a9583] transition-colors hover:text-white"
+          className="flex p-1 text-[#9a9583] transition-colors hover:text-[#1e1c17]"
         >
           <LogOut size={16} />
         </button>

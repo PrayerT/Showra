@@ -24,7 +24,7 @@ const MessageBubble = ({ role, content, pending = false }: MessageBubbleProps) =
           'max-w-[80%] rounded-2xl px-[15px] py-2.5 text-[13.5px] leading-relaxed',
           isUser
             ? 'whitespace-pre-wrap bg-brand-600 text-white'
-            : 'border border-black/[0.07] bg-[#ffffff] text-[#E7E6F0]',
+            : 'border border-black/[0.07] bg-[#ffffff] text-[#1e1c17]',
         )}
       >
         {pending ? (

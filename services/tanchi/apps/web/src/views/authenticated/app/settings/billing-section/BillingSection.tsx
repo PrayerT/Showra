@@ -21,7 +21,7 @@ const UsageRow = ({ label, used, limit }: UsageRowProps) => {
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between text-[13px]">
         <span className="text-[#6b6757]">{label}</span>
-        <span className="text-[#EDECF5]">
+        <span className="text-[#1e1c17]">
           {limit === null ? `${used}` : `${used} / ${limit}`}
         </span>
       </div>
@@ -113,7 +113,7 @@ const BillingSection = () => {
               className={
                 billing.state === 'expired'
                   ? 'text-sm font-medium text-danger'
-                  : 'text-sm font-medium text-[#EDECF5]'
+                  : 'text-sm font-medium text-[#1e1c17]'
               }
             >
               {statusHeadline(billing)}
