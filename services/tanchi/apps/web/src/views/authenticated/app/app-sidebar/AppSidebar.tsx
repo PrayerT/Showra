@@ -6,7 +6,6 @@ import {
   History,
   LogOut,
   MessageSquare,
-  Server,
   Settings,
   type LucideIcon,
 } from 'lucide-react';
@@ -22,7 +21,6 @@ const NAV: ReadonlyArray<NavEntry> = [
   { to: '/app/messages', label: '草稿', icon: History },
   { to: '/app/learnings', label: '学习', icon: GraduationCap },
   { to: '/app/exclusions', label: '排除', icon: Ban },
-  { to: '/app/mailbox', label: '邮箱', icon: Server },
   { to: '/app/settings', label: '设置', icon: Settings },
 ];
 

@@ -1,10 +1,8 @@
 import { type ReactNode, useState } from 'react';
-import { type Control, useFormContext, useWatch } from 'react-hook-form';
-import { ChevronDown, ChevronRight, Sparkles, Trash2 } from 'lucide-react';
+import { type Control, useWatch } from 'react-hook-form';
+import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
 import { SelectNative } from '@/components/ui/select-native';
 import {
   FormControl,
@@ -12,59 +10,36 @@ import {
   FormItem,
   FormMessage,
 } from '@/components/ui/form';
-import CountrySelect from '@/components/country-select/CountrySelect';
-import {
-  countryFlag,
-  countryName,
-  defaultLanguageForCountry,
-} from '@/utils/countries';
-import SearchSendDaysEditor from '../search-send-days-editor/SearchSendDaysEditor';
-import FollowUpEditor from '../follow-up-editor/FollowUpEditor';
 import IcpEditor from '../icp-editor/IcpEditor';
-import { LANGUAGES, type SettingsFormValues } from '../utils';
+import { type SettingsFormValues } from '../utils';
 
 type MarketCardProps = Readonly<{
   control: Control<SettingsFormValues>;
   index: number;
   canRemove: boolean;
   onRemove: () => void;
-  onRegenerate: () => void;
-  isGenerating: boolean;
 }>;
 
 const FieldLabel = ({ children }: Readonly<{ children: ReactNode }>) => (
   <div className="mb-2 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">{children}</div>
 );
 
-const MarketCard = ({
-  control,
-  index,
-  canRemove,
-  onRemove,
-  onRegenerate,
-  isGenerating,
-}: MarketCardProps) => {
-  const { setValue, getValues } = useFormContext<SettingsFormValues>();
+const RUNS_PER_DAY = [1, 2, 3, 4] as const;
+
+const runTimesLabel = (runs: number): string => {
+  const times: Readonly<Record<number, string>> = {
+    1: '09:00',
+    2: '09:00、15:00',
+    3: '08:00、14:00、20:00',
+    4: '08:00、12:00、16:00、20:00',
+  };
+  return times[runs] ?? '';
+};
+
+const MarketCard = ({ control, index, canRemove, onRemove }: MarketCardProps) => {
   const [expanded, setExpanded] = useState(true);
   const name = useWatch({ control, name: `markets.${index}.name` });
-  const country = useWatch({ control, name: `markets.${index}.country` });
-
-  const handleCountryChange = (code: string) => {
-    setValue(`markets.${index}.country`, code, {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
-    setValue(`markets.${index}.outreachLanguage`, defaultLanguageForCountry(code), {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
-    if ((getValues(`markets.${index}.name`) ?? '') === '') {
-      setValue(`markets.${index}.name`, countryName(code), {
-        shouldDirty: true,
-        shouldValidate: true,
-      });
-    }
-  };
+  const runsPerDay = useWatch({ control, name: `markets.${index}.runsPerDay` });
 
   return (
     <div className="rounded-[18px] border border-black/[0.07] bg-[#ffffff]">
@@ -88,10 +63,6 @@ const MarketCard = ({
             </FormItem>
           )}
         />
-        <Badge variant="neutral" className="shrink-0 gap-1.5">
-          <span className="text-sm leading-none">{countryFlag(country ?? 'US')}</span>
-          {countryName(country ?? 'US')}
-        </Badge>
         {canRemove && (
           <Button
             type="button"
@@ -107,27 +78,20 @@ const MarketCard = ({
       </div>
 
       {expanded && (
-        <div className="flex flex-col gap-6 border-t border-black/[0.07] px-5 py-5">
+        <div className="flex flex-col gap-5 border-t border-black/[0.07] px-5 py-5">
           <div className="grid grid-cols-2 gap-5">
             <div>
-              <FieldLabel>国家</FieldLabel>
-              <CountrySelect value={country ?? 'US'} onChange={handleCountryChange} />
-            </div>
-            <div>
-              <FieldLabel>Candidate companies / run</FieldLabel>
+              <FieldLabel>地区范围</FieldLabel>
               <FormField
                 control={control}
-                name={`markets.${index}.leadsPerDay`}
+                name={`markets.${index}.region`}
                 render={({ field }) => (
                   <FormItem>
                     <FormControl>
                       <Input
-                        type="number"
-                        min={1}
-                        max={200}
-                        className="h-11 w-28"
-                        value={field.value}
-                        onChange={(event) => field.onChange(event.target.valueAsNumber)}
+                        className="h-11 max-w-xs"
+                        placeholder="如 江苏、长三角、全国"
+                        {...field}
                       />
                     </FormControl>
                     <FormMessage />
@@ -135,104 +99,62 @@ const MarketCard = ({
                 )}
               />
             </div>
-          </div>
-
-          <div>
-            <FieldLabel>地区范围</FieldLabel>
-            <FormField
-              control={control}
-              name={`markets.${index}.region`}
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Input
-                      className="h-11 max-w-xs"
-                      placeholder="e.g. 江苏, 长三角, 全国, 海外"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </div>
-
-          <div>
-            <FieldLabel>外联语言</FieldLabel>
-            <FormField
-              control={control}
-              name={`markets.${index}.outreachLanguage`}
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <SelectNative className="max-w-xs" {...field}>
-                      {LANGUAGES.map((entry) => (
-                        <option key={entry.code} value={entry.code}>
-                          {entry.label}
-                        </option>
-                      ))}
-                    </SelectNative>
-                  </FormControl>
-                  <p className="mt-1.5 text-xs text-[#9a9583]">
-                    Auto-set from the country. Change it for multilingual markets
-                    or when targeting a different language.
-                  </p>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </div>
-
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <FieldLabel>该市场的公司介绍</FieldLabel>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                isLoading={isGenerating}
-                onClick={onRegenerate}
-              >
-                {!isGenerating && <Sparkles size={13} />}
-                Regenerate
-              </Button>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <FieldLabel>每天企业数</FieldLabel>
+                <FormField
+                  control={control}
+                  name={`markets.${index}.leadsPerDay`}
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormControl>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={200}
+                          className="h-11"
+                          value={field.value}
+                          onChange={(event) => field.onChange(event.target.valueAsNumber)}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+              <div>
+                <FieldLabel>每天运行次数</FieldLabel>
+                <FormField
+                  control={control}
+                  name={`markets.${index}.runsPerDay`}
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormControl>
+                        <SelectNative
+                          className="h-11"
+                          value={String(field.value)}
+                          onChange={(event) => field.onChange(Number(event.target.value))}
+                        >
+                          {RUNS_PER_DAY.map((n) => (
+                            <option key={n} value={n}>
+                              {n} 次
+                            </option>
+                          ))}
+                        </SelectNative>
+                      </FormControl>
+                      <p className="mt-1.5 text-xs text-[#9a9583]">
+                        {runTimesLabel(Number(runsPerDay ?? 1))}
+                      </p>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
             </div>
-            <FormField
-              control={control}
-              name={`markets.${index}.companyProfile`}
-              render={({ field }) => (
-                <FormItem>
-                  <FormControl>
-                    <Textarea
-                      rows={5}
-                      placeholder="How you position for this market (language, value props, tone)…"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
           </div>
 
           <div>
-            <FieldLabel>搜索与发送日</FieldLabel>
-            <SearchSendDaysEditor
-              control={control}
-              name={`markets.${index}.followUp.excludedWeekdays`}
-            />
-          </div>
-
-          <div>
-            <FieldLabel>跟进节奏</FieldLabel>
-            <FollowUpEditor
-              control={control}
-              name={`markets.${index}.followUp.intervals`}
-            />
-          </div>
-
-          <div>
-            <FieldLabel>Ideal clients{name === '' ? '' : ` — ${name}`}</FieldLabel>
+            <FieldLabel>目标客户{name === '' ? '' : ` — ${name}`}</FieldLabel>
             <IcpEditor control={control} marketIndex={index} />
           </div>
         </div>

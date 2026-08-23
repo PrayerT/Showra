@@ -1,31 +1,19 @@
-import { useRef, useState } from 'react';
-import { useForm, useFieldArray, useWatch } from 'react-hook-form';
+import { useState } from 'react';
+import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Plus, TriangleAlert } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { AppScreen } from '../AppScreen';
 import { AppError, AppLoader } from '@/components/AsyncState';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form';
-import SettingsSection from './settings-section/SettingsSection';
-import BillingSection from './billing-section/BillingSection';
+import { Form } from '@/components/ui/form';
 import MarketCard from './market-card/MarketCard';
 import ShowraProductCard from './showra-product/ShowraProductCard';
 import { type ShowraProduct } from '@/api/settings/entities/settings.entities';
 import useRetrieveSettings from './hooks/useRetrieveSettings';
 import useUpdateSettings from './hooks/useUpdateSettings';
-import useGenerateProfile from './hooks/useGenerateProfile';
 import {
   DEFAULT_SETTINGS,
   EMPTY_MARKET,
-  learningDilutionWarning,
   settingsSchema,
   toFormValues,
   type SettingsFormValues,
@@ -38,11 +26,6 @@ const Settings = () => {
     defaultValues: DEFAULT_SETTINGS,
   });
   const markets = useFieldArray({ control: form.control, name: 'markets' });
-  const watchedMarkets = useWatch({ control: form.control, name: 'markets' });
-  const dilutionWarning = learningDilutionWarning(watchedMarkets ?? []);
-
-  const regenerateTarget = useRef<number | null>(null);
-  const [regeneratingIndex, setRegeneratingIndex] = useState<number | null>(null);
   const [product, setProduct] = useState<ShowraProduct>({
     name: '',
     sellingPoints: [],
@@ -60,23 +43,6 @@ const Settings = () => {
   const { onFetch: save, isLoading: saving } = useUpdateSettings({
     onSaved: (data) => form.reset(toFormValues(data)),
   });
-  const { onFetch: generate, isLoading: generating } = useGenerateProfile({
-    onGenerated: (companyProfile) => {
-      const target = regenerateTarget.current;
-      if (target === null) return;
-      form.setValue(`markets.${target}.companyProfile`, companyProfile, {
-        shouldDirty: true,
-        shouldValidate: true,
-      });
-      setRegeneratingIndex(null);
-    },
-  });
-
-  const handleRegenerate = (index: number) => {
-    regenerateTarget.current = index;
-    setRegeneratingIndex(index);
-    generate();
-  };
 
   if (status === 'loading') {
     return (
@@ -103,7 +69,7 @@ const Settings = () => {
           >
             <div className="flex items-center justify-between">
               <p className="text-sm text-[#6b6757]">
-                What the agent knows about you and who it writes to.
+                定义产品、市场和目标客户，引擎据此自动发现企业与起草外联。
               </p>
               <Button
                 type="submit"
@@ -111,97 +77,23 @@ const Settings = () => {
                 isLoading={saving}
                 disabled={!form.formState.isValid}
               >
-                Save
+                保存
               </Button>
             </div>
-
-            <SettingsSection title="公司">
-              <div className="flex flex-col gap-3.5">
-                <FormField
-                  control={form.control}
-                  name="company.name"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>公司名称</FormLabel>
-                      <FormControl>
-                        <Input {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="company.website"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>网站</FormLabel>
-                      <FormControl>
-                        <Input placeholder="https://" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-            </SettingsSection>
-
-            <SettingsSection title="资源">
-              <div className="flex flex-col gap-3.5">
-                <FormField
-                  control={form.control}
-                  name="resources.productPageUrl"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>产品页</FormLabel>
-                      <FormControl>
-                        <Input placeholder="https://" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="resources.salesDeckUrl"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>销售资料</FormLabel>
-                      <FormControl>
-                        <Input placeholder="添加链接" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-            </SettingsSection>
 
             <ShowraProductCard product={product} />
 
             <div className="mt-2 flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-medium text-white">市场</h2>
-                <p className="text-xs text-[#9a9583]">
-                  One market per language / positioning. Each learns on its own.
-                </p>
-              </div>
+              <h2 className="text-sm font-medium text-[#1e1c17]">市场</h2>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => markets.append(EMPTY_MARKET)}
               >
-                <Plus size={14} /> Add a market
+                <Plus size={14} /> 添加市场
               </Button>
             </div>
-
-            {dilutionWarning !== null && (
-              <div className="text-warn flex items-start gap-2.5 rounded-[14px] border border-[rgba(251,191,119,0.25)] bg-[rgba(251,191,119,0.08)] p-3.5 text-[13px]">
-                <TriangleAlert size={16} className="mt-0.5 shrink-0" />
-                <span>{dilutionWarning}</span>
-              </div>
-            )}
 
             <div className="flex flex-col gap-3.5">
               {markets.fields.map((item, index) => (
@@ -211,16 +103,11 @@ const Settings = () => {
                   index={index}
                   canRemove={markets.fields.length > 1}
                   onRemove={() => markets.remove(index)}
-                  onRegenerate={() => handleRegenerate(index)}
-                  isGenerating={generating && regeneratingIndex === index}
                 />
               ))}
             </div>
           </form>
         </Form>
-        <div className="mx-auto mt-4 flex max-w-[720px] flex-col gap-4 pb-7">
-          <BillingSection />
-        </div>
       </div>
     </AppScreen>
   );

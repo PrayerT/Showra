@@ -19,6 +19,7 @@ const marketSchema = z.object({
   outreachLanguage: z.string().min(2).max(10),
   companyProfile: z.string().max(5000),
   leadsPerDay: z.number('请输入数字。').int().min(1).max(200),
+  runsPerDay: z.number('请输入数字。').int().min(1).max(4),
   followUp: z.object({
     intervals: z
       .array(z.number('请输入天数。').int().min(1).max(60))
@@ -63,6 +64,7 @@ export const EMPTY_MARKET: SettingsFormValues['markets'][number] = {
   outreachLanguage: 'en',
   companyProfile: '',
   leadsPerDay: 15,
+  runsPerDay: 1,
   followUp: { intervals: [3, 4], excludedWeekdays: [6, 0] },
   icps: [EMPTY_ICP],
 };
@@ -97,6 +99,7 @@ export const toFormValues = (data: SettingsDto): SettingsFormValues => ({
     outreachLanguage: market.outreachLanguage,
     companyProfile: market.companyProfile,
     leadsPerDay: market.leadsPerDay,
+    runsPerDay: market.runsPerDay,
     followUp: {
       intervals: [...market.followUp.intervals],
       excludedWeekdays: [...market.followUp.excludedWeekdays],

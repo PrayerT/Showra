@@ -65,7 +65,7 @@ const IcpEditor = ({ control, marketIndex }: IcpEditorProps) => {
               render={({ field }) => (
                 <FormItem>
                   <FormControl>
-                    <Input className="h-[38px]" placeholder="Archetype (optional)" {...field} />
+                    <Input className="h-[38px]" placeholder="原型（可选）" {...field} />
                   </FormControl>
                 </FormItem>
               )}
@@ -88,7 +88,7 @@ const IcpEditor = ({ control, marketIndex }: IcpEditorProps) => {
               render={({ field }) => (
                 <FormItem>
                   <FormControl>
-                    <Textarea rows={2} placeholder="Perceived value (optional)" {...field} />
+                    <Textarea rows={2} placeholder="价值主张（可选）" {...field} />
                   </FormControl>
                 </FormItem>
               )}
@@ -99,7 +99,7 @@ const IcpEditor = ({ control, marketIndex }: IcpEditorProps) => {
               render={({ field }) => (
                 <FormItem>
                   <FormControl>
-                    <Input className="h-[38px]" placeholder="Angle (optional)" {...field} />
+                    <Input className="h-[38px]" placeholder="切入角度（可选）" {...field} />
                   </FormControl>
                 </FormItem>
               )}
@@ -110,7 +110,7 @@ const IcpEditor = ({ control, marketIndex }: IcpEditorProps) => {
               render={({ field }) => (
                 <FormItem>
                   <FormControl>
-                    <Textarea rows={2} placeholder="Golden rule (optional)" {...field} />
+                    <Textarea rows={2} placeholder="黄金法则（可选）" {...field} />
                   </FormControl>
                 </FormItem>
               )}
@@ -124,7 +124,7 @@ const IcpEditor = ({ control, marketIndex }: IcpEditorProps) => {
           className="h-[42px] border-dashed"
           onClick={() => append(EMPTY_ICP)}
         >
-          <Plus size={15} /> Add a profile
+          <Plus size={15} /> 添加画像
         </Button>
       )}
     </div>

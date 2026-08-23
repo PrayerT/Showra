@@ -21,6 +21,7 @@ export type SettingsMarket = Readonly<{
   outreachLanguage: string;
   companyProfile: string;
   leadsPerDay: number;
+  runsPerDay: number;
   followUp: SettingsFollowUp;
   icps: ReadonlyArray<SettingsIcp>;
 }>;
