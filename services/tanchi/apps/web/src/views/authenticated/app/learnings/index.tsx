@@ -41,8 +41,7 @@ const Learnings = () => {
       <div className="h-full overflow-y-auto px-[30px] py-7">
         <div className="mx-auto max-w-[780px]">
           <p className="mb-5 text-sm leading-relaxed text-[#6b6757]">
-            What the agent observes about your prospects, summarized plainly. Nothing to
-            tune — this refines the next messages.
+            Agent 对目标企业的观察，用大白话总结。无需手动调整——它会自动优化下一条消息。
           </p>
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
             {learnings.map((learning) => (

@@ -8,7 +8,7 @@ const LearningCard = ({ learning }: LearningCardProps) => (
       {learning.icp}
     </div>
     <div className="mb-3.5 text-[15px] font-medium tracking-tighter text-[#1e1c17]">
-      What works right now
+      当前有效的方式
     </div>
     {learning.points.length > 0 ? (
       <div className="flex flex-col gap-2.5">
