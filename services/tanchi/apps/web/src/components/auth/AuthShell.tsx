@@ -39,7 +39,7 @@ const AuthShell = ({
               className="flex size-[42px] items-center justify-center rounded-xl bg-white"
               style={{
                 boxShadow:
-                  '0 6px 14px -8px rgba(15,15,35,0.5), inset 0 1px 1px rgba(255,255,255,0.9)',
+                  '0 6px 14px -8px rgba(30,28,23,0.12), inset 0 1px 1px rgba(255,255,255,0.9)',
               }}
             >
               {glyph}

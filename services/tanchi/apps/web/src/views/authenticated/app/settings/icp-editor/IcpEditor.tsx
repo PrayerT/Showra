@@ -29,7 +29,7 @@ const IcpEditor = ({ control, marketIndex }: IcpEditorProps) => {
       {fields.map((item, index) => (
         <div
           key={item.id}
-          className="rounded-xl border border-black/10 bg-[rgba(10,10,31,0.5)] p-[15px]"
+          className="rounded-xl border border-black/10 bg-[rgba(0,0,0,0.04)] p-[15px]"
         >
           <div className="mb-3 flex items-center gap-2.5">
             <span className="bg-brand-600/[0.22] text-brand-300 flex size-[22px] shrink-0 items-center justify-center rounded-md text-[11px] font-medium">
