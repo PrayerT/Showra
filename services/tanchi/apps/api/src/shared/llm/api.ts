@@ -252,6 +252,7 @@ export class AnthropicApiProvider implements LlmProvider {
     const message = await this.getClient().messages.create({
       model: input.model ?? this.model,
       max_tokens: input.maxTokens ?? GENERATE_MAX_TOKENS,
+      thinking: { type: "disabled" },
       ...(input.temperature !== undefined && {
         temperature: input.temperature,
       }),
@@ -290,6 +291,7 @@ export class AnthropicApiProvider implements LlmProvider {
     const stream = this.getClient().messages.stream({
       model: input.model ?? this.model,
       max_tokens: input.maxTokens ?? GENERATE_MAX_TOKENS,
+      thinking: { type: "disabled" },
       ...(input.temperature !== undefined && {
         temperature: input.temperature,
       }),
@@ -323,6 +325,7 @@ export class AnthropicApiProvider implements LlmProvider {
       const stream = this.getClient().messages.stream({
         model: input.model ?? this.model,
         max_tokens: input.maxTokens ?? GENERATE_MAX_TOKENS,
+        thinking: { type: "disabled" },
         ...(input.temperature !== undefined && {
           temperature: input.temperature,
         }),
