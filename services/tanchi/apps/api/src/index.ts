@@ -21,7 +21,7 @@ import { chatRouter } from "./modules/chat/chat.module.ts";
 import { billingRouter } from "./modules/billing/billing.module.ts";
 import { closeQueues } from "@shared/queue";
 import { closeRateLimit, rateLimit } from "@shared/ratelimit";
-import { env, isEmailVerificationRequired } from "./env.ts";
+import { env, extraTrustedOrigins, isEmailVerificationRequired } from "./env.ts";
 
 const HTTP_INTERNAL_SERVER_ERROR = 500;
 const AUTH_RATE_WINDOW_SECONDS = 900;
@@ -34,7 +34,7 @@ app.use("*", logger());
 app.use(
   "*",
   cors({
-    origin: [env.APP_URL],
+    origin: [...extraTrustedOrigins, env.APP_URL],
     credentials: true,
   })
 );

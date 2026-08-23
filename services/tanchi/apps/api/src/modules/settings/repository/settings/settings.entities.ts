@@ -18,6 +18,7 @@ type PgMarket = Readonly<{
   outreach_language: string;
   company_profile: string;
   leads_per_day: number;
+  runs_per_day: number;
   follow_up_intervals: ReadonlyArray<number>;
   excluded_weekdays: ReadonlyArray<number>;
   position: number;
@@ -58,6 +59,7 @@ type MarketInput = Readonly<{
   followUpIntervals: ReadonlyArray<number>;
   excludedWeekdays: ReadonlyArray<number>;
   leadsPerDay: number;
+  runsPerDay: number;
   icps: ReadonlyArray<IcpInput>;
 }>;
 

@@ -12,7 +12,18 @@ export const EXPLORATION_RATE = 0.3;
 export const PROFILER_FETCH_TIMEOUT_MS = 15000;
 
 export const ENGINE_QUEUE_NAME = "engine-nightly";
-export const ENGINE_NIGHTLY_CRON = "0 2 * * *";
+export const ENGINE_TICK_CRON = "0 * * * *";
+
+export const MAX_RUNS_PER_DAY = 4;
+
+export const DEFAULT_RUN_TIMES: ReadonlyArray<number> = [9];
+
+export const RUN_TIMES_BY_FREQUENCY: Readonly<Record<number, ReadonlyArray<number>>> = {
+  1: [9],
+  2: [9, 15],
+  3: [8, 14, 20],
+  4: [8, 12, 16, 20],
+};
 
 export const ENGINE_RATE_LIMIT_WINDOW_SECONDS = 3600;
 export const ENGINE_RUN_RATE_LIMIT = 20;

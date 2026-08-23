@@ -11,9 +11,11 @@ import {
   MAX_ICPS,
   MAX_LEADS_PER_DAY,
   MAX_MARKET_NAME_LENGTH,
+  MAX_RUNS_PER_DAY,
   MAX_MARKETS,
   MAX_URL_LENGTH,
   MIN_LEADS_PER_DAY,
+  MIN_RUNS_PER_DAY,
 } from "../../settings.constants.ts";
 
 const websiteSchema = z
@@ -122,6 +124,15 @@ const marketSchema = z.object({
     })
     .max(MAX_LEADS_PER_DAY, {
       message: UpdateSettingsErrors.invalidLeadsPerDay,
+    }),
+  runsPerDay: z
+    .number({ error: UpdateSettingsErrors.invalidRunsPerDay })
+    .int({ message: UpdateSettingsErrors.invalidRunsPerDay })
+    .min(MIN_RUNS_PER_DAY, {
+      message: UpdateSettingsErrors.invalidRunsPerDay,
+    })
+    .max(MAX_RUNS_PER_DAY, {
+      message: UpdateSettingsErrors.invalidRunsPerDay,
     }),
   icps: z
     .array(icpSchema, { error: UpdateSettingsErrors.invalidIcp })

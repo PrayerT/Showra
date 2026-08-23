@@ -48,6 +48,7 @@ export class SettingsService {
           followUpIntervals: market.followUp.intervals,
           excludedWeekdays: market.followUp.excludedWeekdays,
           leadsPerDay: market.leadsPerDay,
+          runsPerDay: market.runsPerDay,
           icps: market.icps.map((icp) => ({
             id: icp.id,
             name: icp.name,

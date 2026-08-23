@@ -88,6 +88,7 @@ export class SettingsPostgres {
       outreach_language: source.outreachLanguage,
       company_profile: source.companyProfile,
       leads_per_day: source.leadsPerDay,
+      runs_per_day: source.runsPerDay,
       follow_up_intervals: [...source.followUpIntervals],
       excluded_weekdays: [...source.excludedWeekdays],
       position,
@@ -158,6 +159,7 @@ export class SettingsPostgres {
             "outreach_language",
             "company_profile",
             "leads_per_day",
+            "runs_per_day",
             "follow_up_intervals",
             "excluded_weekdays",
             "position"
@@ -169,6 +171,7 @@ export class SettingsPostgres {
             outreach_language = EXCLUDED.outreach_language,
             company_profile = EXCLUDED.company_profile,
             leads_per_day = EXCLUDED.leads_per_day,
+            runs_per_day = EXCLUDED.runs_per_day,
             follow_up_intervals = EXCLUDED.follow_up_intervals,
             excluded_weekdays = EXCLUDED.excluded_weekdays,
             position = EXCLUDED.position

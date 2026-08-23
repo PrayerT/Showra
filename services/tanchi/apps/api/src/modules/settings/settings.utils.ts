@@ -35,6 +35,7 @@ function convertPgMarketToSettingsMarketDto(
       excludedWeekdays: market.excluded_weekdays,
     },
     leadsPerDay: market.leads_per_day,
+    runsPerDay: market.runs_per_day,
     icps: icps.map(convertPgIcpToSettingsIcpDto),
   };
 }

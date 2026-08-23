@@ -48,6 +48,10 @@ export class EngineRepository {
     return this.enginePostgres.getAllOrganizationIds();
   }
 
+  getOrganizationsDueForRun(hour: number): Promise<ReadonlyArray<string>> {
+    return this.enginePostgres.getOrganizationsDueForRun(hour);
+  }
+
   getIcpsByOrganization(
     organizationId: string
   ): Promise<ReadonlyArray<PgEngineIcp>> {

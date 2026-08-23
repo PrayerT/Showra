@@ -1,5 +1,9 @@
 import type { DbClient } from "@shared/db";
 import { ARRAY, throwSanitizeError } from "@shared/utils";
+import {
+  DEFAULT_RUN_TIMES,
+  RUN_TIMES_BY_FREQUENCY,
+} from "../../engine.constants.ts";
 import type {
   CreateCompanyInput,
   CreateLeadInput,
@@ -123,6 +127,29 @@ export class EnginePostgres {
         SELECT id FROM organization
       `;
       return result.map((row) => row.id);
+    } catch (error) {
+      return throwSanitizeError(error);
+    }
+  }
+
+  async getOrganizationsDueForRun(
+    hour: number
+  ): Promise<ReadonlyArray<string>> {
+    try {
+      const result = await this.db<
+        ReadonlyArray<Readonly<{ organization_id: string; runs_per_day: number }>>
+      >`
+        SELECT organization_id, MAX(runs_per_day) AS runs_per_day
+        FROM market
+        GROUP BY organization_id
+      `;
+      return result
+        .filter((row) =>
+          (RUN_TIMES_BY_FREQUENCY[row.runs_per_day] ?? DEFAULT_RUN_TIMES).includes(
+            hour
+          )
+        )
+        .map((row) => row.organization_id);
     } catch (error) {
       return throwSanitizeError(error);
     }

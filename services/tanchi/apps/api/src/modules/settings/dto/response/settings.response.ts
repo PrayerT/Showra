@@ -20,6 +20,7 @@ export type SettingsMarketDto = Readonly<{
     excludedWeekdays: ReadonlyArray<number>;
   }>;
   leadsPerDay: number;
+  runsPerDay: number;
   icps: ReadonlyArray<SettingsIcpDto>;
 }>;
 

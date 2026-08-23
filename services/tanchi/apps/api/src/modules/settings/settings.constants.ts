@@ -19,5 +19,9 @@ export const DEFAULT_LEADS_PER_DAY = 15;
 export const MIN_LEADS_PER_DAY = 1;
 export const MAX_LEADS_PER_DAY = 200;
 
+export const DEFAULT_RUNS_PER_DAY = 1;
+export const MIN_RUNS_PER_DAY = 1;
+export const MAX_RUNS_PER_DAY = 4;
+
 export const GENERATE_PROFILE_RATE_LIMIT_WINDOW_SECONDS = 3600;
 export const GENERATE_PROFILE_RATE_LIMIT = 30;

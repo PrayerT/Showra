@@ -6,6 +6,7 @@ import { captureEvent } from "@shared/analytics";
 import { db } from "../../db.ts";
 import {
   env,
+  extraTrustedOrigins,
   isBillingEnabled,
   isDevelopment,
   isEmailVerificationRequired,
@@ -141,7 +142,7 @@ export const auth = betterAuth({
   baseURL: env.AUTH_BASE_URL,
   basePath: "/api/v1/auth",
   secret: env.AUTH_SECRET,
-  trustedOrigins: [env.APP_URL],
+  trustedOrigins: [...extraTrustedOrigins, env.APP_URL],
   database: postgresAdapter(db),
   emailAndPassword: {
     enabled: true,

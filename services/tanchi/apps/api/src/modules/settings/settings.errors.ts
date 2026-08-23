@@ -11,6 +11,7 @@ export enum UpdateSettingsErrors {
   invalidCompanyProfile = "invalidCompanyProfile",
   invalidFollowUp = "invalidFollowUp",
   invalidLeadsPerDay = "invalidLeadsPerDay",
+  invalidRunsPerDay = "invalidRunsPerDay",
   invalidMarket = "invalidMarket",
   tooManyMarkets = "tooManyMarkets",
   invalidIcp = "invalidIcp",

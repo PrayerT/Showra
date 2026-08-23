@@ -41,6 +41,7 @@ const envSchema = z.object({
   SHOWRA_CATALOG_ORGANIZATION_ID: z.string().optional(),
   SHOWRA_PUBLIC_ORIGIN: z.string().min(1).default("https://showra.yisuitec.com"),
   SHOWRA_CATALOG_PRODUCT_SNAPSHOT_IDS: z.string().optional(),
+  EXTRA_TRUSTED_ORIGINS: z.string().default(""),
 
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
   TRUSTED_PROXY_COUNT: z.coerce.number().int().min(0).default(0),
@@ -76,6 +77,11 @@ export type Env = z.infer<typeof envSchema>;
 export const ENV_KEYS: ReadonlyArray<string> = Object.keys(envSchema.shape);
 
 export const env: Env = envSchema.parse(process.env);
+
+export const extraTrustedOrigins: ReadonlyArray<string> =
+  env.EXTRA_TRUSTED_ORIGINS.split(",")
+    .map((origin) => origin.trim())
+    .filter((origin) => origin !== "");
 
 export const isDevelopment = env.NODE_ENV === "development";
 export const isBillingEnabled = env.BILLING_ENABLED === "true";
