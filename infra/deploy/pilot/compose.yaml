@@ -287,6 +287,8 @@ services:
       BILLING_ENABLED: "false"
       REQUIRE_EMAIL_VERIFICATION: "false"
       DISABLE_SIGNUP: "true"
+      EXTRA_TRUSTED_ORIGINS: ${EXTRA_TRUSTED_ORIGINS:-}
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
     depends_on:
       catalog-redis:
         condition: service_healthy

@@ -39,8 +39,8 @@ showra-api.yisuitec.com {
 showra-growth.yisuitec.com {
 	import security_headers
 
-	handle /api/v1/growth/* {
-		reverse_proxy growth-api:8001
+	handle /api/v1/* {
+		reverse_proxy tanchi-api:3000
 	}
 
 	handle {
