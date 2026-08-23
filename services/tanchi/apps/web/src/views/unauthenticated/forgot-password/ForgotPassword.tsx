@@ -34,7 +34,7 @@ const ForgotPassword = () => {
       title="忘记密码"
       subtitle="输入邮箱，我们会发送重置链接。"
       footerText="Remembered it?"
-      footerLinkLabel="Sign in"
+      footerLinkLabel="登录"
       footerTo="/sign-in"
     >
       {submitted ? (

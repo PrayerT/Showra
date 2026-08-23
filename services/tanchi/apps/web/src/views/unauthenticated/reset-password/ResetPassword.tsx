@@ -39,7 +39,7 @@ const ResetPassword = () => {
       title="重置密码"
       subtitle="为你的账号设置新密码。"
       footerText="Remembered it?"
-      footerLinkLabel="Sign in"
+      footerLinkLabel="登录"
       footerTo="/sign-in"
     >
       {token === null ? (

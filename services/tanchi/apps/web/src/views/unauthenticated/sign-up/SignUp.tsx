@@ -45,8 +45,8 @@ const SignUp = () => {
       glyph={<UserPlus size={17} className="text-ink" strokeWidth={1.7} />}
       title="创建账号"
       subtitle="几分钟完成获客设置。"
-      footerText="Already have an account?"
-      footerLinkLabel="Sign in"
+      footerText="已有账号？"
+      footerLinkLabel="登录"
       footerTo="/sign-in"
     >
       <Form {...form}>

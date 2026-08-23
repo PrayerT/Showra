@@ -28,7 +28,7 @@ const useSignUp = () => {
           toast.error('公司名称无效。');
           break;
         case SignUpErrors.signupDisabled:
-          toast.error('Sign-ups are disabled on this instance.');
+          toast.error('该实例已禁用注册。');
           break;
         default:
           toast.error('出错了，请稍后重试。');

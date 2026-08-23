@@ -74,9 +74,7 @@ const AuthShell = ({
           </div>
         </div>
 
-        <div className="text-ink-faint mt-5 text-center text-xs tracking-tight">
-          Tanchi · autonomous prospecting
-        </div>
+        <div className="text-ink-faint mt-5 text-center text-xs tracking-tight">Showra 获客 · 自主获客</div>
       </div>
     </div>
   </div>

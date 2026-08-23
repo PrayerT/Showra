@@ -31,10 +31,10 @@ const SignIn = () => {
   return (
     <AuthShell
       glyph={<LogIn size={17} className="text-ink" strokeWidth={1.7} />}
-      title="Sign in"
-      subtitle="Your prospect queue is waiting."
-      footerText="No account yet?"
-      footerLinkLabel="Create one"
+      title="登录"
+      subtitle="你的企业队列正在等待。"
+      footerText="还没有账号？"
+      footerLinkLabel="创建账号"
       footerTo="/sign-up"
     >
       <Form {...form}>
@@ -91,9 +91,7 @@ const SignIn = () => {
             <Link
               to="/forgot-password"
               className="text-[13px] font-medium text-[#1e1c17] no-underline"
-            >
-              Forgot password?
-            </Link>
+            >忘记密码？</Link>
           </div>
 
           <Button
@@ -102,9 +100,7 @@ const SignIn = () => {
             className="mt-2 h-[52px] w-full"
             isLoading={isLoading}
             disabled={!form.formState.isValid}
-          >
-            Sign in
-          </Button>
+          >登录</Button>
         </form>
       </Form>
     </AuthShell>

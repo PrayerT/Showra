@@ -32,7 +32,7 @@ const VerifyEmail = () => {
       title="Verify your email"
       subtitle={`Check your inbox — we sent a verification link to ${email}.`}
       footerText="Wrong account?"
-      footerLinkLabel="Sign in"
+      footerLinkLabel="登录"
       footerTo="/sign-in"
       onFooterClick={signOut}
     >
