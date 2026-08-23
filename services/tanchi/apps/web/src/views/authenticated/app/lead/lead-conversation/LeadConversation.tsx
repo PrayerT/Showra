@@ -145,7 +145,7 @@ const LeadConversation = ({
                     placeholder="主题"
                     maxLength={SUBJECT_MAX_LENGTH}
                     className="border-brand-600 mb-2 w-full rounded-xl border bg-[#faf9f5] p-[12px_16px] text-sm text-[#E7E6F0] outline-none"
-                    style={{ boxShadow: '0 0 0 3px rgba(5,1,240,0.16)' }}
+                    style={{ boxShadow: '0 0 0 3px rgba(5,150,105,0.16)' }}
                   />
                 )}
                 <textarea
@@ -155,7 +155,7 @@ const LeadConversation = ({
                   onChange={(event) => setDraft(event.target.value)}
                   maxLength={BODY_MAX_LENGTH}
                   className="border-brand-600 min-h-[168px] w-full resize-none overflow-hidden rounded-xl border bg-[#faf9f5] p-[15px_16px] text-sm leading-relaxed text-[#E7E6F0] outline-none"
-                  style={{ boxShadow: '0 0 0 3px rgba(5,1,240,0.16)' }}
+                  style={{ boxShadow: '0 0 0 3px rgba(5,150,105,0.16)' }}
                 />
                 <div className="mt-2 flex items-center gap-1.5 text-xs text-[#9a9583]">
                   <Sparkles size={12} className="text-brand-400 shrink-0" />

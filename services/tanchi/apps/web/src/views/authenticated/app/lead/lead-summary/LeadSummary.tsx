@@ -72,7 +72,7 @@ const LeadSummary = ({ lead }: LeadSummaryProps) => {
           <span
             className="flex h-[30px] items-center rounded-lg px-[11px] text-xs font-medium"
             style={{
-              background: isEmail ? 'rgba(5,1,240,0.18)' : 'rgba(251,191,119,0.14)',
+              background: isEmail ? 'rgba(5,150,105,0.18)' : 'rgba(251,191,119,0.14)',
               color: isEmail ? '#A9A6FF' : '#FBBF77',
             }}
           >
@@ -157,8 +157,8 @@ const LeadSummary = ({ lead }: LeadSummaryProps) => {
                 key={angle.rank}
                 className="flex items-center gap-3 rounded-[10px] border px-[13px] py-[11px]"
                 style={{
-                  background: angle.chosen ? 'rgba(5,1,240,0.16)' : 'rgba(255,255,255,0.03)',
-                  borderColor: angle.chosen ? 'rgba(124,121,246,0.4)' : 'rgba(255,255,255,0.07)',
+                  background: angle.chosen ? 'rgba(5,150,105,0.16)' : 'rgba(255,255,255,0.03)',
+                  borderColor: angle.chosen ? 'rgba(52,211,153,0.4)' : 'rgba(255,255,255,0.07)',
                 }}
               >
                 <span className="w-3.5 text-xs" style={{ color: angle.chosen ? '#7c79f6' : '#9a9583' }}>

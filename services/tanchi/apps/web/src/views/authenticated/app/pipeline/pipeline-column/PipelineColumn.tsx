@@ -40,8 +40,8 @@ const PipelineColumn = ({
     onDrop={onDrop}
     className="flex w-[236px] shrink-0 flex-col rounded-[14px] border backdrop-blur-[14px]"
     style={{
-      background: over ? 'rgba(5,1,240,0.14)' : 'rgba(0,0,0,0.04)',
-      borderColor: over ? 'rgba(124,121,246,0.55)' : 'rgba(255,255,255,0.06)',
+      background: over ? 'rgba(5,150,105,0.14)' : 'rgba(0,0,0,0.04)',
+      borderColor: over ? 'rgba(52,211,153,0.55)' : 'rgba(255,255,255,0.06)',
     }}
   >
     <div className="flex items-center justify-between gap-2 px-[13px] pb-2.5 pt-3">

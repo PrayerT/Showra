@@ -89,8 +89,8 @@ const Pipeline = () => {
             onClick={() => setTonight((value) => !value)}
             className="flex h-[34px] cursor-pointer items-center gap-2 rounded-[9px] border px-3.5 text-[13px] transition-colors"
             style={{
-              borderColor: tonight ? 'rgba(124,121,246,0.5)' : 'rgba(255,255,255,0.1)',
-              background: tonight ? 'rgba(5,1,240,0.2)' : 'rgba(255,255,255,0.04)',
+              borderColor: tonight ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.1)',
+              background: tonight ? 'rgba(5,150,105,0.2)' : 'rgba(255,255,255,0.04)',
               color: tonight ? '#A9A6FF' : '#6b6757',
             }}
           >
@@ -108,8 +108,8 @@ const Pipeline = () => {
                 onClick={() => setMarketFilter(null)}
                 className="flex h-[34px] cursor-pointer items-center rounded-[9px] border px-3 text-[13px] transition-colors"
                 style={{
-                  borderColor: marketFilter === null ? 'rgba(124,121,246,0.5)' : 'rgba(255,255,255,0.1)',
-                  background: marketFilter === null ? 'rgba(5,1,240,0.2)' : 'rgba(255,255,255,0.04)',
+                  borderColor: marketFilter === null ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.1)',
+                  background: marketFilter === null ? 'rgba(5,150,105,0.2)' : 'rgba(255,255,255,0.04)',
                   color: marketFilter === null ? '#A9A6FF' : '#6b6757',
                 }}
               >
@@ -122,8 +122,8 @@ const Pipeline = () => {
                   onClick={() => setMarketFilter(name)}
                   className="flex h-[34px] cursor-pointer items-center rounded-[9px] border px-3 text-[13px] transition-colors"
                   style={{
-                    borderColor: marketFilter === name ? 'rgba(124,121,246,0.5)' : 'rgba(255,255,255,0.1)',
-                    background: marketFilter === name ? 'rgba(5,1,240,0.2)' : 'rgba(255,255,255,0.04)',
+                    borderColor: marketFilter === name ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.1)',
+                    background: marketFilter === name ? 'rgba(5,150,105,0.2)' : 'rgba(255,255,255,0.04)',
                     color: marketFilter === name ? '#A9A6FF' : '#6b6757',
                   }}
                 >

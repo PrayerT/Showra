@@ -50,7 +50,7 @@ const ProspectCard = ({
               {prospect.hot && (
                 <span
                   className="bg-brand-400 size-1.5 shrink-0 rounded-full"
-                  style={{ boxShadow: '0 0 0 3px rgba(124,121,246,0.16)' }}
+                  style={{ boxShadow: '0 0 0 3px rgba(52,211,153,0.16)' }}
                 />
               )}
             </div>
@@ -75,7 +75,7 @@ const ProspectCard = ({
             className="flex size-[18px] items-center justify-center rounded-md"
             style={{
               background:
-                prospect.origin === 'auto' ? 'rgba(5,1,240,0.22)' : 'rgba(255,255,255,0.07)',
+                prospect.origin === 'auto' ? 'rgba(5,150,105,0.22)' : 'rgba(255,255,255,0.07)',
             }}
           >
             {prospect.origin === 'auto' ? (

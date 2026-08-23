@@ -5,7 +5,7 @@ const glow = (style: CSSProperties, color: string, animation: string): CSSProper
   zIndex: 0,
   pointerEvents: 'none',
   borderRadius: '50%',
-  background: `radial-gradient(circle, ${color}, rgba(5,1,240,0) 68%)`,
+  background: `radial-gradient(circle, ${color}, rgba(5,150,105,0) 68%)`,
   ...style,
   animation,
 });
@@ -25,14 +25,14 @@ const AppBackground = () => (
     <div
       style={glow(
         { top: '-18%', left: '-12%', width: '55vw', height: '55vw', filter: 'blur(60px)' },
-        'rgba(5,1,240,0.06)',
+        'rgba(5,150,105,0.06)',
         'sl-drift-a 26s ease-in-out infinite',
       )}
     />
     <div
       style={glow(
         { bottom: '-22%', right: '-10%', width: '60vw', height: '60vw', filter: 'blur(70px)' },
-        'rgba(5,1,240,0.05)',
+        'rgba(5,150,105,0.05)',
         'sl-drift-b 32s ease-in-out infinite',
       )}
     />

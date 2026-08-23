@@ -79,8 +79,8 @@ const CollapsibleStage = ({
       onDrop={onDrop}
       className="rounded-[13px] border border-dashed transition-colors"
       style={{
-        background: over ? 'rgba(5,1,240,0.12)' : 'rgba(255,255,255,0.02)',
-        borderColor: over ? 'rgba(124,121,246,0.5)' : 'rgba(255,255,255,0.08)',
+        background: over ? 'rgba(5,150,105,0.12)' : 'rgba(255,255,255,0.02)',
+        borderColor: over ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.08)',
       }}
     >
       <button

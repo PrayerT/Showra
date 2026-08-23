@@ -37,8 +37,8 @@ const LeadHeader = ({
               onClick={() => onStage(boardStage)}
               className="h-7 cursor-pointer whitespace-nowrap rounded-md border px-2.5 text-[11.5px] transition-colors"
               style={{
-                borderColor: active ? 'rgba(124,121,246,0.5)' : 'rgba(255,255,255,0.08)',
-                background: active ? 'rgba(5,1,240,0.22)' : 'transparent',
+                borderColor: active ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.08)',
+                background: active ? 'rgba(5,150,105,0.22)' : 'transparent',
                 color: active ? '#1e1c17' : '#9a9583',
               }}
             >

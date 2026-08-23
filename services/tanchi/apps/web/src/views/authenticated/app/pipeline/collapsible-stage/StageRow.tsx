@@ -40,7 +40,7 @@ const StageRow = ({
         {prospect.hot && (
           <span
             className="bg-brand-400 size-1.5 shrink-0 rounded-full"
-            style={{ boxShadow: '0 0 0 3px rgba(124,121,246,0.16)' }}
+            style={{ boxShadow: '0 0 0 3px rgba(52,211,153,0.16)' }}
           />
         )}
         <span className="shrink-0 text-[#9a9583]">·</span>

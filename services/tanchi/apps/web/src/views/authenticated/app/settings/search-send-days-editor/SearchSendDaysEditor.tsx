@@ -27,8 +27,8 @@ const DaysInput = ({ value, onChange }: DaysInputProps) => (
           }
           className="rounded-lg border px-3 py-1.5 text-[13px] transition-colors disabled:cursor-not-allowed enabled:cursor-pointer"
           style={{
-            borderColor: active ? 'rgba(124,121,246,0.4)' : 'rgba(255,255,255,0.1)',
-            background: active ? 'rgba(5,1,240,0.2)' : 'transparent',
+            borderColor: active ? 'rgba(52,211,153,0.4)' : 'rgba(255,255,255,0.1)',
+            background: active ? 'rgba(5,150,105,0.2)' : 'transparent',
             color: active ? '#A9A6FF' : '#6b6757',
           }}
         >

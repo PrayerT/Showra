@@ -20,16 +20,16 @@
   --tracking-tighter: -0.02em;
 
   /* -- Brand (electric indigo) -- */
-  --color-brand-50: #f3f2fe;
-  --color-brand-100: #ecebfe;
-  --color-brand-200: #c7c4fb;
-  --color-brand-300: #a9a6ff;
-  --color-brand-400: #7c79f6;
-  --color-brand-500: #4b46f3;
-  --color-brand-600: #0501f0;
-  --color-brand-700: #0400c4;
-  --color-brand-800: #0300a0;
-  --color-brand-900: #14125c;
+  --color-brand-50: #ecfdf5;
+  --color-brand-100: #d1fae5;
+  --color-brand-200: #a7f3d0;
+  --color-brand-300: #6ee7b7;
+  --color-brand-400: #34d399;
+  --color-brand-500: #10b981;
+  --color-brand-600: #059669;
+  --color-brand-700: #047857;
+  --color-brand-800: #065f46;
+  --color-brand-900: #064e3b;
 
   /* -- Warm neutrals ("paper" universe) -- */
   --color-paper: #faf9f5;
@@ -65,18 +65,18 @@
   --radius-card: 1.75rem; /* 28px — glass cards */
 
   /* -- Signature shadows -- */
-  --shadow-brand: 0 8px 18px -8px rgba(5, 1, 240, 0.55);
-  --shadow-brand-strong: 0 8px 20px -8px rgba(5, 1, 240, 0.6);
+  --shadow-brand: 0 8px 18px -8px rgba(5, 150, 105, 0.45);
+  --shadow-brand-strong: 0 8px 20px -8px rgba(5, 150, 105, 0.5);
   --shadow-well: inset 0 2px 6px rgba(0, 0, 0, 0.42);
   --shadow-well-focus:
-    0 0 0 3px rgba(5, 1, 240, 0.24), inset 0 0 0 1px #0501f0,
+    0 0 0 3px rgba(5, 150, 105, 0.22), inset 0 0 0 1px #059669,
     inset 0 2px 6px rgba(0, 0, 0, 0.28);
   --shadow-glass:
     0 44px 100px -34px rgba(0, 0, 0, 0.75),
-    0 0 90px -6px rgba(5, 1, 240, 0.42),
+    0 0 90px -6px rgba(5, 150, 105, 0.35),
     0 10px 26px -14px rgba(0, 0, 0, 0.55),
     inset 0 1px 1px rgba(255, 255, 255, 0.32),
-    inset 0 0 46px -12px rgba(120, 140, 255, 0.18);
+    inset 0 0 46px -12px rgba(52, 211, 153, 0.16);
   --shadow-paper-card:
     inset 0 1px 0 rgba(255, 255, 255, 0.8),
     0 24px 50px -28px rgba(30, 28, 23, 0.22);

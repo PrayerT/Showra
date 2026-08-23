@@ -16,7 +16,7 @@ const glow = (
   zIndex: 0,
   pointerEvents: 'none',
   borderRadius: '50%',
-  background: `radial-gradient(circle, ${color}, rgba(5,1,240,0) 68%)`,
+  background: `radial-gradient(circle, ${color}, rgba(5,150,105,0) 68%)`,
   ...style,
   ...(animation !== undefined ? { animation } : {}),
 });
@@ -31,7 +31,7 @@ const ring = (size: number, alpha: number): CSSProperties => ({
   zIndex: 0,
   pointerEvents: 'none',
   borderRadius: '50%',
-  border: `1px solid rgba(130,150,255,${alpha})`,
+  border: `1px solid rgba(52,211,153,${alpha})`,
 });
 
 const AuthBackground = () => (
@@ -46,21 +46,21 @@ const AuthBackground = () => (
     <div
       style={glow(
         { top: '-22%', left: '-14%', width: '62vw', height: '56vw', filter: 'blur(60px)' },
-        'rgba(5,1,240,0.16)',
+        'rgba(5,150,105,0.16)',
         'sl-drift-a 26s ease-in-out infinite',
       )}
     />
     <div
       style={glow(
         { bottom: '-22%', right: '-10%', width: '60vw', height: '60vw', filter: 'blur(70px)' },
-        'rgba(5,1,240,0.13)',
+        'rgba(5,150,105,0.13)',
         'sl-drift-b 32s ease-in-out infinite',
       )}
     />
     <div
       style={glow(
         { top: '30%', right: '22%', width: '34vw', height: '34vw', filter: 'blur(64px)' },
-        'rgba(5,1,240,0.07)',
+        'rgba(5,150,105,0.07)',
         'sl-drift-c 38s ease-in-out infinite',
       )}
     />
@@ -77,7 +77,7 @@ const AuthBackground = () => (
         pointerEvents: 'none',
         borderRadius: '50%',
         background:
-          'conic-gradient(from 0deg, rgba(5,1,240,0) 0deg, rgba(5,1,240,0.20) 14deg, rgba(5,1,240,0.06) 84deg, rgba(5,1,240,0) 155deg, rgba(5,1,240,0) 360deg)',
+          'conic-gradient(from 0deg, rgba(5,150,105,0) 0deg, rgba(5,150,105,0.20) 14deg, rgba(5,150,105,0.06) 84deg, rgba(5,150,105,0) 155deg, rgba(5,150,105,0) 360deg)',
         WebkitMask:
           'radial-gradient(circle, rgba(0,0,0,0) 8%, #000 27%, #000 52%, rgba(0,0,0,0) 80%)',
         mask: 'radial-gradient(circle, rgba(0,0,0,0) 8%, #000 27%, #000 52%, rgba(0,0,0,0) 80%)',
