@@ -31,6 +31,13 @@ function routeFromHash(): Route {
   return { page: "pipeline" };
 }
 
+function testFactoryDefaults(): { email: string; password: string } {
+  const email = import.meta.env.VITE_GROWTH_TEST_FACTORY_EMAIL ?? "";
+  const password = import.meta.env.VITE_GROWTH_TEST_FACTORY_PASSWORD ?? "";
+  if (email && password) return { email, password };
+  return { email: "demo@showra.local", password: "showra-demo-2026" };
+}
+
 function useHashRoute(): Route {
   const [route, setRoute] = useState<Route>(routeFromHash);
   useEffect(() => {
@@ -52,6 +59,15 @@ function LoginPage({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [demoStatus, setDemoStatus] = useState<string | null>(null);
+
+  const fillDemo = () => {
+    const defaults = testFactoryDefaults();
+    setEmail(defaults.email);
+    setPassword(defaults.password);
+    setError(null);
+    setDemoStatus("已填入演示账号");
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -98,6 +114,10 @@ function LoginPage({
         <button type="submit" disabled={busy} className="primary">
           {busy ? "登录中…" : "登录"}
         </button>
+        <button type="button" className="secondary" onClick={fillDemo} disabled={busy}>
+          填入演示账号
+        </button>
+        {demoStatus && <p className="muted">{demoStatus}</p>}
       </form>
     </main>
   );

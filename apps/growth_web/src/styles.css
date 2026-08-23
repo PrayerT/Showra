@@ -140,6 +140,20 @@ textarea {
   width: 100%;
 }
 
+.secondary {
+  background: var(--surface);
+  color: var(--primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 16px;
+  font-weight: 500;
+}
+
+.secondary:hover {
+  background: #eff6ff;
+  border-color: var(--primary);
+}
+
 .link {
   background: none;
   border: none;
