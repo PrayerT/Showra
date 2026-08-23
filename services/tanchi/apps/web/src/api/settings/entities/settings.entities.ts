@@ -41,4 +41,14 @@ export type SettingsDto = Readonly<{
   markets: ReadonlyArray<SettingsMarket>;
 }>;
 
+export type CatalogProductDto = Readonly<{
+  snapshot_id: string;
+  product_id: string;
+  name: string;
+  model_number: string | null;
+  status: string;
+  category: string | null;
+  snapshot_version: number;
+}>;
+
 export type GeneratedProfileDto = Readonly<{ companyProfile: string }>;

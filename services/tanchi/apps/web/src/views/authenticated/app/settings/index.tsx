@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Plus } from 'lucide-react';
@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Form } from '@/components/ui/form';
 import MarketCard from './market-card/MarketCard';
 import ShowraProductCard from './showra-product/ShowraProductCard';
-import { type ShowraProduct } from '@/api/settings/entities/settings.entities';
+import { type CatalogProductDto } from '@/api/settings/entities/settings.entities';
+import { getCatalogProductsAxios } from '@/api/api';
 import useRetrieveSettings from './hooks/useRetrieveSettings';
 import useUpdateSettings from './hooks/useUpdateSettings';
 import {
@@ -26,18 +27,19 @@ const Settings = () => {
     defaultValues: DEFAULT_SETTINGS,
   });
   const markets = useFieldArray({ control: form.control, name: 'markets' });
-  const [product, setProduct] = useState<ShowraProduct>({
-    name: '',
-    sellingPoints: [],
-    applicationScenarios: [],
-    parameters: [],
-    images: [],
-  });
+  const [catalogProducts, setCatalogProducts] = useState<
+    ReadonlyArray<CatalogProductDto> | null
+  >(null);
+
+  useEffect(() => {
+    getCatalogProductsAxios()
+      .then(setCatalogProducts)
+      .catch(() => setCatalogProducts([]));
+  }, []);
 
   const { status, refetch } = useRetrieveSettings({
     onLoaded: (data) => {
       form.reset(toFormValues(data));
-      if (data.product) setProduct(data.product);
     },
   });
   const { onFetch: save, isLoading: saving } = useUpdateSettings({
@@ -81,7 +83,7 @@ const Settings = () => {
               </Button>
             </div>
 
-            <ShowraProductCard product={product} />
+            <ShowraProductCard products={catalogProducts ?? []} loading={catalogProducts === null} />
 
             <div className="mt-2 flex items-center justify-between">
               <h2 className="text-sm font-medium text-[#1e1c17]">市场</h2>

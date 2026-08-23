@@ -22,6 +22,18 @@ type SessionOrganization = Readonly<{
 
 export function createSettingsRouter(settingsService: SettingsService) {
   return new Hono<{ Variables: AuthVariables }>()
+    .get("/products", requireAuth(), async (context) => {
+      const session = context.get("session") as SessionOrganization;
+      if (
+        session.activeOrganizationId === null ||
+        session.activeOrganizationId === undefined ||
+        session.activeOrganizationId === ""
+      ) {
+        return sendError(context, 409, GetSettingsErrors.noActiveOrganization);
+      }
+      const products = await settingsService.listProducts();
+      return context.json({ products });
+    })
     .get("/", requireAuth(), async (context) => {
       const session = context.get("session") as SessionOrganization;
       const result = await settingsService.getSettings(

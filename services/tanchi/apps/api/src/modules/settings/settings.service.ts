@@ -1,4 +1,5 @@
 import { generateCompanyProfile } from "@shared/company-profile";
+import type { CatalogClient } from "@shared/catalog/client";
 import type { SettingsRepository } from "./repository/settings/settings.repository.ts";
 import {
   GenerateCompanyProfileErrors,
@@ -10,7 +11,24 @@ import type * as ResponseDto from "./dto/response/index.ts";
 import * as utils from "./settings.utils.ts";
 
 export class SettingsService {
-  constructor(private readonly settingsRepository: SettingsRepository) {}
+  constructor(
+    private readonly settingsRepository: SettingsRepository,
+    private readonly catalogClient: CatalogClient | null
+  ) {}
+
+  async listProducts(): Promise<ReadonlyArray<unknown>> {
+    if (this.catalogClient === null) return [];
+    try {
+      return await this.catalogClient.listProducts(100);
+    } catch (error) {
+      console.error(
+        `[settings] listProducts failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+      return [];
+    }
+  }
 
   async getSettings(
     activeOrganizationId: string | null | undefined

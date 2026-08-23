@@ -41,6 +41,7 @@ const testOneSenderAxios = senders.testOneSender(axiosInstance);
 const getSettingsAxios = settings.getSettings(axiosInstance);
 const updateSettingsAxios = settings.updateSettings(axiosInstance);
 const generateSettingsProfileAxios = settings.generateProfile(axiosInstance);
+const getCatalogProductsAxios = settings.getCatalogProducts(axiosInstance);
 
 const getLearningsAxios = learnings.getLearnings(axiosInstance);
 
@@ -86,6 +87,7 @@ export {
   getSettingsAxios,
   updateSettingsAxios,
   generateSettingsProfileAxios,
+  getCatalogProductsAxios,
   getLearningsAxios,
   runEngineAxios,
   generateOnboardingProfileAxios,
