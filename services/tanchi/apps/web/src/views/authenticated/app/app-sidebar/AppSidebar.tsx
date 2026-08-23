@@ -2,10 +2,8 @@ import { NavLink } from 'react-router-dom';
 import {
   Ban,
   BarChart3,
-  GraduationCap,
   History,
   LogOut,
-  MessageSquare,
   Settings,
   type LucideIcon,
 } from 'lucide-react';
@@ -17,9 +15,7 @@ type NavEntry = Readonly<{ to: string; label: string; icon: LucideIcon; end?: bo
 
 const NAV: ReadonlyArray<NavEntry> = [
   { to: '/app', label: '企业', icon: BarChart3, end: true },
-  { to: '/app/chat', label: '助手', icon: MessageSquare },
   { to: '/app/messages', label: '草稿', icon: History },
-  { to: '/app/learnings', label: '学习', icon: GraduationCap },
   { to: '/app/exclusions', label: '排除', icon: Ban },
   { to: '/app/settings', label: '设置', icon: Settings },
 ];
