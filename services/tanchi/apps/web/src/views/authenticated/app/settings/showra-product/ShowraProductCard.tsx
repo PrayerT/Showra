@@ -2,8 +2,8 @@ import { ExternalLink } from 'lucide-react';
 import { type CatalogProductDto } from '@/api/settings/entities/settings.entities';
 import SettingsSection from '../settings-section/SettingsSection';
 
-const SHOWRA_ORIGIN =
-  import.meta.env.VITE_SHOWRA_PUBLIC_ORIGIN ?? 'https://showra.yisuitec.com';
+const SHOWRA_ADMIN_ORIGIN =
+  import.meta.env.VITE_SHOWRA_ADMIN_ORIGIN ?? 'https://showra-admin.yisuitec.com';
 
 type ShowraProductCardProps = Readonly<{
   products: ReadonlyArray<CatalogProductDto>;
@@ -25,7 +25,7 @@ const ShowraProductCard = ({ products, loading }: ShowraProductCardProps) => {
         产品目录由 Showra Catalog 维护，共 {products.length} 个已发布产品。引擎运行时自动从中挑选产品、为每位客户生成定制图册。
       </p>
       <a
-        href={SHOWRA_ORIGIN}
+        href={SHOWRA_ADMIN_ORIGIN}
         target="_blank"
         rel="noreferrer"
         className="inline-flex items-center gap-1.5 text-sm font-medium text-[#059669] hover:underline"
