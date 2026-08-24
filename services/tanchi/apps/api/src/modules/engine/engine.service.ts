@@ -92,11 +92,11 @@ export class EngineService {
           title: "开始运行",
         });
         const sourced = await this.chasseur.source(organizationId, icps, offer);
-        await this.engineRepository.markRunSourced(run.id, sourced);
+        await this.engineRepository.markRunSourced(run.id, sourced.companies);
         await recordActivity({
           organizationId,
           type: "sourced",
-          title: `发现 ${sourced} 家候选企业`,
+          title: `发现 ${sourced.companies} 家企业`,
         });
       }
       await this.engineRepository.setRunPhase(run.id, "profiling");
@@ -113,7 +113,7 @@ export class EngineService {
       await recordActivity({
         organizationId,
         type: "run_done",
-        title: `本轮完成 · 发现 ${summary.sourced} · 调研 ${summary.profiled} · 草稿 ${summary.drafted}`,
+        title: `本轮完成 · 企业 ${summary.sourced} · 联系人 ${summary.profiled} · 草稿 ${summary.drafted}`,
       });
       await this.notifyRunComplete(organizationId, summary);
       return summary;

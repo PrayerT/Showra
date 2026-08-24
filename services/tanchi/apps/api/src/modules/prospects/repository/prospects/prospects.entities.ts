@@ -24,6 +24,7 @@ type PgLeadListRow = Readonly<{
   id: string;
   first_name: string | null;
   last_name: string | null;
+  role: string | null;
   channel: PgChannel;
   hot: boolean;
   stage: PgStage;
@@ -33,6 +34,7 @@ type PgLeadListRow = Readonly<{
   created_at: Date;
   next_follow_up_at: Date | null;
   snooze_until: Date | null;
+  company_id: string | null;
   company_name: string | null;
   icp_name: string | null;
   market_id: string | null;

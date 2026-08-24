@@ -23,8 +23,9 @@ export class ProspectsPostgres {
     try {
       const result = await this.db<ReadonlyArray<PgLeadListRow>>`
         SELECT
-          l.id, l.first_name, l.last_name, l.channel, l.hot, l.stage, l.origin,
+          l.id, l.first_name, l.last_name, l.role, l.channel, l.hot, l.stage, l.origin,
           l.score, l.qualification, l.created_at, l.next_follow_up_at, l.snooze_until,
+          l.company_id AS company_id,
           c.name AS company_name,
           i.name AS icp_name,
           i.market_id AS market_id,

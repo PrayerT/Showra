@@ -2,7 +2,8 @@ import { type DragEvent } from 'react';
 import { type Stage } from '@/api/shared/enums';
 import { type ProspectDto } from '@/api/prospects/entities/response.entities';
 import { STAGE_LABEL } from '@/utils/prospect-display';
-import ProspectCard from '../prospect-card/ProspectCard';
+import CompanyCard from '../company-card/CompanyCard';
+import { groupByCompany } from '../utils';
 
 type PipelineColumnProps = Readonly<{
   stage: Stage;
@@ -60,15 +61,16 @@ const PipelineColumn = ({
       )}
     </div>
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2.5 pb-3">
-      {cards.map((prospect) => (
-        <ProspectCard
-          key={prospect.id}
-          prospect={prospect}
-          dragging={draggingId === prospect.id}
-          onOpen={() => onOpen(prospect.id)}
-          onDragStart={() => onDragStart(prospect.id)}
+      {groupByCompany(cards).map((group) => (
+        <CompanyCard
+          key={group.key}
+          companyName={group.name}
+          contacts={group.contacts}
+          draggingId={draggingId}
+          onDragStart={onDragStart}
           onDragEnd={onDragEnd}
-          onQualify={(next) => onQualify(prospect.id, next)}
+          onOpen={onOpen}
+          onQualify={onQualify}
           onExcluded={onExcluded}
         />
       ))}

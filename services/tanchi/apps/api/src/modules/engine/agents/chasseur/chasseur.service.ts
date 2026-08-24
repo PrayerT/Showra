@@ -80,6 +80,8 @@ function aiContactToContact(
   };
 }
 
+type SourceResult = Readonly<{ companies: number; leads: number }>;
+
 export class ChasseurService {
   constructor(
     private readonly engineRepository: EngineRepository,
@@ -91,7 +93,7 @@ export class ChasseurService {
     organizationId: string,
     icps: ReadonlyArray<PgEngineIcp>,
     offer: EngineOffer
-  ): Promise<number> {
+  ): Promise<SourceResult> {
     if (this.sourcing === null) {
       console.log(
         "[engine:chasseur] no enrichment provider, using AI enrichment fallback"
@@ -123,16 +125,17 @@ export class ChasseurService {
       console.log(
         `[engine:chasseur] monthly lead quota reached orgId=${organizationId}, sourcing skipped`
       );
-      return 0;
+      return { companies: 0, leads: 0 };
     }
-    let created = 0;
+    let companies = 0;
+    let leads = 0;
     const dailyUsedByMarket = new Map<string, number>();
     for (const icp of icps) {
-      if (remainingMonthlyLeads - created <= 0) break;
+      if (remainingMonthlyLeads - leads <= 0) break;
       const dailyUsed = dailyUsedByMarket.get(icp.market_id) ?? 0;
       const marketBudget = Math.min(
         icp.leads_per_day - dailyUsed,
-        remainingMonthlyLeads - created
+        remainingMonthlyLeads - leads
       );
       if (marketBudget <= 0) continue;
       const sourced = await this.sourceForIcp(
@@ -149,11 +152,12 @@ export class ChasseurService {
         existingEmails,
         marketBudget
       );
-      created += sourced;
-      dailyUsedByMarket.set(icp.market_id, dailyUsed + sourced);
+      companies += sourced.companies;
+      leads += sourced.leads;
+      dailyUsedByMarket.set(icp.market_id, dailyUsed + sourced.leads);
     }
-    await incrementMonthlyUsage(organizationId, "leads", created);
-    return created;
+    await incrementMonthlyUsage(organizationId, "leads", leads);
+    return { companies, leads };
   }
 
   private async sourceForIcp(
@@ -164,7 +168,7 @@ export class ChasseurService {
     existingDomains: Set<string>,
     existingEmails: Set<string>,
     budget: number
-  ): Promise<number> {
+  ): Promise<SourceResult> {
     const conversion =
       await this.engineRepository.getProfileConversionForIcp(
         organizationId,
@@ -179,22 +183,25 @@ export class ChasseurService {
       winningProfile,
       budget
     );
-    let created = 0;
+    let createdCompanies = 0;
+    let createdLeads = 0;
     for (const company of companies) {
-      if (created >= budget) break;
+      if (createdLeads >= budget) break;
       const domain = normalizeDomain(company.domain);
       if (domain === "" || existingDomains.has(domain)) continue;
       existingDomains.add(domain);
-      created += await this.createLeadsForCompany(
+      const created = await this.createLeadsForCompany(
         organizationId,
         icp.id,
         company,
         domain,
         existingEmails,
-        budget - created
+        budget - createdLeads
       );
+      if (created > 0) createdCompanies += 1;
+      createdLeads += created;
     }
-    return created;
+    return { companies: createdCompanies, leads: createdLeads };
   }
 
   private async discoverCompanies(

@@ -42,7 +42,7 @@ export type RunDescription = Readonly<{
 
 const STEPS: ReadonlyArray<StepDef> = [
   { key: 'sourcing', label: '找企业', unit: '家' },
-  { key: 'profiling', label: '调研', unit: '家' },
+  { key: 'profiling', label: '调研', unit: '人' },
   { key: 'drafting', label: '写草稿', unit: '条' },
 ];
 

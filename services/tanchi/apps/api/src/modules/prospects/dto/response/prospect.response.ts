@@ -24,6 +24,8 @@ export type ProspectDto = Readonly<{
   id: string;
   firstName: string;
   lastName: string;
+  role: string | null;
+  companyId: string | null;
   company: string;
   channel: ChannelDto;
   icp: string;
