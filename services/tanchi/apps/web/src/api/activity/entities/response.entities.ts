@@ -1,6 +1,8 @@
 export type ActivityType =
   | 'run_started'
   | 'run_done'
+  | 'run_failed'
+  | 'sourced'
   | 'profiled'
   | 'drafted'
   | 'sent'

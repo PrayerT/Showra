@@ -57,7 +57,11 @@ const engineService = new EngineService(
 const engineQueue = createQueue(ENGINE_QUEUE_NAME);
 const analysteQueue = createQueue(ANALYSTE_QUEUE_NAME);
 
-export const engineRouter = createEngineRouter(engineQueue, analysteQueue);
+export const engineRouter = createEngineRouter(
+  engineQueue,
+  analysteQueue,
+  engineService
+);
 
 export function startEngineWorkers(): void {
   startEngineWorker(engineQueue, engineService, engineRepository);

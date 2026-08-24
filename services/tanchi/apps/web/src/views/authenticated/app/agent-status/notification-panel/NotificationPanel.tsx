@@ -6,6 +6,7 @@ import {
   Play,
   Search,
   Send,
+  XCircle,
   type LucideIcon,
 } from 'lucide-react';
 import { type ActivityItemDto } from '@/api/activity/entities/response.entities';
@@ -14,13 +15,14 @@ import { relativeTime } from '@/utils/format';
 type ActivityMeta = Readonly<{ icon: LucideIcon; color: string }>;
 
 const TYPE_META: Readonly<Record<string, ActivityMeta>> = {
-  run_started: { icon: Play, color: '#7c79f6' },
-  run_done: { icon: Check, color: '#4ade80' },
-  sourced: { icon: Search, color: '#9a9583' },
-  profiled: { icon: Search, color: '#9a9583' },
-  drafted: { icon: PenLine, color: '#7c79f6' },
-  sent: { icon: Send, color: '#4ade80' },
-  reply: { icon: MessageSquare, color: '#4ade80' },
+  run_started: { icon: Play, color: '#059669' },
+  run_done: { icon: Check, color: '#16a34a' },
+  run_failed: { icon: XCircle, color: '#ef4444' },
+  sourced: { icon: Search, color: '#3b82f6' },
+  profiled: { icon: Search, color: '#f59e0b' },
+  drafted: { icon: PenLine, color: '#8b5cf6' },
+  sent: { icon: Send, color: '#16a34a' },
+  reply: { icon: MessageSquare, color: '#16a34a' },
 };
 
 const DEFAULT_META: ActivityMeta = { icon: Activity, color: '#9a9583' };
@@ -33,12 +35,12 @@ type NotificationPanelProps = Readonly<{
 const NotificationPanel = ({ items, onOpenLead }: NotificationPanelProps) => (
   <div className="absolute right-0 top-[46px] z-20 w-[340px] overflow-hidden rounded-2xl border border-black/10 bg-[#ffffff] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.7)]">
     <div className="border-b border-black/8 px-4 py-3 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">
-      Activity
+      活动
     </div>
     <div className="max-h-[380px] overflow-y-auto">
       {items.length === 0 && (
         <div className="px-4 py-8 text-center text-[13px] text-[#9a9583]">
-          Nothing yet tonight.
+          还没有活动记录。
         </div>
       )}
       {items.map((item) => {

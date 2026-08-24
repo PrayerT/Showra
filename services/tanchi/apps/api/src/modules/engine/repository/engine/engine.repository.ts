@@ -15,25 +15,40 @@ import type {
   PgEngineRun,
 } from "./engine.entities.ts";
 
+export type EngineRunPhase =
+  | "sourcing"
+  | "profiling"
+  | "drafting"
+  | "complete"
+  | "failed";
+
+export type EngineRunStatus = "running" | "complete" | "failed";
+
 export type EngineRun = Readonly<{
   id: string;
   organizationId: string;
-  status: string;
+  status: EngineRunStatus;
+  phase: EngineRunPhase;
   sourced: boolean;
   sourcedCount: number;
   profiledCount: number;
   draftedCount: number;
+  startedAt: Date | null;
+  finishedAt: Date | null;
 }>;
 
 function toEngineRun(run: PgEngineRun): EngineRun {
   return {
     id: run.id,
     organizationId: run.organization_id,
-    status: run.status,
+    status: run.status as EngineRunStatus,
+    phase: run.phase as EngineRunPhase,
     sourced: run.sourced,
     sourcedCount: run.sourced_count,
     profiledCount: run.profiled_count,
     draftedCount: run.drafted_count,
+    startedAt: run.created_at,
+    finishedAt: run.finished_at,
   };
 }
 
@@ -96,6 +111,19 @@ export class EngineRepository {
       throw new Error("[engine] active run not found after insert conflict");
     }
     return toEngineRun(active);
+  }
+
+  setRunPhase(runId: string, phase: EngineRunPhase): Promise<void> {
+    return this.enginePostgres.setRunPhase(runId, phase);
+  }
+
+  async getLatestRun(organizationId: string): Promise<EngineRun | null> {
+    const run = await this.enginePostgres.getLatestRun(organizationId);
+    return run === null ? null : toEngineRun(run);
+  }
+
+  getRunsPerDay(organizationId: string): Promise<number> {
+    return this.enginePostgres.getRunsPerDay(organizationId);
   }
 
   markRunSourced(runId: string, sourcedCount: number): Promise<void> {

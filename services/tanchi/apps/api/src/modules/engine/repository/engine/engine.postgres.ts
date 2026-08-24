@@ -26,7 +26,8 @@ export class EnginePostgres {
   async getActiveRun(organizationId: string): Promise<PgEngineRun | null> {
     try {
       const result = await this.db<ReadonlyArray<PgEngineRun>>`
-        SELECT id, organization_id, status, sourced, sourced_count, profiled_count, drafted_count
+        SELECT id, organization_id, status, phase, sourced, sourced_count,
+               profiled_count, drafted_count, created_at, finished_at
         FROM engine_run
         WHERE organization_id = ${organizationId} AND status = 'running'
         LIMIT 1
@@ -46,9 +47,53 @@ export class EnginePostgres {
         INSERT INTO engine_run (id, organization_id)
         VALUES (${id}, ${organizationId})
         ON CONFLICT (organization_id) WHERE status = 'running' DO NOTHING
-        RETURNING id, organization_id, status, sourced, sourced_count, profiled_count, drafted_count
+        RETURNING id, organization_id, status, phase, sourced, sourced_count,
+                  profiled_count, drafted_count, created_at, finished_at
       `;
       return result[ARRAY.FIRST_INDEX] ?? null;
+    } catch (error) {
+      return throwSanitizeError(error);
+    }
+  }
+
+  async setRunPhase(runId: string, phase: string): Promise<void> {
+    try {
+      await this.db`
+        UPDATE engine_run
+        SET phase = ${phase}, updated_at = NOW()
+        WHERE id = ${runId}
+      `;
+    } catch (error) {
+      return throwSanitizeError(error);
+    }
+  }
+
+  async getLatestRun(organizationId: string): Promise<PgEngineRun | null> {
+    try {
+      const result = await this.db<ReadonlyArray<PgEngineRun>>`
+        SELECT id, organization_id, status, phase, sourced, sourced_count,
+               profiled_count, drafted_count, created_at, finished_at
+        FROM engine_run
+        WHERE organization_id = ${organizationId}
+        ORDER BY created_at DESC
+        LIMIT 1
+      `;
+      return result[ARRAY.FIRST_INDEX] ?? null;
+    } catch (error) {
+      return throwSanitizeError(error);
+    }
+  }
+
+  async getRunsPerDay(organizationId: string): Promise<number> {
+    try {
+      const result = await this.db<
+        ReadonlyArray<Readonly<{ runs_per_day: number }>>
+      >`
+        SELECT COALESCE(MAX(runs_per_day), 1) AS runs_per_day
+        FROM market
+        WHERE organization_id = ${organizationId}
+      `;
+      return result[ARRAY.FIRST_INDEX]?.runs_per_day ?? 1;
     } catch (error) {
       return throwSanitizeError(error);
     }
@@ -88,9 +133,10 @@ export class EnginePostgres {
     try {
       const result = await this.db<ReadonlyArray<PgEngineRun>>`
         UPDATE engine_run
-        SET status = 'complete', finished_at = NOW(), updated_at = NOW()
+        SET status = 'complete', phase = 'complete', finished_at = NOW(), updated_at = NOW()
         WHERE id = ${runId}
-        RETURNING id, organization_id, status, sourced, sourced_count, profiled_count, drafted_count
+        RETURNING id, organization_id, status, phase, sourced, sourced_count,
+                  profiled_count, drafted_count, created_at, finished_at
       `;
       return result[ARRAY.FIRST_INDEX] ?? null;
     } catch (error) {
@@ -102,7 +148,7 @@ export class EnginePostgres {
     try {
       await this.db`
         UPDATE engine_run
-        SET status = 'failed', finished_at = NOW(), updated_at = NOW()
+        SET status = 'failed', phase = 'failed', finished_at = NOW(), updated_at = NOW()
         WHERE id = ${runId}
       `;
     } catch (error) {

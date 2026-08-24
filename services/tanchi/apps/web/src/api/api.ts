@@ -46,6 +46,7 @@ const getCatalogProductsAxios = settings.getCatalogProducts(axiosInstance);
 const getLearningsAxios = learnings.getLearnings(axiosInstance);
 
 const runEngineAxios = engine.runEngine(axiosInstance);
+const getEngineRunStatusAxios = engine.getEngineRunStatus(axiosInstance);
 
 const getActivityStatusAxios = activity.getActivityStatus(axiosInstance);
 const getActivityAxios = activity.getActivity(axiosInstance);
@@ -90,6 +91,7 @@ export {
   getCatalogProductsAxios,
   getLearningsAxios,
   runEngineAxios,
+  getEngineRunStatusAxios,
   generateOnboardingProfileAxios,
   getActivityStatusAxios,
   getActivityAxios,

@@ -5,6 +5,7 @@ import { sendError } from "@shared/errors";
 import { requireAuth, type AuthVariables } from "@shared/middleware/requireAuth.ts";
 import { rateLimit } from "@shared/ratelimit";
 import { RunEngineErrors } from "./engine.errors.ts";
+import type { EngineService } from "./engine.service.ts";
 import {
   ANALYSTE_RATE_LIMIT,
   ENGINE_RATE_LIMIT_WINDOW_SECONDS,
@@ -30,8 +31,26 @@ function resolveActiveOrganization(
   return organizationId;
 }
 
-export function createEngineRouter(engineQueue: Queue, analysteQueue: Queue) {
+export function createEngineRouter(
+  engineQueue: Queue,
+  analysteQueue: Queue,
+  engineService: EngineService
+) {
   return new Hono<{ Variables: AuthVariables }>()
+    .get("/run", requireAuth(), async (context) => {
+      const session = context.get("session") as SessionOrganization;
+      const organizationId = resolveActiveOrganization(session);
+      if (organizationId === null) {
+        return sendError(context, 409, RunEngineErrors.noActiveOrganization);
+      }
+
+      const result = await engineService.getStatus(organizationId);
+      if (result === RunEngineErrors.noActiveOrganization) {
+        return sendError(context, 409, result);
+      }
+
+      return context.json(result);
+    })
     .post(
       "/run",
       requireAuth(),

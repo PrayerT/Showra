@@ -16,6 +16,7 @@ import Messages from './views/authenticated/app/messages';
 import Exclusions from './views/authenticated/app/exclusions';
 import Learnings from './views/authenticated/app/learnings';
 import Settings from './views/authenticated/app/settings';
+import Runs from './views/authenticated/app/runs';
 import LeadPanel from './views/authenticated/app/lead';
 
 const App = () => (
@@ -35,6 +36,7 @@ const App = () => (
         <Route element={<RequireOnboarded />}>
           <Route path="/app" element={<AppLayout />}>
             <Route index element={<Pipeline />} />
+            <Route path="runs" element={<Runs />} />
             <Route path="messages" element={<Messages />} />
             <Route path="exclusions" element={<Exclusions />} />
             <Route path="learnings" element={<Learnings />} />

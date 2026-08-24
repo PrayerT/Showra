@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import {
+  Activity,
   Ban,
   BarChart3,
   GraduationCap,
@@ -16,6 +17,7 @@ type NavEntry = Readonly<{ to: string; label: string; icon: LucideIcon; end?: bo
 
 const NAV: ReadonlyArray<NavEntry> = [
   { to: '/app', label: '企业', icon: BarChart3, end: true },
+  { to: '/app/runs', label: '运行', icon: Activity },
   { to: '/app/messages', label: '草稿', icon: History },
   { to: '/app/learnings', label: '学习', icon: GraduationCap },
   { to: '/app/exclusions', label: '排除', icon: Ban },

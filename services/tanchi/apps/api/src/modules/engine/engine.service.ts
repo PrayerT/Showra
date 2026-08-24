@@ -11,6 +11,7 @@ import type { EngineOffer, EngineProduct } from "./engine.types.ts";
 import type { PgEngineLead } from "./repository/engine/engine.entities.ts";
 import type * as ResponseDto from "./dto/response/index.ts";
 import { RunEngineErrors } from "./engine.errors.ts";
+import { buildRunStatusDto } from "./engine.utils.ts";
 
 function stringArray(value: unknown): ReadonlyArray<string> {
   if (!Array.isArray(value)) return [];
@@ -50,8 +51,8 @@ function leadLabel(lead: PgEngineLead): string {
   const name = [lead.first_name, lead.last_name]
     .filter((part) => part !== null && part !== "")
     .join(" ");
-  const who = name === "" ? "prospect" : name;
-  return lead.company_name === null ? who : `${who} (${lead.company_name})`;
+  const who = name !== "" ? name : lead.role?.trim() || "联系人";
+  return lead.company_name === null ? who : `${who} · ${lead.company_name}`;
 }
 
 export class EngineService {
@@ -84,20 +85,23 @@ export class EngineService {
     try {
       const offer = await this.buildOffer(organizationId);
       if (!run.sourced) {
+        await this.engineRepository.setRunPhase(run.id, "sourcing");
         await recordActivity({
           organizationId,
           type: "run_started",
-          title: "Engine run started",
+          title: "开始运行",
         });
         const sourced = await this.chasseur.source(organizationId, icps, offer);
         await this.engineRepository.markRunSourced(run.id, sourced);
         await recordActivity({
           organizationId,
           type: "sourced",
-          title: `${sourced} new prospect(s) sourced`,
+          title: `发现 ${sourced} 家候选企业`,
         });
       }
+      await this.engineRepository.setRunPhase(run.id, "profiling");
       const profiled = await this.profileLeads(organizationId, offer);
+      await this.engineRepository.setRunPhase(run.id, "drafting");
       const drafted = await this.draftLeads(organizationId, offer);
       await this.engineRepository.addRunProgress(run.id, profiled, drafted);
       const completed = await this.engineRepository.completeRun(run.id);
@@ -109,17 +113,36 @@ export class EngineService {
       await recordActivity({
         organizationId,
         type: "run_done",
-        title: `Run complete — ${summary.sourced} sourced, ${summary.profiled} researched, ${summary.drafted} drafted`,
+        title: `本轮完成 · 发现 ${summary.sourced} · 调研 ${summary.profiled} · 草稿 ${summary.drafted}`,
       });
       await this.notifyRunComplete(organizationId, summary);
       return summary;
     } catch (error) {
       await this.engineRepository.failRun(run.id);
+      await recordActivity({
+        organizationId,
+        type: "run_failed",
+        title: "运行失败",
+      });
       console.error(
         `[engine] run failed orgId=${organizationId}: ${errorMessage(error)}`
       );
       return RunEngineErrors.runFailed;
     }
+  }
+
+  async getStatus(
+    activeOrganizationId: string | null | undefined
+  ): Promise<ResponseDto.EngineRunStatusDto | RunEngineErrors> {
+    const organizationId = resolveActiveOrganization(activeOrganizationId);
+    if (organizationId === null) {
+      return RunEngineErrors.noActiveOrganization;
+    }
+    const [run, runsPerDay] = await Promise.all([
+      this.engineRepository.getLatestRun(organizationId),
+      this.engineRepository.getRunsPerDay(organizationId),
+    ]);
+    return buildRunStatusDto(run, runsPerDay, new Date());
   }
 
   private async notifyRunComplete(
@@ -159,7 +182,7 @@ export class EngineService {
         await recordActivity({
           organizationId,
           type: "profiled",
-          title: `Researched ${leadLabel(lead)}`,
+          title: `已调研 ${leadLabel(lead)}`,
           leadId: lead.id,
         });
       }
@@ -180,7 +203,7 @@ export class EngineService {
         await recordActivity({
           organizationId,
           type: "drafted",
-          title: `Draft ready for ${leadLabel(lead)}`,
+          title: `草稿就绪 ${leadLabel(lead)}`,
           leadId: lead.id,
         });
       }

@@ -31,10 +31,13 @@ type PgEngineRun = Readonly<{
   id: string;
   organization_id: string;
   status: string;
+  phase: string;
   sourced: boolean;
   sourced_count: number;
   profiled_count: number;
   drafted_count: number;
+  created_at: Date;
+  finished_at: Date | null;
 }>;
 
 type PgEngineLead = Readonly<{
