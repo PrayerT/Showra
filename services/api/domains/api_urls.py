@@ -44,6 +44,7 @@ from domains.capture.views import (
     CaptureMediaContentView,
     CaptureMediaPresignView,
     CaptureNextQuestionView,
+    CaptureRealtimeASRTicketView,
     CaptureSessionDetailView,
     CaptureSessionListCreateView,
     local_upload,
@@ -152,6 +153,7 @@ from domains.products.views import (
     CategoryDetailView,
     CategoryListCreateView,
     ProductAssetDeleteView,
+    ProductAssetUploadView,
     ProductAssetVisibilityView,
     ProductClassifyView,
     ProductCommercialFactView,
@@ -357,6 +359,11 @@ urlpatterns = [
         "capture-sessions/<uuid:session_id>",
         CaptureSessionDetailView.as_view(),
         name="capture-session-detail",
+    ),
+    path(
+        "capture-sessions/<uuid:session_id>/asr-ticket",
+        CaptureRealtimeASRTicketView.as_view(),
+        name="capture-asr-ticket",
     ),
     path(
         "capture-sessions/<uuid:session_id>/media/presign",
@@ -582,6 +589,11 @@ urlpatterns = [
         "products/<uuid:product_id>/generate/<slug:asset_kind>/preflight",
         ProductThreeDPreflightView.as_view(),
         name="product-3d-preflight",
+    ),
+    path(
+        "products/<uuid:product_id>/assets/upload",
+        ProductAssetUploadView.as_view(),
+        name="product-asset-upload",
     ),
     path(
         "products/<uuid:product_id>/assets/<uuid:asset_id>",

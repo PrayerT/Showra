@@ -1,14 +1,18 @@
 import hashlib
+from pathlib import Path
+from uuid import uuid4
 
 from django.apps import apps
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
+from django.db.models.deletion import ProtectedError
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -17,6 +21,7 @@ from domains.ai.models import GenerationJob
 from domains.ai.serializers import GenerationJobSerializer
 from domains.ai.types import LogicalTask
 from domains.assets.models import Asset, AssetType
+from domains.assets.storage.local import _save_private
 from domains.capture.models import CaptureMedia
 from domains.common.api import OrganizationContextMixin, idempotent_create, json_safe
 from domains.common.state_machine import InvalidStateTransition
@@ -339,13 +344,36 @@ class ProductListCreateView(OrganizationContextMixin, APIView):
 
 
 class ProductDetailView(OrganizationContextMixin, APIView):
-    required_roles_by_method = {"PATCH": PRODUCT_WRITE_ROLES}
+    required_roles_by_method = {
+        "PATCH": PRODUCT_WRITE_ROLES,
+        "DELETE": PRODUCT_WRITE_ROLES,
+    }
 
     def get_object(self, request, pk):
         return get_object_or_404(_products(request.organization), id=pk)
 
     def get(self, request, pk):
         return Response(ProductSerializer(self.get_object(request, pk)).data)
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        product = self.get_object(request, pk)
+        before = json_safe(ProductSerializer(product).data)
+        try:
+            product.delete()
+        except ProtectedError as error:
+            raise ValidationError(
+                {"detail": "该商品已有询价、目录快照或推广资料，无法直接删除，建议归档。"}
+            ) from error
+        AuditLog.objects.create(
+            organization=request.organization,
+            actor=request.user,
+            action="product.deleted",
+            entity_type="Product",
+            entity_id=product.id,
+            before=before,
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @transaction.atomic
     def patch(self, request, pk):
@@ -448,6 +476,54 @@ class ProductDetailView(OrganizationContextMixin, APIView):
             after=json_safe(ProductSerializer(product).data),
         )
         return Response(ProductSerializer(product).data)
+
+
+class ProductAssetUploadView(OrganizationContextMixin, APIView):
+    parser_classes = [MultiPartParser, FormParser]
+    required_roles = PRODUCT_WRITE_ROLES
+
+    def post(self, request, product_id):
+        product = get_object_or_404(
+            Product,
+            id=product_id,
+            organization=request.organization,
+        )
+        uploaded = request.FILES.get("image")
+        if uploaded is None:
+            raise ValidationError({"image": "请选择要上传的图片。"})
+        mime_type = (uploaded.content_type or "image/jpeg").split(";", 1)[0].strip().lower()
+        if not mime_type.startswith("image/"):
+            raise ValidationError({"image": "只支持上传图片文件。"})
+        if uploaded.size > settings.SHOWRA_MAX_UPLOAD_BYTES:
+            raise ValidationError({"image": "图片超过允许大小。"})
+
+        asset_id = uuid4()
+        suffix = Path(uploaded.name or "").suffix.lower()[:12] or ".jpg"
+        storage_key = (
+            f"org/{request.organization.id}/products/{product.id}/original/{asset_id}{suffix}"
+        )
+        stored = _save_private(storage_key, uploaded.file, mime_type)
+        asset = Asset.objects.create(
+            organization=request.organization,
+            product=product,
+            type=AssetType.ORIGINAL_IMAGE,
+            source_asset_ids=[],
+            generated=False,
+            quality_level="STANDARD",
+            qa_status="NOT_REQUIRED",
+            mime_type=mime_type,
+            storage_key=stored.storage_key,
+            public_visibility="PRIVATE",
+        )
+        AuditLog.objects.create(
+            organization=request.organization,
+            actor=request.user,
+            action="product.asset_uploaded",
+            entity_type="Product",
+            entity_id=product.id,
+            after=json_safe({"asset_id": str(asset.id), "type": asset.type}),
+        )
+        return Response(ProductAssetSerializer(asset).data, status=status.HTTP_201_CREATED)
 
 
 class CategoryListCreateView(OrganizationContextMixin, APIView):

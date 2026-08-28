@@ -3,7 +3,20 @@ from django.utils.text import slugify
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import AuditLog, Notification, Organization, OrganizationMember
+from .identity import (
+    IdentityConflict,
+    IdentityProviderUnavailable,
+    identity_provider_enabled,
+    project_identity,
+    verify_credentials,
+)
+from .models import (
+    AuditLog,
+    ExternalIdentity,
+    Notification,
+    Organization,
+    OrganizationMember,
+)
 
 User = get_user_model()
 
@@ -112,7 +125,26 @@ class EmailTokenObtainPairSerializer(serializers.Serializer):
             if email
             else User.objects.filter(username=username).first()
         )
-        if user is None or not user.check_password(attrs["password"]) or not user.is_active:
+        linked = bool(
+            user and ExternalIdentity.objects.filter(user=user, provider="tanchi").exists()
+        )
+        if identity_provider_enabled() and email:
+            try:
+                identity = verify_credentials(email, attrs["password"])
+            except IdentityProviderUnavailable:
+                if linked:
+                    raise
+                identity = None
+            if identity is not None:
+                try:
+                    user = project_identity(identity, attrs["password"])
+                except IdentityConflict as error:
+                    raise serializers.ValidationError("邮箱或密码不正确。") from error
+        if user is None or not user.is_active:
+            raise serializers.ValidationError("邮箱或密码不正确。")
+        if not ExternalIdentity.objects.filter(
+            user=user, provider="tanchi"
+        ).exists() and not user.check_password(attrs["password"]):
             raise serializers.ValidationError("邮箱或密码不正确。")
         refresh = RefreshToken.for_user(user)
         return {"refresh": str(refresh), "access": str(refresh.access_token)}

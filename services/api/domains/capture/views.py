@@ -19,6 +19,7 @@ from domains.ai.serializers import GenerationJobSerializer
 from domains.assets.storage.local import _save_private, decode_upload_token, resolve_private_path
 from domains.common.api import OrganizationContextMixin, idempotent_create
 
+from .asr_ticket import issue_realtime_asr_ticket
 from .batch_localization import group_batch_image_exact, localize_batch_image
 from .models import (
     CaptureAnswer,
@@ -143,6 +144,25 @@ class CaptureSessionDetailView(OrganizationContextMixin, APIView):
                 setattr(session, key, request.data[key])
         session.save()
         return Response(CaptureSessionSerializer(session).data)
+
+
+class CaptureRealtimeASRTicketView(OrganizationContextMixin, APIView):
+    required_roles = CAPTURE_WRITE_ROLES
+
+    def post(self, request, session_id):
+        session = _session_for_request(request, session_id)
+        ticket = issue_realtime_asr_ticket(
+            user_id=request.user.pk,
+            organization_id=request.organization.id,
+            session_id=session.id,
+        )
+        return Response(
+            {
+                "ticket": ticket,
+                "expires_in": settings.SHOWRA_ASR_TICKET_TTL_SECONDS,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
 
 class CaptureMediaPresignView(OrganizationContextMixin, APIView):

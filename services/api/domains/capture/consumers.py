@@ -9,10 +9,10 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from rest_framework_simplejwt.tokens import AccessToken
 
 from domains.accounts.models import OrganizationMember
 
+from .asr_ticket import decode_realtime_asr_ticket
 from .models import AudioTranscript, CaptureSession
 
 User = get_user_model()
@@ -23,14 +23,16 @@ class RealtimeASRConsumer(AsyncJsonWebsocketConsumer):
 
     async def connect(self):
         query = self._query_params()
-        token = (query.get("token") or [""])[0]
-        organization_id = (query.get("organization_id") or [""])[0]
+        ticket = (query.get("ticket") or [""])[0]
         try:
-            access = AccessToken(token)
+            payload = decode_realtime_asr_ticket(ticket)
+            session_id = str(self.scope["url_route"]["kwargs"]["session_id"])
+            if payload["session_id"] != session_id:
+                raise PermissionError
             self.session = await self._authorize(
-                access["user_id"],
-                organization_id,
-                self.scope["url_route"]["kwargs"]["session_id"],
+                payload["user_id"],
+                payload["organization_id"],
+                session_id,
             )
         except Exception:
             await self.close(code=4401)

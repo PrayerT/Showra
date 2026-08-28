@@ -42,6 +42,28 @@ class OrganizationMember(OrganizationScopedModel):
         ]
 
 
+class ExternalIdentity(TimeStampedModel):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="external_identities",
+    )
+    provider = models.CharField(max_length=64)
+    subject = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "subject"],
+                name="unique_external_identity_subject",
+            ),
+            models.UniqueConstraint(
+                fields=["provider", "user"],
+                name="unique_external_identity_user",
+            ),
+        ]
+
+
 class AuditLog(OrganizationScopedModel):
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL

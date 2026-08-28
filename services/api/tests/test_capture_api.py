@@ -16,6 +16,7 @@ from domains.ai.models import GenerationJob, GenerationJobStatus, ModelRun
 from domains.ai.providers.base import ProviderResponseError
 from domains.ai.types import LogicalTask, ModelResponse, Usage
 from domains.assets.models import Asset, AssetType
+from domains.capture.asr_ticket import decode_realtime_asr_ticket
 from domains.capture.batch_localization import (
     apply_strict_exact_groups,
     normalize_localization_result,
@@ -70,6 +71,28 @@ def test_capture_list_requires_server_verified_organization_membership(tenant):
     assert allowed.status_code == 200
     assert allowed.data == []
     assert OrganizationMember.objects.filter(user=user).count() == 1
+
+
+@pytest.mark.django_db
+def test_realtime_asr_ticket_is_short_lived_and_tenant_scoped(tenant):
+    user, organization, client = tenant
+    session = CaptureSession.objects.create(organization=organization, profile="FAST")
+
+    response = client.post(
+        reverse("capture-asr-ticket", args=[session.id]),
+        HTTP_X_ORGANIZATION_ID=str(organization.id),
+    )
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.data["expires_in"] == 60
+    payload = decode_realtime_asr_ticket(response.data["ticket"])
+    assert payload == {
+        "user_id": str(user.id),
+        "organization_id": str(organization.id),
+        "session_id": str(session.id),
+    }
+    assert "token=" not in response.data["ticket"]
 
 
 def test_batch_localization_normalizes_qwen_boxes_without_trusting_coarse_grouping():
