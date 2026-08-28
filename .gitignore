@@ -70,3 +70,6 @@ celerybeat-schedule*
 
 # tanchi 上线脚本（含运行时密钥，本地 0700，勿提交）
 /infra/deploy/pilot/tanchi-onboard.sh
+
+# 本地部署快照（build context 副本，含 node_modules/缓存，勿提交）
+/.deploy/

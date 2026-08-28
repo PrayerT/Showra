@@ -20,6 +20,10 @@ RUN addgroup -S -g 10003 showra-web \
 
 COPY --from=build --chown=showra-web:showra-web /src/apps/showroom_web/.next/standalone ./
 COPY --from=build --chown=showra-web:showra-web /src/apps/showroom_web/.next/static ./apps/showroom_web/.next/static
+# Next.js `output: "standalone"` does not bundle `public/`; copy it so static
+# assets under /brand and /landing are actually served instead of falling
+# through to the HTML app shell.
+COPY --from=build --chown=showra-web:showra-web /src/apps/showroom_web/public ./apps/showroom_web/public
 
 USER showra-web
 EXPOSE 3000
