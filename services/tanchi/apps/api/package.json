@@ -9,13 +9,15 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@alicloud/dypnsapi20170525": "^2.0.0",
+    "@alicloud/openapi-client": "^0.4.15",
     "@anthropic-ai/sdk": "^0.110.0",
-    "@better-auth/stripe": "^1.6.23",
+    "@better-auth/stripe": "1.6.23",
     "@hono/zod-validator": "^0.7.6",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@react-email/components": "^1.0.12",
     "@react-email/render": "^2.0.10",
-    "better-auth": "^1.6.9",
+    "better-auth": "1.6.23",
     "bullmq": "^5.79.2",
     "hono": "^4.12.27",
     "imapflow": "^1.4.3",

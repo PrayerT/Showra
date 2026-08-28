@@ -41,6 +41,8 @@ export function convertPgLeadListRowToProspectDto(
     origin: row.origin,
     score: row.score,
     qualification: row.qualification,
+    verdict: row.verdict,
+    blockReason: row.block_reason,
     createdAt: row.created_at.toISOString(),
     nextFollowUpAt: row.next_follow_up_at?.toISOString() ?? null,
     snoozeUntil: row.snooze_until?.toISOString() ?? null,
@@ -66,6 +68,8 @@ export function convertPgLeadRowToProspectDto(
     origin: row.origin,
     score: row.score,
     qualification: row.qualification,
+    verdict: row.verdict,
+    blockReason: row.block_reason,
     createdAt: row.created_at.toISOString(),
     nextFollowUpAt: row.next_follow_up_at?.toISOString() ?? null,
     snoozeUntil: row.snooze_until?.toISOString() ?? null,
@@ -121,7 +125,12 @@ export function convertToLeadDetailDto(
   messages: ReadonlyArray<PgProspectMessage>,
   outcomes: ReadonlyArray<PgProspectOutcome>
 ): ResponseDto.LeadDetailDto {
-  const latestMessage = messages[messages.length - 1];
+  const latestDraft = messages
+    .filter(
+      (message) => message.status === "draft" || message.status === "edited"
+    )
+    .at(-1);
+  const currentMessage = latestDraft ?? messages.at(-1);
   const reply = outcomes
     .filter((outcome) => outcome.reply_text !== null)
     .map((outcome) => outcome.reply_text)
@@ -145,6 +154,11 @@ export function convertToLeadDetailDto(
       sector: lead.company_sector,
       size: lead.company_size,
       hq: lead.company_hq,
+      creditCode: lead.company_credit_code,
+      businessScope: lead.company_business_scope,
+      registeredAddress: lead.company_registered_address,
+      businessStatus: lead.company_business_status,
+      industry: lead.company_industry,
     },
     siteUrl: lead.company_website,
     linkedinUrl: lead.linkedin_url,
@@ -156,7 +170,7 @@ export function convertToLeadDetailDto(
     sourcesCount: sourceUrls.size,
     angles: angles.map(convertAngle),
     timeline: buildTimeline(outcomes, lead.origin),
-    message: latestMessage === undefined ? null : convertMessage(latestMessage),
+    message: currentMessage === undefined ? null : convertMessage(currentMessage),
     reply: reply ?? null,
     createdAt: lead.created_at.toISOString(),
     nextFollowUpAt: lead.next_follow_up_at?.toISOString() ?? null,

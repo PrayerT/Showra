@@ -21,6 +21,14 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function stripSubjectPrefix(body: string, subject: string | null): string {
+  if (subject === null || subject.trim() === "") return body;
+  const trimmed = subject.trim();
+  const cleaned = body.trimStart();
+  if (!cleaned.startsWith(trimmed)) return body;
+  return cleaned.slice(trimmed.length).replace(/^[。！？：—，,\s]+/, "");
+}
+
 export class CopywriterService {
   constructor(
     private readonly engineRepository: EngineRepository,
@@ -64,14 +72,16 @@ export class CopywriterService {
     if (parsed === null) return false;
 
     const angleTypeInferred = await this.inferAngle(parsed.body);
+    const subject = lead.channel === "email" ? parsed.subject : null;
+    const body = stripSubjectPrefix(parsed.body, subject);
 
     await this.engineRepository.createOneMessageDraft({
       organizationId: lead.organization_id,
       leadId: lead.id,
       icpId: lead.icp_id,
       channel: lead.channel,
-      subject: lead.channel === "email" ? parsed.subject : null,
-      body: parsed.body,
+      subject,
+      body,
       angleType: angle?.angle_type ?? null,
       angleTypeInferred,
       lengthBucket: lengthBucket(parsed.body),

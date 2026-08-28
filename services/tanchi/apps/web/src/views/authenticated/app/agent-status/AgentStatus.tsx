@@ -23,12 +23,12 @@ const AgentStatus = () => {
 
   return (
     <div className="relative flex items-center gap-2">
-      <div className="flex items-center gap-2 whitespace-nowrap rounded-[20px] border border-black/8 bg-black/[0.04] px-3 py-1.5 text-xs text-[#6b6757]">
+      <div className="flex items-center gap-2 whitespace-nowrap rounded-[20px] border border-white/70 bg-white/50 px-3 py-1.5 text-xs text-[#5d6b62] backdrop-blur-md">
         <span
           className="size-[7px] rounded-full"
           style={{
-            background: running ? '#4ade80' : '#9a9583',
-            boxShadow: running ? '0 0 0 3px rgba(74,222,128,0.14)' : 'none',
+            background: running ? '#16a34a' : '#92a095',
+            boxShadow: running ? '0 0 0 3px rgba(22,163,74,0.16)' : 'none',
           }}
         />
         {running ? '正在工作' : '待命'}
@@ -38,7 +38,7 @@ const AgentStatus = () => {
       <button
         type="button"
         onClick={toggle}
-        className="relative flex size-8 items-center justify-center rounded-lg border border-black/8 bg-black/[0.04] text-[#6b6757] transition-colors hover:bg-black/[0.08]"
+        className="relative flex size-8 items-center justify-center rounded-lg border border-white/70 bg-white/50 text-[#5d6b62] transition-colors hover:bg-white/75"
         aria-label="活动"
       >
         <Bell size={15} />

@@ -13,6 +13,8 @@ export const ProfilerOutputSchema = z.object({
   summary: z.string(),
   qualification: z.enum(["A", "B", "C"]),
   score: z.number().min(0).max(100),
+  verdict: z.enum(["contact", "skip"]),
+  blockReason: z.string().nullish().transform((value) => value ?? ""),
   channel: z.enum(CHANNELS),
   channelReason: z.string().nullish().transform((value) => value ?? ""),
   linkedinUrl: z.string().nullish().transform((value) => value ?? null),

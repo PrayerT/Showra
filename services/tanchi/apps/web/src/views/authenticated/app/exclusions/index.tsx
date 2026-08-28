@@ -57,7 +57,7 @@ const Exclusions = () => {
             any time to make it eligible again. You can also bulk-import people from a CSV.
           </p>
 
-          <div className="flex items-center gap-3 rounded-[14px] border border-black/[0.07] bg-[#ffffff] p-[16px_18px]">
+          <div className="glass flex items-center gap-3 rounded-[14px] p-[16px_18px]">
             <input
               ref={inputRef}
               type="file"
@@ -85,8 +85,8 @@ const Exclusions = () => {
                 className={cn(
                   'flex h-8 items-center gap-1.5 rounded-[9px] border px-3 text-[13px] transition-colors',
                   filter === value
-                    ? 'border-brand-400/50 bg-brand-600/[0.18] text-[#1e1c17]'
-                    : 'border-black/8 bg-black/[0.03] text-[#6b6757] hover:bg-black/[0.06]',
+                    ? 'border-brand-500/50 bg-brand-600/[0.12] text-[#17211b]'
+                    : 'border-white/70 bg-white/45 text-[#5d6b62] hover:bg-white/70',
                 )}
               >
                 {label}

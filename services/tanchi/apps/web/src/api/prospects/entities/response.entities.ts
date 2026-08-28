@@ -21,6 +21,8 @@ export type ProspectDto = Readonly<{
   origin: Origin;
   score: number | null;
   qualification: string | null;
+  verdict: string | null;
+  blockReason: string | null;
   createdAt: string;
   nextFollowUpAt: string | null;
   snoozeUntil: string | null;
@@ -31,6 +33,11 @@ export type ProspectCompanyDto = Readonly<{
   sector: string | null;
   size: string | null;
   hq: string | null;
+  creditCode: string | null;
+  businessScope: string | null;
+  registeredAddress: string | null;
+  businessStatus: string | null;
+  industry: string | null;
 }>;
 
 export type ProspectFactDto = Readonly<{

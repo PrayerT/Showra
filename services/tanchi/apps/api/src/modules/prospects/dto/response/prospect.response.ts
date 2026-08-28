@@ -36,6 +36,8 @@ export type ProspectDto = Readonly<{
   origin: OriginDto;
   score: number | null;
   qualification: string | null;
+  verdict: string | null;
+  blockReason: string | null;
   createdAt: string;
   nextFollowUpAt: string | null;
   snoozeUntil: string | null;

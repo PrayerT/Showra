@@ -18,8 +18,8 @@ const ExclusionRow = ({ entry, onReinstated }: ExclusionRowProps) => {
   const isCompany = entry.scope === 'company';
 
   return (
-    <div className="flex items-center gap-3 rounded-[12px] border border-black/[0.06] bg-black/[0.02] px-4 py-3">
-      <div className="text-glass-dim flex size-8 shrink-0 items-center justify-center rounded-lg bg-black/[0.05]">
+    <div className="flex items-center gap-3 rounded-[12px] border border-white/60 bg-white/45 px-4 py-3 backdrop-blur-md">
+      <div className="glass text-glass-dim flex size-8 shrink-0 items-center justify-center rounded-lg">
         {isCompany ? <Building2 size={15} /> : <User size={15} />}
       </div>
       <div className="min-w-0 flex-1">

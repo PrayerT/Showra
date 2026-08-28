@@ -44,7 +44,7 @@ export const useAsyncEvent = <T, U>({
   const [status, setStatus] = useState<null | 'success'>(null);
   const [data, setData] = useState<T>(undefined as T);
 
-  const fetch = async (data: U) => {
+  const fetch = async (data: U): Promise<boolean> => {
     setIsLoading(true);
     setErrorMessage('');
     setStatus(null);
@@ -59,21 +59,23 @@ export const useAsyncEvent = <T, U>({
       if (onSuccess !== undefined) {
         onSuccess({ data, returnedData: result });
       }
+      return true;
     } catch (error: unknown) {
       setIsError(true);
       setErrorMessage((error as Error).message);
       if (onError !== undefined) {
         onError({ data, error: error as Error });
       }
+      return false;
     } finally {
       setIsLoading(false);
     }
   };
 
   const onFetch: UseAsyncReturn<T, U>['onFetch'] = async (data, options) => {
-    await fetch(data);
+    const succeeded = await fetch(data);
 
-    if (options !== undefined) {
+    if (succeeded && options !== undefined) {
       const { onSuccess } = options;
       if (onSuccess !== undefined) {
         onSuccess();

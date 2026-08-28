@@ -168,6 +168,12 @@ export class EngineRepository {
     return this.enginePostgres.getExistingCompanyDomains(organizationId);
   }
 
+  getExistingCompanyCreditCodes(
+    organizationId: string
+  ): Promise<ReadonlyArray<string>> {
+    return this.enginePostgres.getExistingCompanyCreditCodes(organizationId);
+  }
+
   getExistingLeadEmails(
     organizationId: string
   ): Promise<ReadonlyArray<string>> {

@@ -14,6 +14,11 @@ import { buildProfilerPrompt } from "./profiler.prompt.ts";
 
 const NO_FACTS_MAX_SCORE = 20;
 
+type ProfilerOutcome = Readonly<{
+  verdict: "contact" | "skip";
+  blockReason: string;
+}>;
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -37,14 +42,17 @@ export class ProfilerService {
     private readonly llm: LlmProvider
   ) {}
 
-  async profile(lead: PgEngineLead, offer: EngineOffer): Promise<boolean> {
+  async profile(
+    lead: PgEngineLead,
+    offer: EngineOffer
+  ): Promise<ProfilerOutcome | null> {
     const parsed = await this.runProfiler(lead, offer, {
       country: lead.country,
       region: lead.region,
       outreachLanguage: lead.outreach_language,
       companyProfile: lead.company_profile,
     });
-    if (parsed === null) return false;
+    if (parsed === null) return null;
 
     // Showra→tanchi Demo 从简：不做独立证据验证（用户明确要求）。
     // 直接落库 profiler 输出的结构化事实与角度，事实保留来源 URL 与 verbatim 引文。
@@ -71,19 +79,23 @@ export class ProfilerService {
 
     const noFacts = facts.length === 0;
 
+    const verdict = noFacts ? "skip" : parsed.verdict;
+
     await this.engineRepository.persistProfile({
       organizationId: lead.organization_id,
       leadId: lead.id,
       summary: parsed.summary,
       qualification: noFacts ? "C" : parsed.qualification,
       score: noFacts ? Math.min(parsed.score, NO_FACTS_MAX_SCORE) : parsed.score,
+      verdict,
+      blockReason: noFacts ? "未能核实到可读信息" : parsed.blockReason,
       channel: resolveChannel(lead, parsed.channel),
       linkedinUrl: onlyHost(parsed.linkedinUrl, "linkedin.com"),
       instagramUrl: onlyHost(parsed.instagramUrl, "instagram.com"),
       facts,
       angles,
     });
-    return true;
+    return { verdict, blockReason: noFacts ? "未能核实到可读信息" : parsed.blockReason };
   }
 
   private async runProfiler(
@@ -118,6 +130,8 @@ export class ProfilerService {
             summary: { type: "string" },
             qualification: { type: "string", enum: ["A", "B", "C"] },
             score: { type: "number" },
+            verdict: { type: "string", enum: ["contact", "skip"] },
+            blockReason: { type: "string" },
             channel: {
               type: "string",
               enum: ["email", "linkedin", "whatsapp", "instagram", "sms", "call"],
@@ -157,7 +171,7 @@ export class ProfilerService {
               },
             },
           },
-          required: ["summary", "facts", "angles"],
+          required: ["summary", "verdict", "facts", "angles"],
         },
       });
       return ProfilerOutputSchema.parse(result);

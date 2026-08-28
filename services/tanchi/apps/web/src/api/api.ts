@@ -18,6 +18,11 @@ const { axiosInstance } = instances;
 const getSessionAxios = auth.getSession(axiosInstance);
 
 const signUpAxios = onboarding.signUp(axiosInstance);
+const recognizeBusinessLicenseAxios =
+  onboarding.recognizeBusinessLicense(axiosInstance);
+const requestPhoneVerificationAxios =
+  onboarding.requestPhoneVerification(axiosInstance);
+const verifyPhoneAxios = onboarding.verifyPhone(axiosInstance);
 const getOnboardingStateAxios = onboarding.getOnboardingState(axiosInstance);
 const saveOnboardingProgressAxios = onboarding.saveOnboardingProgress(axiosInstance);
 const completeOnboardingAxios = onboarding.completeOnboarding(axiosInstance);
@@ -70,6 +75,9 @@ const getBillingStatusAxios = billing.getBillingStatus(axiosInstance);
 export {
   getSessionAxios,
   signUpAxios,
+  recognizeBusinessLicenseAxios,
+  requestPhoneVerificationAxios,
+  verifyPhoneAxios,
   getOnboardingStateAxios,
   saveOnboardingProgressAxios,
   completeOnboardingAxios,

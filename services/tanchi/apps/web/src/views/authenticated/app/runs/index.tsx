@@ -8,10 +8,10 @@ import { relativeTime } from '@/utils/format';
 import { cn } from '@/utils/lib/utils';
 
 const TONE_DOT: Readonly<Record<string, string>> = {
-  idle: '#9a9583',
+  idle: '#92a095',
   running: '#059669',
   complete: '#16a34a',
-  failed: '#ef4444',
+  failed: '#e11d48',
 };
 
 const Runs = () => {
@@ -25,7 +25,7 @@ const Runs = () => {
     <AppScreen title="运行">
       <div className="h-full overflow-y-auto px-[30px] py-7">
         <div className="mx-auto flex max-w-[760px] flex-col gap-4">
-          <div className="rounded-[16px] border border-black/[0.07] bg-[#ffffff] p-6">
+          <div className="glass rounded-[18px] p-6">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-3">
                 <span
@@ -39,15 +39,15 @@ const Runs = () => {
                   }}
                 />
                 <div>
-                  <div className="text-[20px] font-semibold tracking-tight text-[#1e1c17]">
+                  <div className="text-[20px] font-semibold tracking-tight text-[#17211b]">
                     {description.label}
                   </div>
-                  <div className="mt-0.5 text-[13px] text-[#6b6757]">
+                  <div className="mt-0.5 text-[13px] text-[#5d6b62]">
                     {description.sub}
                   </div>
                 </div>
               </div>
-              <div className="shrink-0 text-right text-[12px] leading-relaxed text-[#9a9583]">
+              <div className="shrink-0 text-right text-[12px] leading-relaxed text-[#92a095]">
                 {loaded && status?.lastRunAt !== null && status?.lastRunAt !== undefined && (
                   <div>上次运行 {relativeTime(status.lastRunAt)}</div>
                 )}
@@ -85,11 +85,11 @@ const Runs = () => {
 type StatCardProps = Readonly<{ label: string; value: number }>;
 
 const StatCard = ({ label, value }: StatCardProps) => (
-  <div className="rounded-[14px] border border-black/[0.07] bg-[#ffffff] px-4 py-3.5">
-    <div className="text-[22px] font-semibold tabular-nums text-[#1e1c17]">
+  <div className="glass rounded-[14px] px-4 py-3.5">
+    <div className="text-[22px] font-semibold tabular-nums text-[#17211b]">
       {value}
     </div>
-    <div className="mt-0.5 text-[12px] text-[#9a9583]">{label}</div>
+    <div className="mt-0.5 text-[12px] text-[#92a095]">{label}</div>
   </div>
 );
 

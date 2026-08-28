@@ -9,6 +9,7 @@ const HTTP_STATUS_TEXTS: Record<number, string> = {
   422: "Unprocessable Entity",
   429: "Too Many Requests",
   500: "Internal Server Error",
+  503: "Service Unavailable",
   202: "Accepted",
 };
 
@@ -38,7 +39,7 @@ export class AppError extends Error {
   }
 }
 
-export type HttpErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 500;
+export type HttpErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 500 | 503;
 
 export const sendError = (
   c: Context,

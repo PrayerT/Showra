@@ -22,9 +22,9 @@ const LeadHeader = ({
   onPrev,
   onNext,
 }: LeadHeaderProps) => (
-  <header className="bg-night-700/55 flex shrink-0 items-center justify-between gap-4 border-b border-black/8 px-6 py-3 backdrop-blur-[22px]">
+  <header className="flex shrink-0 items-center justify-between gap-4 border-b border-white/60 bg-white/40 px-6 py-3 backdrop-blur-[22px]">
     <Button variant="outline" size="sm" className="h-[34px]" onClick={onBack}>
-      <ArrowLeft size={15} /> Pipeline
+      <ArrowLeft size={15} /> 看板
     </Button>
     <div className="flex items-center gap-2">
       <div className="hidden items-center gap-1.5 lg:flex">
@@ -37,9 +37,9 @@ const LeadHeader = ({
               onClick={() => onStage(boardStage)}
               className="h-7 cursor-pointer whitespace-nowrap rounded-md border px-2.5 text-[11.5px] transition-colors"
               style={{
-                borderColor: active ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.08)',
-                background: active ? 'rgba(5,150,105,0.22)' : 'transparent',
-                color: active ? '#1e1c17' : '#9a9583',
+                borderColor: active ? 'rgba(16,185,129,0.5)' : 'rgba(255,255,255,0.7)',
+                background: active ? 'rgba(5,150,105,0.16)' : 'transparent',
+                color: active ? '#047857' : '#92a095',
               }}
             >
               {STAGE_LABEL[boardStage]}

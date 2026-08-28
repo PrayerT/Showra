@@ -26,7 +26,7 @@ export const AppEmpty = ({
   hint,
 }: Readonly<{ icon: ReactNode; title: string; hint: string }>) => (
   <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-    <div className="text-glass-dim flex size-14 items-center justify-center rounded-2xl border border-black/8 bg-black/[0.03]">
+    <div className="glass text-glass-dim flex size-14 items-center justify-center rounded-2xl">
       {icon}
     </div>
     <div>

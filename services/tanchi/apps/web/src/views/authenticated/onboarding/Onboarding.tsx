@@ -172,7 +172,7 @@ const Onboarding = () => {
 
   if (status === 'loading') {
     return (
-      <div className="bg-night-900 relative flex min-h-screen items-center justify-center overflow-hidden">
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-paper">
         <AuthBackground />
         <Loader2 className="text-glass-soft relative z-1 size-6 animate-spin" />
       </div>

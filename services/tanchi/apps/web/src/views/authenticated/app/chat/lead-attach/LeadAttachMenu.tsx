@@ -38,7 +38,7 @@ const LeadAttachMenu = ({ candidates, attachedLeadIds, onAttach }: LeadAttachMen
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="glass-card shadow-glass absolute bottom-8 left-0 z-20 w-[300px] rounded-[14px] border border-black/[0.08] bg-[#ffffff] p-2.5">
+          <div className="glass-strong absolute bottom-8 left-0 z-20 w-[300px] rounded-[14px] p-2.5">
             <div className="relative mb-2">
               <Search
                 size={14}

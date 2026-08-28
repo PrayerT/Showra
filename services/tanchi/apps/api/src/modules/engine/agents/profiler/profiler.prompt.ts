@@ -27,12 +27,29 @@ export function buildProfilerPrompt(
     "- Anything unverifiable does not go in. No 'probably', no inference. A short dossier beats a false one.",
     "- Time-sensitive facts (news, funding, hiring, events) MUST carry their date/period in the fact text. A fact is only 'recent' if it is close to today. An event already passed, or a signal older than ~3 months, is NOT a fresh hook: do not build an event/funding/hiring angle on it — either drop that angle or rank it low. Never present a past-dated event as upcoming.",
     "- linkedinUrl / instagramUrl: include the prospect's real profile URL ONLY if you actually found it on their own website or a source you fetched. Never guess, never build a URL from the name. If not found, use null.",
+    "- verdict: decide 'contact' (proceed to outreach) or 'skip' (do NOT contact this company). Set 'skip' when ANY of these holds: (1) the authoritative business scope (经营范围) clearly does NOT match the target ICP — the company does not make the product in scope (a missing keyword is fine, an unrelated industry is not); (2) you could not verify ANY readable fact about the company (all sources blocked or empty).",
+    "- blockReason: when verdict is 'skip', write ONE short plain-language sentence a non-technical manager can understand, in the outreach language, stating the real problem. Examples: '业务不匹配：不是泵类或转子相关制造商' / '找不到任何可核实的信息'. Never use agent jargon like '核实''尽调''切入' or an action plan — just the plain reason.",
     "",
     "Prospect to research:",
     `- Name: ${fullName(lead) || "unknown"}`,
     lead.role === null ? "" : `- Role: ${lead.role}`,
     `- Company: ${lead.company_name ?? "unknown"}`,
     lead.company_domain === null ? "" : `- Domain: ${lead.company_domain}`,
+    lead.company_credit_code === null
+      ? ""
+      : `- Credit code (统一社会信用代码): ${lead.company_credit_code}`,
+    lead.company_business_scope === null || lead.company_business_scope === ""
+      ? ""
+      : `- Business scope (经营范围, authoritative): ${lead.company_business_scope}`,
+    lead.company_registered_address === null || lead.company_registered_address === ""
+      ? ""
+      : `- Registered address: ${lead.company_registered_address}`,
+    lead.company_industry === null || lead.company_industry === ""
+      ? ""
+      : `- Industry: ${lead.company_industry}`,
+    lead.company_business_status === null || lead.company_business_status === ""
+      ? ""
+      : `- Business status: ${lead.company_business_status}`,
     lead.linkedin_url === null ? "" : `- LinkedIn: ${lead.linkedin_url}`,
     "",
     "Target profile (ICP):",
@@ -57,6 +74,8 @@ export function buildProfilerPrompt(
         summary: "...",
         qualification: "A|B|C",
         score: 0,
+        verdict: "contact|skip",
+        blockReason: "... or empty",
         channel: "email|linkedin|whatsapp|instagram|sms|call",
         channelReason: "...",
         linkedinUrl: "https://www.linkedin.com/in/... or null",

@@ -20,23 +20,28 @@ const signUp =
   (axios: AxiosInstance) =>
   async (dto: SignUpDto): Promise<SignedUpDto> => {
     try {
-      const response = await axios.post<SignedUpDto>('/onboarding/sign-up', dto);
+      const response = await axios.post<SignedUpDto>(
+        '/onboarding/business-sign-up',
+        dto,
+      );
       return response.data;
     } catch (error: unknown) {
       if (error instanceof AxiosError) {
         switch (extractErrorCode(error)) {
-          case SignUpErrors.invalidEmail:
-            return throwSanitizeError(SignUpErrors.invalidEmail);
           case SignUpErrors.invalidPassword:
             return throwSanitizeError(SignUpErrors.invalidPassword);
-          case SignUpErrors.invalidFirstName:
-            return throwSanitizeError(SignUpErrors.invalidFirstName);
-          case SignUpErrors.invalidLastName:
-            return throwSanitizeError(SignUpErrors.invalidLastName);
+          case SignUpErrors.invalidContactName:
+            return throwSanitizeError(SignUpErrors.invalidContactName);
           case SignUpErrors.invalidCompany:
             return throwSanitizeError(SignUpErrors.invalidCompany);
-          case SignUpErrors.emailAlreadyExists:
-            return throwSanitizeError(SignUpErrors.emailAlreadyExists);
+          case SignUpErrors.invalidCreditCode:
+            return throwSanitizeError(SignUpErrors.invalidCreditCode);
+          case SignUpErrors.invalidMailbox:
+            return throwSanitizeError(SignUpErrors.invalidMailbox);
+          case SignUpErrors.invalidRegistrationProof:
+            return throwSanitizeError(SignUpErrors.invalidRegistrationProof);
+          case SignUpErrors.mailboxTaken:
+            return throwSanitizeError(SignUpErrors.mailboxTaken);
           case SignUpErrors.signupDisabled:
             return throwSanitizeError(SignUpErrors.signupDisabled);
           case SignUpErrors.organizationCreationFailed:

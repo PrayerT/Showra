@@ -23,7 +23,7 @@ const ConversationList = ({
   onSelect,
   onDelete,
 }: ConversationListProps) => (
-  <aside className="flex w-[262px] shrink-0 flex-col border-r border-black/8 bg-[#ffffff]/60">
+  <aside className="flex w-[262px] shrink-0 flex-col border-r border-white/60 bg-white/45 backdrop-blur-xl">
     <div className="p-3">
       <Button className="w-full" isLoading={creating} onClick={onNew}>
         {!creating && <Plus size={16} />}
@@ -70,7 +70,7 @@ const ConversationList = ({
                 }}
                 aria-label="删除对话"
                 className={cn(
-                  'flex size-7 shrink-0 items-center justify-center rounded-md text-[#9a9583] transition-all hover:bg-black/[0.07] hover:text-[#ff8a80]',
+                  'flex size-7 shrink-0 items-center justify-center rounded-md text-[#92a095] transition-all hover:bg-white/70 hover:text-[#e11d48]',
                   deletingId === conversation.id
                     ? 'opacity-100'
                     : 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100',

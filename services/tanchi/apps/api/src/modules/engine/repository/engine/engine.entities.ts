@@ -56,6 +56,11 @@ type PgEngineLead = Readonly<{
   company_sector: string | null;
   company_size: string | null;
   company_hq: string | null;
+  company_credit_code: string | null;
+  company_business_scope: string | null;
+  company_registered_address: string | null;
+  company_business_status: string | null;
+  company_industry: string | null;
   icp_name: string | null;
   icp_archetype: string | null;
   icp_description: string | null;
@@ -76,6 +81,11 @@ type CreateCompanyInput = Readonly<{
   sector: string | null;
   size: string | null;
   hq: string | null;
+  creditCode: string | null;
+  businessScope: string | null;
+  registeredAddress: string | null;
+  businessStatus: string | null;
+  industry: string | null;
 }>;
 
 type CreateLeadInput = Readonly<{
@@ -116,6 +126,8 @@ type PersistProfileInput = Readonly<{
   summary: string;
   qualification: "A" | "B" | "C";
   score: number;
+  verdict: "contact" | "skip";
+  blockReason: string;
   channel: string;
   linkedinUrl: string | null;
   instagramUrl: string | null;

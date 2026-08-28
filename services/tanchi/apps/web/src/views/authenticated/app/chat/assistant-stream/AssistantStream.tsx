@@ -14,16 +14,16 @@ const AssistantStream = ({ actions, text }: AssistantStreamProps) => {
 
   return (
     <div className="flex justify-start gap-2.5">
-      <div className="bg-brand-600/[0.18] text-brand-300 mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg">
+      <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-600/[0.14] text-brand-700">
         <Sparkles size={14} />
       </div>
-      <div className="max-w-[80%] rounded-2xl border border-black/[0.07] bg-[#ffffff] px-[15px] py-2.5 text-[13.5px] leading-relaxed text-[#1e1c17]">
+      <div className="max-w-[80%] rounded-2xl border border-white/70 bg-white/60 px-[15px] py-2.5 text-[13.5px] leading-relaxed text-[#17211b]">
         {actions.length > 0 && (
           <div className={cn('flex flex-col gap-1', done && 'mb-2')}>
             {actions.map((name, index) => (
               <div
                 key={`${name}-${index}`}
-                className="flex items-center gap-1.5 text-[12px] leading-none text-[#9a9583]"
+                className="flex items-center gap-1.5 text-[12px] leading-none text-[#92a095]"
               >
                 {done ? (
                   <Check size={12} className="text-success shrink-0" />

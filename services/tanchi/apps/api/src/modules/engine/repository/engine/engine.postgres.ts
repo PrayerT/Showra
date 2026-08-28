@@ -338,6 +338,20 @@ export class EnginePostgres {
     }
   }
 
+  async getExistingCompanyCreditCodes(
+    organizationId: string
+  ): Promise<ReadonlyArray<string>> {
+    try {
+      const result = await this.db<ReadonlyArray<Readonly<{ credit_code: string }>>>`
+        SELECT credit_code FROM companies
+        WHERE organization_id = ${organizationId} AND credit_code IS NOT NULL
+      `;
+      return result.map((row) => row.credit_code);
+    } catch (error) {
+      return throwSanitizeError(error);
+    }
+  }
+
   async getExistingLeadEmails(
     organizationId: string
   ): Promise<ReadonlyArray<string>> {
@@ -386,10 +400,15 @@ export class EnginePostgres {
     const id = Bun.randomUUIDv7();
     try {
       await this.db`
-        INSERT INTO companies (id, organization_id, name, domain, website, sector, size, hq)
+        INSERT INTO companies (
+          id, organization_id, name, domain, website, sector, size, hq,
+          credit_code, business_scope, registered_address, business_status, industry
+        )
         VALUES (
           ${id}, ${input.organizationId}, ${input.name}, ${input.domain},
-          ${input.website}, ${input.sector}, ${input.size}, ${input.hq}
+          ${input.website}, ${input.sector}, ${input.size}, ${input.hq},
+          ${input.creditCode}, ${input.businessScope}, ${input.registeredAddress},
+          ${input.businessStatus}, ${input.industry}
         )
       `;
       return id;
@@ -430,6 +449,9 @@ export class EnginePostgres {
           l.linkedin_url, l.channel, l.icp_id,
           c.name AS company_name, c.domain AS company_domain, c.website AS company_website,
           c.sector AS company_sector, c.size AS company_size, c.hq AS company_hq,
+          c.credit_code AS company_credit_code, c.business_scope AS company_business_scope,
+          c.registered_address AS company_registered_address,
+          c.business_status AS company_business_status, c.industry AS company_industry,
           i.name AS icp_name, i.archetype AS icp_archetype, i.description AS icp_description,
           i.perceived_value AS icp_perceived_value, i.angle AS icp_angle,
           i.golden_rule AS icp_golden_rule,
@@ -462,6 +484,9 @@ export class EnginePostgres {
           l.linkedin_url, l.channel, l.icp_id,
           c.name AS company_name, c.domain AS company_domain, c.website AS company_website,
           c.sector AS company_sector, c.size AS company_size, c.hq AS company_hq,
+          c.credit_code AS company_credit_code, c.business_scope AS company_business_scope,
+          c.registered_address AS company_registered_address,
+          c.business_status AS company_business_status, c.industry AS company_industry,
           i.name AS icp_name, i.archetype AS icp_archetype, i.description AS icp_description,
           i.perceived_value AS icp_perceived_value, i.angle AS icp_angle,
           i.golden_rule AS icp_golden_rule,
@@ -475,6 +500,7 @@ export class EnginePostgres {
         LEFT JOIN market mk ON mk.id = i.market_id
         WHERE l.organization_id = ${organizationId}
           AND l.excluded_at IS NULL
+          AND (l.verdict IS NULL OR l.verdict = 'contact')
           AND EXISTS (SELECT 1 FROM dossiers d WHERE d.lead_id = l.id)
           AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.lead_id = l.id)
         ORDER BY l.created_at ASC
@@ -546,6 +572,7 @@ export class EnginePostgres {
         await tx`
           UPDATE leads
           SET qualification = ${input.qualification}, score = ${input.score},
+              verdict = ${input.verdict}, block_reason = ${input.blockReason},
               channel = ${input.channel},
               linkedin_url = COALESCE(${input.linkedinUrl}, linkedin_url),
               instagram_url = COALESCE(${input.instagramUrl}, instagram_url),

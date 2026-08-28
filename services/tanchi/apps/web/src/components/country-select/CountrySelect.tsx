@@ -60,7 +60,7 @@ const CountrySelect = ({ value, onChange }: CountrySelectProps) => {
                 <Check
                   size={15}
                   className={cn(
-                    'shrink-0 text-brand-300',
+                    'shrink-0 text-brand-600',
                     value === code ? 'opacity-100' : 'opacity-0',
                   )}
                 />

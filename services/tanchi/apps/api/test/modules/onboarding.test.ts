@@ -8,21 +8,51 @@ import {
 import { db, truncateAll } from "../helpers/db.ts";
 import { auth } from "@shared/auth";
 import { OnboardingService } from "../../src/modules/onboarding/onboarding.service.ts";
-import { SignUpErrors } from "../../src/modules/onboarding/onboarding.errors.ts";
+import {
+  LicenseRecognitionErrors,
+  PhoneVerificationErrors,
+  SignUpErrors,
+} from "../../src/modules/onboarding/onboarding.errors.ts";
 import { OnboardingRepository } from "../../src/modules/onboarding/repository/onboarding/onboarding.repository.ts";
 import { OnboardingPostgres } from "../../src/modules/onboarding/repository/onboarding/onboarding.postgres.ts";
+import { BusinessRegistrationService } from "../../src/modules/onboarding/registration/registration.service.ts";
+import { RegistrationRepository } from "../../src/modules/onboarding/registration/registration.repository.ts";
+import { RegistrationPostgres } from "../../src/modules/onboarding/registration/registration.postgres.ts";
 
 const SIGN_UP_PATH = "/api/v1/onboarding/sign-up";
 const STATE_PATH = "/api/v1/onboarding/state";
 const PROGRESS_PATH = "/api/v1/onboarding/progress";
 const COMPLETE_PATH = "/api/v1/onboarding/complete";
 const GENERATE_PROFILE_PATH = "/api/v1/onboarding/generate-profile";
+const LICENSE_RECOGNITION_PATH =
+  "/api/v1/onboarding/business-license/recognize";
+const PHONE_REQUEST_PATH = "/api/v1/onboarding/phone/request";
+const PHONE_VERIFY_PATH = "/api/v1/onboarding/phone/verify";
+const BUSINESS_SIGN_UP_PATH = "/api/v1/onboarding/business-sign-up";
+const DIRECT_AUTH_SIGN_UP_PATH = "/api/v1/auth/sign-up/email";
 
 const VALID_PASSWORD = "TestPassword12345";
 const MAX_DRAFT_ICPS = 10;
 const MAX_ICPS = 3;
 const MAX_STEP = 3;
 const SIGN_UP_RATE_LIMIT = 10;
+
+describe("public auth registration boundary", () => {
+  it("blocks direct Better Auth sign-up so business proof cannot be bypassed", async () => {
+    const response = await request(DIRECT_AUTH_SIGN_UP_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: `bypass-${Bun.randomUUIDv7()}@example.test`,
+        password: VALID_PASSWORD,
+        name: "Bypass",
+        firstName: "Bypass",
+      }),
+    });
+
+    expect(response.status).toBe(403);
+  });
+});
 
 type SignUpBody = Readonly<{
   email: string;
@@ -55,6 +85,65 @@ const signUp = (body: SignUpBody, ip: string = `ip-${Bun.randomUUIDv7()}`) =>
     },
     body: JSON.stringify(body),
   });
+
+function uniquePhone(): string {
+  const digits = Bun.randomUUIDv7().replace(/\D/g, "").padEnd(8, "0").slice(-8);
+  return `138${digits}`;
+}
+
+async function prepareBusinessRegistration(ip: string) {
+  const form = new FormData();
+  form.append(
+    "license",
+    new File(["mock-license-image"], "license.png", { type: "image/png" })
+  );
+  const recognizedResponse = await request(LICENSE_RECOGNITION_PATH, {
+    method: "POST",
+    headers: { "x-forwarded-for": ip },
+    body: form,
+  });
+  expect(recognizedResponse.status).toBe(200);
+  const recognized = (await recognizedResponse.json()) as Readonly<{
+    licenseToken: string;
+    outreachEmailDomain: string;
+    fields: Readonly<{
+      companyName: string;
+      unifiedSocialCreditCode: string;
+      legalRepresentative: string;
+      registeredAddress: string;
+      businessScope: string;
+      suggestedMailboxLocalPart: string;
+    }>;
+  }>;
+  const phone = uniquePhone();
+  const challengeResponse = await request(PHONE_REQUEST_PATH, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-forwarded-for": ip,
+    },
+    body: JSON.stringify({ licenseToken: recognized.licenseToken, phone }),
+  });
+  expect(challengeResponse.status).toBe(201);
+  const challenge = (await challengeResponse.json()) as Readonly<{
+    challengeId: string;
+  }>;
+  const code = process.env.TEST_LAST_SMS_CODE;
+  expect(code).toMatch(/^\d{6}$/);
+  const verifiedResponse = await request(PHONE_VERIFY_PATH, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-forwarded-for": ip,
+    },
+    body: JSON.stringify({ challengeId: challenge.challengeId, code }),
+  });
+  expect(verifiedResponse.status).toBe(200);
+  const verified = (await verifiedResponse.json()) as Readonly<{
+    phoneVerificationToken: string;
+  }>;
+  return { recognized, verified, phone };
+}
 
 const validIcp = () => ({
   name: "Founders",
@@ -192,6 +281,243 @@ describe("onboarding sign-up: DISABLE_SIGNUP flag", () => {
 
     const stillAvailable = await signUp(body);
     expect(stillAvailable.status).toBe(201);
+  });
+
+  it("blocks OCR and SMS before invoking paid providers", async () => {
+    let ocrCalls = 0;
+    let smsCalls = 0;
+    const disabledService = new BusinessRegistrationService(
+      auth,
+      new OnboardingRepository(new OnboardingPostgres(db)),
+      new RegistrationRepository(new RegistrationPostgres(db)),
+      {
+        recognize: async () => {
+          ocrCalls += 1;
+          throw new Error("must not be called");
+        },
+      },
+      {
+        sendVerificationCode: async () => {
+          smsCalls += 1;
+        },
+      },
+      null,
+      {
+        secret: "test-auth-secret-that-is-at-least-32-characters",
+        outreachEmailDomain: "outreach.yisuitec.com",
+        signupDisabled: true,
+      }
+    );
+
+    expect(
+      await disabledService.recognizeLicense(
+        new Uint8Array([1, 2, 3]),
+        "image/png"
+      )
+    ).toBe(LicenseRecognitionErrors.signupDisabled);
+    expect(
+      await disabledService.requestPhoneVerification({
+        licenseToken: "x".repeat(32),
+        phone: "13800138000",
+      })
+    ).toBe(PhoneVerificationErrors.signupDisabled);
+    expect(ocrCalls).toBe(0);
+    expect(smsCalls).toBe(0);
+  });
+});
+
+describe("business registration: license, phone, reserved sender and unified account", () => {
+  it("recognizes a license without retaining the original image", async () => {
+    const form = new FormData();
+    form.append(
+      "license",
+      new File(["private-license-image"], "license.png", { type: "image/png" })
+    );
+    const response = await request(LICENSE_RECOGNITION_PATH, {
+      method: "POST",
+      headers: { "x-forwarded-for": `license-${Bun.randomUUIDv7()}` },
+      body: form,
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Readonly<{
+      licenseToken: string;
+      fields: Readonly<{ companyName: string; unifiedSocialCreditCode: string }>;
+      registryStatus: string;
+    }>;
+    expect(body.licenseToken.length).toBeGreaterThan(32);
+    expect(body.fields.companyName).toBe("嘉光机械制造有限公司");
+    expect(body.fields.unifiedSocialCreditCode).toBe("91320100MA1234567X");
+    expect(body.registryStatus).toBe("UNAVAILABLE");
+
+    const rows = await db<
+      ReadonlyArray<Readonly<{ document_sha256: string; raw_image: string | null }>>
+    >`
+      SELECT document_sha256, NULL::TEXT AS raw_image
+      FROM registration_license_challenge
+    `;
+    expect(rows[0]?.document_sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(rows[0]?.raw_image).toBeNull();
+  });
+
+  it("requires the real SMS code before issuing a one-time verification token", async () => {
+    const ip = `phone-${Bun.randomUUIDv7()}`;
+    const form = new FormData();
+    form.append(
+      "license",
+      new File(["image"], "license.png", { type: "image/png" })
+    );
+    const recognizedResponse = await request(LICENSE_RECOGNITION_PATH, {
+      method: "POST",
+      headers: { "x-forwarded-for": ip },
+      body: form,
+    });
+    const recognized = (await recognizedResponse.json()) as Readonly<{
+      licenseToken: string;
+    }>;
+    const challengeResponse = await request(PHONE_REQUEST_PATH, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": ip,
+      },
+      body: JSON.stringify({
+        licenseToken: recognized.licenseToken,
+        phone: uniquePhone(),
+      }),
+    });
+    const challenge = (await challengeResponse.json()) as Readonly<{
+      challengeId: string;
+    }>;
+    const wrong = await request(PHONE_VERIFY_PATH, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": ip,
+      },
+      body: JSON.stringify({ challengeId: challenge.challengeId, code: "000000" }),
+    });
+    expect(wrong.status).toBe(400);
+    expect((await wrong.json()).message).toBe("invalidCode");
+  });
+
+  it("creates the unified account and keeps the generated sender disabled", async () => {
+    const ip = `business-${Bun.randomUUIDv7()}`;
+    const proof = await prepareBusinessRegistration(ip);
+    const localPart = `jiaguang-${Bun.randomUUIDv7().slice(-6)}`;
+    const body = {
+      licenseToken: proof.recognized.licenseToken,
+      phoneVerificationToken: proof.verified.phoneVerificationToken,
+      contactName: "张三",
+      password: VALID_PASSWORD,
+      mailboxLocalPart: localPart,
+      company: {
+        name: proof.recognized.fields.companyName,
+        unifiedSocialCreditCode:
+          proof.recognized.fields.unifiedSocialCreditCode,
+        legalRepresentative: proof.recognized.fields.legalRepresentative,
+        registeredAddress: proof.recognized.fields.registeredAddress,
+        businessScope: proof.recognized.fields.businessScope,
+      },
+    };
+    const response = await request(BUSINESS_SIGN_UP_PATH, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": ip,
+      },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(201);
+    expect(response.headers.getSetCookie().length).toBeGreaterThan(0);
+    const payload = (await response.json()) as Readonly<{
+      user: Readonly<{ email: string }>;
+      organization: Readonly<{ id: string }>;
+    }>;
+    expect(payload.user.email).toBe(`${localPart}@outreach.yisuitec.com`);
+    expect(JSON.stringify(payload)).not.toContain(VALID_PASSWORD);
+
+    const identities = await db<
+      ReadonlyArray<
+        Readonly<{
+          phone: string;
+          sender_status: string;
+          authorization_status: string;
+          enterprise_verification_status: string;
+        }>
+      >
+    >`
+      SELECT phone, sender_status, authorization_status,
+             enterprise_verification_status
+      FROM organization_registration_identity
+      WHERE organization_id = ${payload.organization.id}
+    `;
+    expect(identities[0]?.phone).toBe(proof.phone);
+    expect(identities[0]?.sender_status).toBe("RESERVED");
+    expect(identities[0]?.authorization_status).toBe("PENDING");
+    expect(identities[0]?.enterprise_verification_status).toBe("OCR_EXTRACTED");
+
+    const replay = await request(BUSINESS_SIGN_UP_PATH, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": `replay-${Bun.randomUUIDv7()}`,
+      },
+      body: JSON.stringify({ ...body, mailboxLocalPart: `${localPart}-again` }),
+    });
+    expect(replay.status).toBe(400);
+    expect((await replay.json()).message).toBe("invalidRegistrationProof");
+  });
+
+  it("downgrades edited core identity fields to manual review", async () => {
+    const ip = `edited-business-${Bun.randomUUIDv7()}`;
+    const proof = await prepareBusinessRegistration(ip);
+    const response = await request(BUSINESS_SIGN_UP_PATH, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": ip,
+      },
+      body: JSON.stringify({
+        licenseToken: proof.recognized.licenseToken,
+        phoneVerificationToken: proof.verified.phoneVerificationToken,
+        contactName: "李四",
+        password: VALID_PASSWORD,
+        mailboxLocalPart: `edited-${Bun.randomUUIDv7().slice(-6)}`,
+        company: {
+          name: "用户更正后的制造有限公司",
+          unifiedSocialCreditCode: "91320100MA7654321X",
+          legalRepresentative: "李四",
+          registeredAddress: "江苏省南京市更正路 2 号",
+          businessScope: "机械零部件制造",
+        },
+      }),
+    });
+    expect(response.status).toBe(201);
+    const payload = (await response.json()) as Readonly<{
+      organization: Readonly<{ id: string }>;
+    }>;
+    const identities = await db<
+      ReadonlyArray<Readonly<{ enterprise_verification_status: string }>>
+    >`
+      SELECT enterprise_verification_status
+      FROM organization_registration_identity
+      WHERE organization_id = ${payload.organization.id}
+    `;
+    expect(identities[0]?.enterprise_verification_status).toBe(
+      "REVIEW_REQUIRED"
+    );
+  });
+
+  it("rejects non-image license uploads", async () => {
+    const form = new FormData();
+    form.append("license", new File(["not-image"], "license.txt", { type: "text/plain" }));
+    const response = await request(LICENSE_RECOGNITION_PATH, {
+      method: "POST",
+      headers: { "x-forwarded-for": `invalid-${Bun.randomUUIDv7()}` },
+      body: form,
+    });
+    expect(response.status).toBe(400);
+    expect((await response.json()).message).toBe("invalidImage");
   });
 });
 

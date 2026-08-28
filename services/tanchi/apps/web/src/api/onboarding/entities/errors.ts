@@ -1,12 +1,27 @@
 export enum SignUpErrors {
-  invalidEmail = 'invalidEmail',
   invalidPassword = 'invalidPassword',
-  invalidFirstName = 'invalidFirstName',
-  invalidLastName = 'invalidLastName',
+  invalidContactName = 'invalidContactName',
   invalidCompany = 'invalidCompany',
-  emailAlreadyExists = 'emailAlreadyExists',
+  invalidCreditCode = 'invalidCreditCode',
+  invalidMailbox = 'invalidMailbox',
+  invalidRegistrationProof = 'invalidRegistrationProof',
+  mailboxTaken = 'mailboxTaken',
   signUpFailed = 'signUpFailed',
   organizationCreationFailed = 'organizationCreationFailed',
+  signupDisabled = 'signupDisabled',
+}
+
+export enum BusinessRegistrationErrors {
+  invalidImage = 'invalidImage',
+  ocrUnavailable = 'ocrUnavailable',
+  recognitionFailed = 'recognitionFailed',
+  invalidPhone = 'invalidPhone',
+  invalidLicenseToken = 'invalidLicenseToken',
+  smsUnavailable = 'smsUnavailable',
+  resendTooSoon = 'resendTooSoon',
+  sendFailed = 'sendFailed',
+  invalidCode = 'invalidCode',
+  tooManyAttempts = 'tooManyAttempts',
   signupDisabled = 'signupDisabled',
 }
 

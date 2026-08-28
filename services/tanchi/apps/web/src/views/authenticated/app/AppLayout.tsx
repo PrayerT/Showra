@@ -6,7 +6,7 @@ import AppStatusProvider from './store/app-status.provider';
 
 const AppLayout = () => (
   <AppStatusProvider>
-    <div className="dark bg-night-900 relative flex h-screen overflow-hidden">
+    <div className="relative flex h-screen overflow-hidden bg-paper">
       <AppBackground />
       <div className="relative z-1 flex h-full w-full">
         <AppSidebar />

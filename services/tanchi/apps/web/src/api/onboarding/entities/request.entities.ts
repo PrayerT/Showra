@@ -1,9 +1,26 @@
 export type SignUpDto = Readonly<{
-  email: string;
+  licenseToken: string;
+  phoneVerificationToken: string;
+  contactName: string;
   password: string;
-  firstName: string;
-  lastName: string;
-  company: string;
+  mailboxLocalPart: string;
+  company: Readonly<{
+    name: string;
+    unifiedSocialCreditCode: string;
+    legalRepresentative: string;
+    registeredAddress: string;
+    businessScope: string;
+  }>;
+}>;
+
+export type RequestPhoneVerificationDto = Readonly<{
+  licenseToken: string;
+  phone: string;
+}>;
+
+export type VerifyPhoneDto = Readonly<{
+  challengeId: string;
+  code: string;
 }>;
 
 export type IcpDraft = Readonly<{

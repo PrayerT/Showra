@@ -16,5 +16,8 @@
     "test": "bun run --filter '@app/api' test",
     "migrate": "bun run --filter '@app/api' migrate",
     "setup": "bun apps/api/scripts/setup.ts"
-  }
+  },
+  "trustedDependencies": [
+    "@alicloud/openapi-core"
+  ]
 }

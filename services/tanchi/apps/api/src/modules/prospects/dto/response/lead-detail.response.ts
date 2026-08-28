@@ -52,6 +52,11 @@ export type LeadDetailDto = Readonly<{
     sector: string | null;
     size: string | null;
     hq: string | null;
+    creditCode: string | null;
+    businessScope: string | null;
+    registeredAddress: string | null;
+    businessStatus: string | null;
+    industry: string | null;
   }>;
   siteUrl: string | null;
   linkedinUrl: string | null;

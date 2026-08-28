@@ -20,11 +20,19 @@ process.env.ENCRYPTION_KEY = Buffer.alloc(ENCRYPTION_KEY_BYTES).toString(
 );
 process.env.LLM_PROVIDER = "api";
 process.env.ANTHROPIC_API_KEY = "test-anthropic-key";
+process.env.DASHSCOPE_API_KEY = "test-dashscope-key";
+process.env.ALLOW_LEGACY_EMAIL_SIGNUP = "true";
+process.env.ALIBABA_CLOUD_ACCESS_KEY_ID = "test-sms-access-key";
+process.env.ALIBABA_CLOUD_ACCESS_KEY_SECRET = "test-sms-access-secret";
+process.env.ALIYUN_SMS_SIGN_NAME = "Showra";
+process.env.ALIYUN_SMS_TEMPLATE_CODE = "SMS_TEST";
 process.env.RUN_WORKERS = "false";
 process.env.BILLING_ENABLED = "false";
 process.env.REQUIRE_EMAIL_VERIFICATION = "false";
 process.env.APP_URL = "http://localhost";
 process.env.AUTH_BASE_URL = "http://localhost";
+process.env.SHOWRA_IDENTITY_SERVICE_SIGNING_KEY =
+  "test-identity-service-signing-key-at-least-32-chars";
 
 mock.module("@shared/llm", () => ({
   llm: {
@@ -43,6 +51,34 @@ mock.module("@shared/llm", () => ({
 
 mock.module("@shared/company-profile", () => ({
   generateCompanyProfile: () => Promise.resolve("Mock company profile."),
+}));
+
+mock.module("@shared/business-license-ocr", () => ({
+  createBusinessLicenseOcr: () => ({
+    recognize: () =>
+      Promise.resolve({
+        provider: "dashscope",
+        model: "mock-license-ocr",
+        fields: {
+          companyName: "嘉光机械制造有限公司",
+          unifiedSocialCreditCode: "91320100MA1234567X",
+          legalRepresentative: "张三",
+          registeredAddress: "江苏省南京市示例路1号",
+          businessScope: "机械零部件制造与销售",
+          suggestedMailboxLocalPart: "jiaguang",
+          confidence: 0.98,
+        },
+      }),
+  }),
+}));
+
+mock.module("@shared/sms", () => ({
+  createSmsSender: () => ({
+    sendVerificationCode: (_phone: string, code: string) => {
+      process.env.TEST_LAST_SMS_CODE = code;
+      return Promise.resolve();
+    },
+  }),
 }));
 
 mock.module("@shared/mailer", () => ({

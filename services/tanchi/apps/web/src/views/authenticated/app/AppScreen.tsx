@@ -6,8 +6,8 @@ const AppScreen = ({
   children,
 }: Readonly<{ title: string; children: ReactNode }>) => (
   <>
-    <header className="bg-night-700/55 relative z-30 flex h-[60px] shrink-0 items-center justify-between border-b border-black/8 px-[26px] backdrop-blur-[22px]">
-      <span className="text-[18px] font-medium tracking-tighter text-[#1e1c17]">
+    <header className="relative z-30 flex h-[60px] shrink-0 items-center justify-between border-b border-white/60 bg-white/40 px-[26px] backdrop-blur-[22px]">
+      <span className="text-[18px] font-medium tracking-tighter text-[#17211b]">
         {title}
       </span>
       <AgentStatus />

@@ -26,22 +26,22 @@ const MessageRow = ({ message, onOpen }: MessageRowProps) => (
   <button
     type="button"
     onClick={() => onOpen(message.leadId)}
-    className="flex w-full cursor-pointer items-center gap-3 rounded-[14px] border border-black/[0.07] bg-[#ffffff] p-[14px_18px] text-left transition-colors hover:border-brand-400/40"
+    className="glass flex w-full cursor-pointer items-center gap-3 rounded-[14px] p-[14px_18px] text-left transition-colors hover:border-brand-500/50"
   >
     <ChannelIcon channel={message.channel} size={16} className="text-glass-dim shrink-0" />
     <div className="min-w-0 flex-1">
       <div className="flex items-center gap-2">
-        <span className="truncate text-sm font-medium text-[#1e1c17]">
+        <span className="truncate text-sm font-medium text-[#17211b]">
           {message.prospectName}
         </span>
-        <span className="truncate text-xs text-[#9a9583]">{message.company}</span>
+        <span className="truncate text-xs text-[#92a095]">{message.company}</span>
       </div>
-      <div className="truncate text-xs text-[#9a9583]">
+      <div className="truncate text-xs text-[#92a095]">
         {message.subject ?? message.body}
       </div>
     </div>
     <Badge variant={STATUS_VARIANT[message.status]}>{message.status}</Badge>
-    <span className="w-12 shrink-0 text-right text-[11px] text-[#9a9583]">
+    <span className="w-12 shrink-0 text-right text-[11px] text-[#92a095]">
       {dayLabel(message.sentAt ?? message.createdAt)}
     </span>
   </button>

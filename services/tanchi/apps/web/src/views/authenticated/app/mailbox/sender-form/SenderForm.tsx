@@ -23,7 +23,7 @@ const SenderForm = ({ onCreated }: SenderFormProps) => {
   });
 
   return (
-    <div className="rounded-[18px] border border-black/[0.07] bg-[#ffffff] p-[22px_24px]">
+    <div className="glass rounded-[18px] p-[22px_24px]">
       <div className="mb-4 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">
         Connect a mailbox
       </div>

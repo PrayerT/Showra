@@ -37,7 +37,7 @@ const AppSidebar = () => {
   const name = state.user?.name ?? '你';
 
   return (
-    <aside className="bg-night-800/60 flex w-[236px] shrink-0 flex-col gap-1 border-r border-black/8 px-4 py-5 backdrop-blur-md">
+    <aside className="flex w-[236px] shrink-0 flex-col gap-1 border-r border-white/60 bg-white/45 px-4 py-5 backdrop-blur-2xl">
       <div className="mb-5 flex items-center gap-2.5 px-3">
         <svg
           width="24"
@@ -72,8 +72,8 @@ const AppSidebar = () => {
               cn(
                 'relative flex h-10 items-center gap-3 rounded-[9px] px-3 text-sm tracking-tight transition-colors',
                 isActive
-                  ? 'bg-brand-600/[0.16] text-[#1e1c17] font-medium'
-                  : 'text-[#6b6757] hover:bg-black/5',
+                  ? 'bg-brand-600/[0.12] font-medium text-brand-700'
+                  : 'text-[#5d6b62] hover:bg-white/60',
               )
             }
           >
@@ -82,10 +82,10 @@ const AppSidebar = () => {
                 <span
                   className={cn(
                     'absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-full',
-                    isActive ? 'bg-brand-400' : 'bg-transparent',
+                    isActive ? 'bg-brand-500' : 'bg-transparent',
                   )}
                 />
-                <Icon size={17} className={isActive ? 'text-brand-400' : 'text-glass-dim'} />
+                <Icon size={17} className={isActive ? 'text-brand-600' : 'text-glass-dim'} />
                 {label}
               </>
             )}
@@ -98,7 +98,7 @@ const AppSidebar = () => {
       </div>
 
       <div className="mt-3.5 flex items-center gap-2.5 px-1 py-1.5">
-        <div className="bg-brand-600/[0.22] text-brand-300 flex size-[30px] items-center justify-center rounded-full text-xs font-medium">
+        <div className="flex size-[30px] items-center justify-center rounded-full bg-brand-600/[0.14] text-xs font-medium text-brand-700">
           {initialsFromName(name)}
         </div>
         <div className="min-w-0 flex-1">

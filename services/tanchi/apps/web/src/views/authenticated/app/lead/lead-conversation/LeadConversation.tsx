@@ -97,9 +97,9 @@ const LeadConversation = ({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="rounded-2xl border border-black/[0.07] bg-[#ffffff] p-[20px_22px]">
-        <div className="mb-3.5 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">
-          Conversation
+      <div className="glass rounded-2xl p-[20px_22px]">
+        <div className="mb-3.5 text-[11px] uppercase tracking-[0.06em] text-[#92a095]">
+          会话
         </div>
 
         {lead.timeline.length > 0 && (
@@ -114,11 +114,11 @@ const LeadConversation = ({
                   <span className="mt-[3px] w-px flex-1 bg-black/8" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] text-[#1e1c17]">{event.title}</div>
-                  <div className="mt-px text-xs text-[#9a9583]">{timeAgo(event.at)}</div>
+                  <div className="text-[13.5px] text-[#17211b]">{event.title}</div>
+                  <div className="mt-px text-xs text-[#92a095]">{timeAgo(event.at)}</div>
                 </div>
-                <span className="h-fit rounded-md border border-black/8 px-[7px] py-0.5 text-[10.5px] text-[#9a9583]">
-                  {event.origin === 'auto' ? 'auto' : 'you'}
+                <span className="h-fit rounded-md border border-white/70 bg-white/55 px-[7px] py-0.5 text-[10.5px] text-[#92a095]">
+                  {event.origin === 'auto' ? '自动' : '你'}
                 </span>
               </div>
             ))}
@@ -127,11 +127,11 @@ const LeadConversation = ({
 
         {isPendingDraft(lead) && message && (
           <>
-            <div className="my-[6px] mb-2.5 flex items-center gap-1.5 text-[11px] uppercase tracking-[0.06em] text-[#9a9583]">
-              <ChannelIcon channel={lead.channel} size={13} /> Proposed message
+            <div className="my-[6px] mb-2.5 flex items-center gap-1.5 text-[11px] uppercase tracking-[0.06em] text-[#92a095]">
+              <ChannelIcon channel={lead.channel} size={13} /> 草稿
               {message.status === 'edited' && (
-                <span className="text-brand-300 bg-brand-600/[0.18] ml-1 rounded-md px-1.5 py-px text-[10px] font-medium normal-case tracking-normal">
-                  edited
+                <span className="ml-1 rounded-md bg-brand-600/[0.14] px-1.5 py-px text-[10px] font-medium normal-case tracking-normal text-brand-700">
+                  已编辑
                 </span>
               )}
             </div>
@@ -144,7 +144,7 @@ const LeadConversation = ({
                     onChange={(event) => setSubject(event.target.value)}
                     placeholder="主题"
                     maxLength={SUBJECT_MAX_LENGTH}
-                    className="border-brand-600 mb-2 w-full rounded-xl border bg-[#faf9f5] p-[12px_16px] text-sm text-[#1e1c17] outline-none"
+                    className="mb-2 w-full rounded-xl border border-brand-600 bg-white/60 p-[12px_16px] text-sm text-[#17211b] outline-none"
                     style={{ boxShadow: '0 0 0 3px rgba(5,150,105,0.16)' }}
                   />
                 )}
@@ -154,12 +154,12 @@ const LeadConversation = ({
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   maxLength={BODY_MAX_LENGTH}
-                  className="border-brand-600 min-h-[168px] w-full resize-none overflow-hidden rounded-xl border bg-[#faf9f5] p-[15px_16px] text-sm leading-relaxed text-[#1e1c17] outline-none"
+                  className="min-h-[168px] w-full resize-none overflow-hidden rounded-xl border border-brand-600 bg-white/60 p-[15px_16px] text-sm leading-relaxed text-[#17211b] outline-none"
                   style={{ boxShadow: '0 0 0 3px rgba(5,150,105,0.16)' }}
                 />
-                <div className="mt-2 flex items-center gap-1.5 text-xs text-[#9a9583]">
-                  <Sparkles size={12} className="text-brand-400 shrink-0" />
-                  Your edits teach the AI what works — each one sharpens future drafts.
+                <div className="mt-2 flex items-center gap-1.5 text-xs text-[#92a095]">
+                  <Sparkles size={12} className="shrink-0 text-brand-600" />
+                  你的修改会教会 AI 什么有效——每次修改都会让后续草稿更精准。
                 </div>
                 <div className="mt-3.5 flex items-center gap-2.5">
                   <Button
@@ -168,10 +168,10 @@ const LeadConversation = ({
                     disabled={!canSave}
                     onClick={saveEdit}
                   >
-                    Save
+                    保存
                   </Button>
                   <Button variant="outline" className="h-[42px]" onClick={cancelEdit}>
-                    Cancel
+                    取消
                   </Button>
                 </div>
               </>
@@ -180,27 +180,27 @@ const LeadConversation = ({
                 {isEmail && subject !== '' && (
                   <div
                     onClick={() => setEditing(true)}
-                    className="mb-2 cursor-text truncate rounded-xl border border-black/8 bg-[#faf9f5] px-4 py-2.5 text-[13px] text-[#6b6757]"
+                    className="mb-2 cursor-text truncate rounded-xl border border-white/70 bg-white/60 px-4 py-2.5 text-[13px] text-[#5d6b62]"
                   >
-                    <span className="text-[#9a9583]">Subject: </span>
+                    <span className="text-[#92a095]">主题：</span>
                     {subject}
                   </div>
                 )}
                 <div
                   onClick={() => setEditing(true)}
-                  className="cursor-text whitespace-pre-wrap rounded-xl border border-black/8 bg-[#faf9f5] p-[15px_16px] text-sm leading-relaxed text-[#1e1c17]"
+                  className="cursor-text whitespace-pre-wrap rounded-xl border border-white/70 bg-white/60 p-[15px_16px] text-sm leading-relaxed text-[#17211b]"
                 >
                   {draft}
                 </div>
                 {message.catalogRef !== null && (
-                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-black/8 bg-[#faf9f5] px-4 py-2.5">
-                    <BookOpen size={14} className="text-brand-400 shrink-0" />
-                    <span className="text-[13px] text-[#9a9583]">产品图册</span>
+                  <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/70 bg-white/60 px-4 py-2.5">
+                    <BookOpen size={14} className="shrink-0 text-brand-600" />
+                    <span className="text-[13px] text-[#92a095]">产品图册</span>
                     <a
                       href={message.catalogRef}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-brand-300 truncate text-[13px] hover:underline"
+                      className="truncate text-[13px] text-brand-600 hover:underline"
                     >
                       {message.catalogRef}
                     </a>
@@ -214,7 +214,7 @@ const LeadConversation = ({
                     >
                       {senders.map((sender) => (
                         <option key={sender.id} value={sender.id}>
-                          Send from {sender.fromEmail}
+                          从 {sender.fromEmail} 发送
                         </option>
                       ))}
                     </SelectNative>
@@ -223,20 +223,20 @@ const LeadConversation = ({
                 <div className="mt-4 flex items-center gap-2.5">
                   <Button className="h-[42px]" isLoading={sending} onClick={send}>
                     {!sending && <Check size={16} />}
-                    {isEmail ? 'Validate & send' : '校验草稿'}
+                    {isEmail ? '校验并发送' : '校验草稿'}
                   </Button>
                   <Button
                     variant="outline"
                     className="h-[42px]"
                     onClick={() => setEditing(true)}
                   >
-                    Edit
+                    编辑
                   </Button>
                 </div>
-                <div className="mt-2.5 text-xs text-[#9a9583]">
+                <div className="mt-2.5 text-xs text-[#92a095]">
                   {isEmail
                     ? '验证后自动发送'
-                    : `to send manually from ${channel.label}`}
+                    : `请手动通过 ${channel.label} 发送`}
                 </div>
               </>
             )}
@@ -244,22 +244,21 @@ const LeadConversation = ({
         )}
 
         {lead.stage === 'identified' && lead.message === null && (
-          <div className="text-[13.5px] leading-relaxed text-[#6b6757]">
-            Dossier ready. The agent is preparing a message.
+          <div className="text-[13.5px] leading-relaxed text-[#5d6b62]">
+            档案已就绪，Agent 正在准备消息。
           </div>
         )}
 
         {isWaiting(lead) && (
-          <div className="text-[13.5px] leading-relaxed text-[#6b6757]">
-            Message sent. Waiting for a reply — the agent will draft a follow-up
-            if none comes.
+          <div className="text-[13.5px] leading-relaxed text-[#5d6b62]">
+            已发送，等待回复——若无回复，Agent 会起草跟进。
           </div>
         )}
 
         {lead.stage === 'replied' && (
           <>
             {lead.reply && (
-              <div className="border-success mb-4 rounded-[10px] border border-black/8 border-l-2 bg-black/[0.03] p-[13px_15px] text-[13.5px] leading-relaxed text-[#1e1c17]">
+              <div className="mb-4 rounded-[10px] border border-white/70 border-l-2 border-l-brand-500 bg-white/55 p-[13px_15px] text-[13.5px] leading-relaxed text-[#17211b]">
                 {lead.reply}
               </div>
             )}
@@ -267,23 +266,23 @@ const LeadConversation = ({
               <button
                 type="button"
                 onClick={() => onQualify('meeting')}
-                className="text-brand-300 border-brand-400/40 bg-brand-600/20 h-10 flex-1 cursor-pointer rounded-[9px] border text-[13px] font-medium"
+                className="h-10 flex-1 cursor-pointer rounded-[9px] border border-brand-500/40 bg-brand-600/[0.14] text-[13px] font-medium text-brand-700"
               >
-                positive
+                正面
               </button>
               <button
                 type="button"
                 onClick={() => onQualify('not-interested')}
-                className="h-10 flex-1 cursor-pointer rounded-[9px] border border-black/8 bg-black/[0.04] text-[13px] text-[#6b6757]"
+                className="h-10 flex-1 cursor-pointer rounded-[9px] border border-white/70 bg-white/55 text-[13px] text-[#5d6b62]"
               >
-                negative
+                负面
               </button>
               <button
                 type="button"
                 onClick={() => onQualify('snoozed')}
-                className="h-10 flex-1 cursor-pointer rounded-[9px] border border-black/8 bg-black/[0.04] text-[13px] text-[#6b6757]"
+                className="h-10 flex-1 cursor-pointer rounded-[9px] border border-white/70 bg-white/55 text-[13px] text-[#5d6b62]"
               >
-                later
+                稍后
               </button>
             </div>
           </>
@@ -291,10 +290,10 @@ const LeadConversation = ({
 
         {isClosedStage(lead) && closed && (
           <>
-            <div className="mb-1.5 text-[15px] font-medium text-[#1e1c17]">
+            <div className="mb-1.5 text-[15px] font-medium text-[#17211b]">
               {closed.title}
             </div>
-            <div className="text-[13.5px] leading-relaxed text-[#6b6757]">
+            <div className="text-[13.5px] leading-relaxed text-[#5d6b62]">
               {closed.note}
             </div>
           </>

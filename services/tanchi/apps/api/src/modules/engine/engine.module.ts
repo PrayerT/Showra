@@ -3,6 +3,10 @@ import { env } from "../../env.ts";
 import { llm } from "@shared/llm";
 import { CatalogClient } from "@shared/catalog/client";
 import { createSourcingProvider, type SourcingProvider } from "@shared/sourcing";
+import {
+  createCompanyRegistryClient,
+  type CompanyRegistryClient,
+} from "@shared/company-registry";
 import { createQueue } from "@shared/queue";
 import { EnginePostgres } from "./repository/engine/engine.postgres.ts";
 import { EngineRepository } from "./repository/engine/engine.repository.ts";
@@ -26,6 +30,10 @@ const sourcing: SourcingProvider | null =
     ? null
     : createSourcingProvider("hunter", env.HUNTER_API_KEY);
 
+const companyRegistry: CompanyRegistryClient | null = createCompanyRegistryClient(
+  env.GONGSHANG_APPCODE
+);
+
 const catalogClient: CatalogClient | null =
   env.SHOWRA_CATALOG_SERVICE_SIGNING_KEY === undefined ||
   env.SHOWRA_CATALOG_ORGANIZATION_ID === undefined
@@ -37,7 +45,12 @@ const catalogClient: CatalogClient | null =
         publicOrigin: env.SHOWRA_PUBLIC_ORIGIN,
       });
 
-const chasseur = new ChasseurService(engineRepository, llm, sourcing);
+const chasseur = new ChasseurService(
+  engineRepository,
+  llm,
+  sourcing,
+  companyRegistry
+);
 const profiler = new ProfilerService(engineRepository, llm);
 const copywriter = new CopywriterService(
   engineRepository,

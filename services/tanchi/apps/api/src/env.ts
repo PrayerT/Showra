@@ -5,6 +5,10 @@ const ENCRYPTION_KEY_MIN_LENGTH = 44;
 const PLACEHOLDER_SECRET = /change-me/i;
 const notPlaceholder = (value: string): boolean =>
   !PLACEHOLDER_SECRET.test(value);
+const optionalNonEmpty = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().min(1).optional()
+);
 
 const envSchema = z.object({
   NODE_ENV: z
@@ -33,6 +37,18 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   ANTHROPIC_BASE_URL: z.string().optional(),
   DASHSCOPE_API_KEY: z.string().optional(),
+  BUSINESS_LICENSE_OCR_MODEL: z.string().min(1).default("qwen3-vl-flash"),
+  OUTREACH_EMAIL_DOMAIN: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/)
+    .default("outreach.yisuitec.com"),
+  ALLOW_LEGACY_EMAIL_SIGNUP: z.enum(["true", "false"]).default("false"),
+  ALIBABA_CLOUD_ACCESS_KEY_ID: optionalNonEmpty,
+  ALIBABA_CLOUD_ACCESS_KEY_SECRET: optionalNonEmpty,
+  ALIYUN_SMS_SIGN_NAME: optionalNonEmpty,
+  ALIYUN_SMS_TEMPLATE_CODE: optionalNonEmpty,
   SHOWRA_CATALOG_API_BASE_URL: z
     .string()
     .min(1)
@@ -43,10 +59,12 @@ const envSchema = z.object({
   SHOWRA_CATALOG_PRODUCT_SNAPSHOT_IDS: z.string().optional(),
   EXTRA_TRUSTED_ORIGINS: z.string().default(""),
   COOKIE_DOMAIN: z.string().default(""),
+  SHOWRA_IDENTITY_SERVICE_SIGNING_KEY: z.string().min(32).optional(),
 
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
   TRUSTED_PROXY_COUNT: z.coerce.number().int().min(0).default(0),
   HUNTER_API_KEY: z.string().optional(),
+  GONGSHANG_APPCODE: z.string().optional(),
 
   RUN_WORKERS: z.enum(["true", "false"]).default("true"),
 
@@ -90,6 +108,25 @@ export const isMailerConfigured =
   env.MAIL_SMTP_HOST !== undefined || env.RESEND_API_KEY !== undefined;
 export const isEmailVerificationRequired =
   env.REQUIRE_EMAIL_VERIFICATION === "true";
+export const isSmsConfigured = [
+  env.ALIBABA_CLOUD_ACCESS_KEY_ID,
+  env.ALIBABA_CLOUD_ACCESS_KEY_SECRET,
+  env.ALIYUN_SMS_SIGN_NAME,
+  env.ALIYUN_SMS_TEMPLATE_CODE,
+].every((value) => value !== undefined);
+
+const hasPartialSmsConfiguration = [
+  env.ALIBABA_CLOUD_ACCESS_KEY_ID,
+  env.ALIBABA_CLOUD_ACCESS_KEY_SECRET,
+  env.ALIYUN_SMS_SIGN_NAME,
+  env.ALIYUN_SMS_TEMPLATE_CODE,
+].some((value) => value !== undefined);
+
+if (hasPartialSmsConfiguration && !isSmsConfigured) {
+  throw new Error(
+    "SMS verification needs ALIBABA_CLOUD_ACCESS_KEY_ID, ALIBABA_CLOUD_ACCESS_KEY_SECRET, ALIYUN_SMS_SIGN_NAME and ALIYUN_SMS_TEMPLATE_CODE"
+  );
+}
 
 if (isEmailVerificationRequired && !isMailerConfigured) {
   throw new Error(

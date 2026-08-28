@@ -19,6 +19,7 @@ import { suppressionRouter } from "./modules/suppression/suppression.module.ts";
 import { messagesRouter } from "./modules/messages/messages.module.ts";
 import { chatRouter } from "./modules/chat/chat.module.ts";
 import { billingRouter } from "./modules/billing/billing.module.ts";
+import { identityRouter } from "./modules/identity/identity.controller.ts";
 import { closeQueues } from "@shared/queue";
 import { closeRateLimit, rateLimit } from "@shared/ratelimit";
 import { env, extraTrustedOrigins, isEmailVerificationRequired } from "./env.ts";
@@ -86,6 +87,10 @@ api.use(
   })
 );
 
+api.on("POST", "/auth/sign-up/email", (c) =>
+  sendError(c, 403, "请通过企业营业执照注册流程创建账号")
+);
+
 api.on(["GET", "POST"], "/auth/*", (c) => auth.handler(c.req.raw));
 
 api.route("/onboarding", onboardingRouter);
@@ -100,6 +105,7 @@ api.route("/suppression", suppressionRouter);
 api.route("/messages", messagesRouter);
 api.route("/chat", chatRouter);
 api.route("/billing", billingRouter);
+api.route("/internal/identity", identityRouter);
 
 api.get("/me", requireAuth({ requireVerifiedEmail: false }), (c) =>
   c.json({

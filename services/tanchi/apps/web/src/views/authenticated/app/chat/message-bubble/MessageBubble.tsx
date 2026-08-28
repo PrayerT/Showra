@@ -15,7 +15,7 @@ const MessageBubble = ({ role, content, pending = false }: MessageBubbleProps) =
   return (
     <div className={cn('flex gap-2.5', isUser ? 'justify-end' : 'justify-start')}>
       {!isUser && (
-        <div className="bg-brand-600/[0.18] text-brand-300 mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg">
+        <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-600/[0.14] text-brand-700">
           <Sparkles size={14} />
         </div>
       )}
@@ -24,7 +24,7 @@ const MessageBubble = ({ role, content, pending = false }: MessageBubbleProps) =
           'max-w-[80%] rounded-2xl px-[15px] py-2.5 text-[13.5px] leading-relaxed',
           isUser
             ? 'whitespace-pre-wrap bg-brand-600 text-white'
-            : 'border border-black/[0.07] bg-[#ffffff] text-[#1e1c17]',
+            : 'border border-white/70 bg-white/60 text-[#17211b]',
         )}
       >
         {pending ? (

@@ -38,12 +38,12 @@ export const EMPTY_HINT: Readonly<Record<Stage, string>> = {
 export const CHANNEL_META: Readonly<
   Record<Channel, Readonly<{ label: string; color: string; auto: boolean }>>
 > = {
-  email: { label: '邮箱', color: '#7c79f6', auto: true },
-  linkedin: { label: 'LinkedIn', color: '#5b9be8', auto: false },
-  whatsapp: { label: 'WhatsApp', color: '#4ade80', auto: false },
+  email: { label: '邮箱', color: '#059669', auto: true },
+  linkedin: { label: 'LinkedIn', color: '#0ea5e9', auto: false },
+  whatsapp: { label: 'WhatsApp', color: '#16a34a', auto: false },
   instagram: { label: 'Instagram', color: '#e4405f', auto: false },
-  sms: { label: 'SMS', color: '#a9a6ff', auto: false },
-  call: { label: '电话', color: '#fbbf77', auto: false },
+  sms: { label: 'SMS', color: '#0d9488', auto: false },
+  call: { label: '电话', color: '#d97706', auto: false },
 };
 
 export const TONIGHT_STAGES: ReadonlyArray<Stage> = [

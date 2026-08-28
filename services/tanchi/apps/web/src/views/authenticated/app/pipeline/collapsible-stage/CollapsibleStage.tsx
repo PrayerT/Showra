@@ -77,11 +77,10 @@ const CollapsibleStage = ({
     <div
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className="rounded-[13px] border border-dashed transition-colors"
-      style={{
-        background: over ? 'rgba(5,150,105,0.12)' : 'rgba(255,255,255,0.02)',
-        borderColor: over ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.08)',
-      }}
+      className={cn(
+        'rounded-[14px] border border-dashed backdrop-blur-xl transition-colors',
+        over ? 'border-brand-500/60 bg-brand-600/[0.12]' : 'border-white/60 bg-white/40',
+      )}
     >
       <button
         type="button"
@@ -95,10 +94,10 @@ const CollapsibleStage = ({
             expanded && 'rotate-90',
           )}
         />
-        <span className="text-[13px] font-medium tracking-tight text-[#1e1c17]">
+        <span className="text-[13px] font-medium tracking-tight text-[#17211b]">
           {STAGE_LABEL[stage]}
         </span>
-        <span className="min-w-5 rounded-[9px] border border-black/8 bg-black/[0.06] px-[7px] text-center text-[11px] text-[#6b6757]">
+        <span className="min-w-5 rounded-[9px] border border-white/70 bg-white/60 px-[7px] text-center text-[11px] text-[#5d6b62]">
           {prospects.length}
         </span>
         {toWakeCount > 0 && (
@@ -126,7 +125,7 @@ const CollapsibleStage = ({
           )}
 
           {sorted.length === 0 ? (
-            <div className="rounded-[9px] border border-dashed border-black/10 px-3 py-5 text-center text-[12px] text-[#9a9583]">
+            <div className="rounded-[9px] border border-dashed border-black/10 px-3 py-5 text-center text-[12px] text-[#92a095]">
               {query.trim().length > 0 ? '无匹配。' : `Nobody in ${STAGE_LABEL[stage]}.`}
             </div>
           ) : (

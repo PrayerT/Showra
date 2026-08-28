@@ -28,7 +28,7 @@ const TargetsStep = ({ icps, maxIcps, onAdd, onRemove }: TargetsStepProps) => {
           {icps.map((icp, index) => (
             <span
               key={index}
-              className="border-brand-400/40 bg-brand-600/[0.18] text-brand-300 flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[13px]"
+              className="flex items-center gap-1.5 rounded-lg border border-brand-500/40 bg-brand-600/[0.14] px-3 py-2 text-[13px] text-brand-700"
             >
               {icp.name}
               <button

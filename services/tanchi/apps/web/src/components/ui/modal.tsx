@@ -35,7 +35,7 @@ const Modal = ({ open, onClose, title, children }: ModalProps) => {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="glass-card shadow-glass relative z-10 w-full max-w-[440px] rounded-[18px] border border-black/[0.08] bg-[#ffffff] p-[22px_24px]"
+        className="glass-strong relative z-10 w-full max-w-[440px] rounded-[20px] p-[22px_24px]"
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <h2 className="text-[15px] font-medium tracking-tight text-[#1e1c17]">{title}</h2>

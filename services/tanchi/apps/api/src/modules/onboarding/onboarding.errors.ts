@@ -10,6 +10,37 @@ export enum SignUpErrors {
   signupDisabled = "signupDisabled",
 }
 
+export enum LicenseRecognitionErrors {
+  invalidImage = "invalidImage",
+  ocrUnavailable = "ocrUnavailable",
+  recognitionFailed = "recognitionFailed",
+  signupDisabled = "signupDisabled",
+}
+
+export enum PhoneVerificationErrors {
+  invalidPhone = "invalidPhone",
+  invalidLicenseToken = "invalidLicenseToken",
+  smsUnavailable = "smsUnavailable",
+  resendTooSoon = "resendTooSoon",
+  sendFailed = "sendFailed",
+  invalidCode = "invalidCode",
+  tooManyAttempts = "tooManyAttempts",
+  signupDisabled = "signupDisabled",
+}
+
+export enum BusinessSignUpErrors {
+  invalidRegistrationProof = "invalidRegistrationProof",
+  invalidPassword = "invalidPassword",
+  invalidContactName = "invalidContactName",
+  invalidCompany = "invalidCompany",
+  invalidCreditCode = "invalidCreditCode",
+  invalidMailbox = "invalidMailbox",
+  mailboxTaken = "mailboxTaken",
+  signupDisabled = "signupDisabled",
+  signUpFailed = "signUpFailed",
+  organizationCreationFailed = "organizationCreationFailed",
+}
+
 export enum OnboardingStateErrors {
   noActiveOrganization = "noActiveOrganization",
 }

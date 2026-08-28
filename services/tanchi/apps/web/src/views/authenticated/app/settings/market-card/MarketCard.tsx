@@ -42,7 +42,7 @@ const MarketCard = ({ control, index, canRemove, onRemove }: MarketCardProps) =>
   const runsPerDay = useWatch({ control, name: `markets.${index}.runsPerDay` });
 
   return (
-    <div className="rounded-[18px] border border-black/[0.07] bg-[#ffffff]">
+    <div className="glass rounded-[18px]">
       <div className="flex items-center gap-2.5 px-5 py-4">
         <button
           type="button"
@@ -78,7 +78,7 @@ const MarketCard = ({ control, index, canRemove, onRemove }: MarketCardProps) =>
       </div>
 
       {expanded && (
-        <div className="flex flex-col gap-5 border-t border-black/[0.07] px-5 py-5">
+        <div className="flex flex-col gap-5 border-t border-white/70 px-5 py-5">
           <div className="grid grid-cols-2 gap-5">
             <div>
               <FieldLabel>地区范围</FieldLabel>

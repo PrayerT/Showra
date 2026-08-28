@@ -161,7 +161,7 @@ export const auth = betterAuth({
   user: {
     additionalFields: {
       firstName: { type: "string", required: true, input: true },
-      lastName: { type: "string", required: true, input: true },
+      lastName: { type: "string", required: false, input: true },
     },
     changeEmail: {
       enabled: true,

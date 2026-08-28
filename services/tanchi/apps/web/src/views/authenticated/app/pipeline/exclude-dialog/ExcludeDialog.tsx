@@ -64,11 +64,11 @@ const ExcludeDialog = ({
 
   const optionHint =
     scope === 'company'
-      ? `Removes every lead from ${company} from your pipeline.`
-      : `${name} will no longer be sourced or contacted.`;
+      ? `把 ${company} 的所有联系人从看板中移除。`
+      : `${name} 将不再被发现或联系。`;
 
   return (
-    <Modal open={open} onClose={onClose} title={`Exclude ${name}`}>
+    <Modal open={open} onClose={onClose} title={`排除 ${name}`}>
       <form onSubmit={form.handleSubmit(submit)} className="flex flex-col gap-4">
         <div className="grid grid-cols-1 gap-2">
           {OPTIONS.map(({ value, icon: Icon, label }) => (
@@ -79,13 +79,13 @@ const ExcludeDialog = ({
               className={cn(
                 'flex items-center gap-3 rounded-[12px] border px-3.5 py-3 text-left transition-colors',
                 scope === value
-                  ? 'border-brand-400/60 bg-brand-600/[0.16]'
-                  : 'border-black/8 bg-black/[0.03] hover:bg-black/[0.06]',
+                  ? 'border-brand-500/60 bg-brand-600/[0.12]'
+                  : 'border-white/70 bg-white/45 hover:bg-white/70',
               )}
             >
               <Icon
                 size={17}
-                className={scope === value ? 'text-brand-300' : 'text-glass-dim'}
+                className={scope === value ? 'text-brand-600' : 'text-glass-dim'}
               />
               <span
                 className={cn(
@@ -104,7 +104,7 @@ const ExcludeDialog = ({
         <div className="flex flex-col gap-1.5">
           <Textarea
             rows={3}
-            placeholder="Why? (company too big, bad timing, wrong profile…)"
+            placeholder="原因？（公司太大、时机不对、画像不符…）"
             {...form.register('reason')}
           />
           <div className="flex items-center justify-between gap-3 px-0.5">
@@ -123,13 +123,12 @@ const ExcludeDialog = ({
         </div>
 
         <p className="text-xs leading-relaxed text-[#9a9583]">
-          They'll never be proposed by the AI again. Reversible any time from the Exclusions
-          page.
+          AI 将不再推荐他们。可随时在「排除」页恢复。
         </p>
 
         <div className="flex items-center justify-end gap-2.5">
           <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
+            取消
           </Button>
           <Button
             type="submit"
@@ -137,7 +136,7 @@ const ExcludeDialog = ({
             isLoading={excluding}
             disabled={!form.formState.isValid}
           >
-            Exclude
+            排除
           </Button>
         </div>
       </form>

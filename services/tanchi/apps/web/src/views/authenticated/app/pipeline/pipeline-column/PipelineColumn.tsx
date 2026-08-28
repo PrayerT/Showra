@@ -1,6 +1,7 @@
 import { type DragEvent } from 'react';
 import { type Stage } from '@/api/shared/enums';
 import { type ProspectDto } from '@/api/prospects/entities/response.entities';
+import { cn } from '@/utils/lib/utils';
 import { STAGE_LABEL } from '@/utils/prospect-display';
 import CompanyCard from '../company-card/CompanyCard';
 import { groupByCompany } from '../utils';
@@ -39,24 +40,23 @@ const PipelineColumn = ({
   <div
     onDragOver={onDragOver}
     onDrop={onDrop}
-    className="flex w-[236px] shrink-0 flex-col rounded-[14px] border backdrop-blur-[14px]"
-    style={{
-      background: over ? 'rgba(5,150,105,0.14)' : 'rgba(0,0,0,0.04)',
-      borderColor: over ? 'rgba(52,211,153,0.55)' : 'rgba(255,255,255,0.06)',
-    }}
+    className={cn(
+      'flex w-[236px] shrink-0 flex-col rounded-[16px] border backdrop-blur-xl transition-colors',
+      over ? 'border-brand-500/60 bg-brand-600/[0.12]' : 'border-white/60 bg-white/40',
+    )}
   >
     <div className="flex items-center justify-between gap-2 px-[13px] pb-2.5 pt-3">
       <div className="flex items-center gap-[7px]">
-        <span className="whitespace-nowrap text-[13px] font-medium tracking-tight text-[#1e1c17]">
+        <span className="whitespace-nowrap text-[13px] font-medium tracking-tight text-[#17211b]">
           {STAGE_LABEL[stage]}
         </span>
-        <span className="min-w-5 rounded-[9px] border border-black/8 bg-black/[0.06] px-[7px] text-center text-[11px] text-[#6b6757]">
+        <span className="min-w-5 rounded-[9px] border border-white/70 bg-white/60 px-[7px] text-center text-[11px] text-[#5d6b62]">
           {cards.length}
         </span>
       </div>
       {due > 0 && (
-        <span className="text-brand-400 whitespace-nowrap text-[10.5px] font-medium">
-          {due} due today
+        <span className="whitespace-nowrap text-[10.5px] font-medium text-brand-600">
+          {due} 今日待办
         </span>
       )}
     </div>
@@ -75,7 +75,7 @@ const PipelineColumn = ({
         />
       ))}
       {cards.length === 0 && (
-        <div className="rounded-[10px] border border-dashed border-black/10 px-2.5 py-4 text-center text-[11.5px] text-[#9a9583]">
+        <div className="rounded-[10px] border border-dashed border-black/10 px-2.5 py-4 text-center text-[11.5px] text-[#92a095]">
           {emptyHint}
         </div>
       )}

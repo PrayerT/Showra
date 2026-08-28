@@ -31,21 +31,21 @@ const StageRow = ({
   return (
     <div
       onClick={() => onOpen(prospect.id)}
-      className="flex cursor-pointer items-center gap-2 rounded-[9px] border border-black/[0.05] bg-black/[0.02] px-3 py-2 transition-colors hover:bg-black/[0.05]"
+      className="flex cursor-pointer items-center gap-2 rounded-[10px] border border-white/60 bg-white/45 px-3 py-2 transition-colors hover:bg-white/70"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="truncate text-[12.5px] tracking-tight text-[#1e1c17]">
+        <span className="truncate text-[12.5px] tracking-tight text-[#17211b]">
           {fullName(prospect.firstName, prospect.lastName)}
         </span>
         {prospect.hot && (
           <span
-            className="bg-brand-400 size-1.5 shrink-0 rounded-full"
-            style={{ boxShadow: '0 0 0 3px rgba(52,211,153,0.16)' }}
+            className="size-1.5 shrink-0 rounded-full bg-brand-500"
+            style={{ boxShadow: '0 0 0 3px rgba(16,185,129,0.18)' }}
           />
         )}
-        <span className="shrink-0 text-[#9a9583]">·</span>
-        <span className="truncate text-[11.5px] text-[#6b6757]">{prospect.company}</span>
-        <span className="hidden max-w-[130px] shrink-0 truncate rounded-md border border-black/8 bg-black/5 px-[7px] py-[1px] text-[10.5px] text-[#9a9583] sm:inline">
+        <span className="shrink-0 text-[#92a095]">·</span>
+        <span className="truncate text-[11.5px] text-[#5d6b62]">{prospect.company}</span>
+        <span className="hidden max-w-[130px] shrink-0 truncate rounded-md border border-white/70 bg-white/55 px-[7px] py-[1px] text-[10.5px] text-[#92a095] sm:inline">
           {prospect.icp}
         </span>
       </div>
@@ -83,7 +83,7 @@ const StageRow = ({
           title="排除"
           aria-label="排除企业"
           onClick={() => setExcludeOpen(true)}
-          className="flex size-7 items-center justify-center rounded-md border border-black/8 bg-black/[0.04] text-[#9a9583] transition-colors hover:text-[#ff8a80]"
+          className="flex size-7 items-center justify-center rounded-md border border-white/70 bg-white/55 text-[#92a095] transition-colors hover:text-[#e11d48]"
         >
           <Ban size={13} />
         </button>

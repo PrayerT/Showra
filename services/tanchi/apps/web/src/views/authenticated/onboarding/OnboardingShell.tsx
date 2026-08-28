@@ -32,7 +32,7 @@ const OnboardingShell = ({
   const segments = Array.from({ length: stepCount }, (_, index) => index);
 
   return (
-    <div className="bg-night-900 relative min-h-screen w-full overflow-hidden">
+    <div className="relative min-h-screen w-full overflow-hidden bg-paper">
       <AuthBackground />
 
       <div className="relative z-1 flex min-h-screen items-center justify-center px-5 py-10">

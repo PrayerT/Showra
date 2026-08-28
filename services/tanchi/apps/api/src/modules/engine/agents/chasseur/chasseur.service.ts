@@ -6,6 +6,8 @@ import {
 import type { LlmProvider } from "@shared/llm";
 import { agentModel } from "@shared/llm";
 import type { SourcingProvider } from "@shared/sourcing";
+import type { CompanyRegistryClient } from "@shared/company-registry";
+import type { RegisteredCompany } from "@shared/company-registry";
 import type { EngineRepository } from "../../repository/engine/engine.repository.ts";
 import type { PgEngineIcp } from "../../repository/engine/engine.entities.ts";
 import type { EngineOffer, MarketContext } from "../../engine.types.ts";
@@ -82,11 +84,25 @@ function aiContactToContact(
 
 type SourceResult = Readonly<{ companies: number; leads: number }>;
 
+const INACTIVE_STATUS_MARKERS = [
+  "注销",
+  "吊销",
+  "撤销",
+  "停业",
+  "清算",
+  "解散",
+] as const;
+
+function isActiveBusinessStatus(status: string): boolean {
+  return !INACTIVE_STATUS_MARKERS.some((marker) => status.includes(marker));
+}
+
 export class ChasseurService {
   constructor(
     private readonly engineRepository: EngineRepository,
     private readonly llm: LlmProvider,
-    private readonly sourcing: SourcingProvider | null
+    private readonly sourcing: SourcingProvider | null,
+    private readonly companyRegistry: CompanyRegistryClient | null
   ) {}
 
   async source(
@@ -100,10 +116,11 @@ export class ChasseurService {
       );
     }
 
-    const [companyDomains, excludedDomains, leadEmails, excludedEmails] =
+    const [companyDomains, excludedDomains, companyCreditCodes, leadEmails, excludedEmails] =
       await Promise.all([
         this.engineRepository.getExistingCompanyDomains(organizationId),
         this.engineRepository.getExcludedCompanyDomains(organizationId),
+        this.engineRepository.getExistingCompanyCreditCodes(organizationId),
         this.engineRepository.getExistingLeadEmails(organizationId),
         this.engineRepository.getExcludedEmails(organizationId),
       ]);
@@ -111,6 +128,9 @@ export class ChasseurService {
       [...companyDomains, ...excludedDomains].map((domain) =>
         domain.toLowerCase()
       )
+    );
+    const existingCreditCodes = new Set(
+      companyCreditCodes.map((code) => code.toLowerCase())
     );
     const existingEmails = new Set(
       [...leadEmails, ...excludedEmails].map((email) => email.toLowerCase())
@@ -149,6 +169,7 @@ export class ChasseurService {
           companyProfile: icp.company_profile,
         },
         existingDomains,
+        existingCreditCodes,
         existingEmails,
         marketBudget
       );
@@ -166,6 +187,7 @@ export class ChasseurService {
     offer: EngineOffer,
     market: MarketContext,
     existingDomains: Set<string>,
+    existingCreditCodes: Set<string>,
     existingEmails: Set<string>,
     budget: number
   ): Promise<SourceResult> {
@@ -188,13 +210,26 @@ export class ChasseurService {
     for (const company of companies) {
       if (createdLeads >= budget) break;
       const domain = normalizeDomain(company.domain);
-      if (domain === "" || existingDomains.has(domain)) continue;
-      existingDomains.add(domain);
+      let verified: RegisteredCompany | null = null;
+      if (this.companyRegistry !== null) {
+        const result = await this.companyRegistry.verifyByName(company.name);
+        if (result === null || !isActiveBusinessStatus(result.businessStatus)) {
+          continue;
+        }
+        if (existingCreditCodes.has(result.creditCode)) continue;
+        existingCreditCodes.add(result.creditCode);
+        verified = result;
+      } else if (domain === "" || existingDomains.has(domain)) {
+        continue;
+      } else {
+        existingDomains.add(domain);
+      }
       const created = await this.createLeadsForCompany(
         organizationId,
         icp.id,
         company,
         domain,
+        verified,
         existingEmails,
         budget - createdLeads
       );
@@ -211,29 +246,40 @@ export class ChasseurService {
     winningProfile: string,
     budget: number
   ): Promise<ReadonlyArray<DiscoveredCompany>> {
+    const prompt = buildDiscoveryPrompt(
+      icp,
+      offer,
+      market,
+      Math.min(budget, COMPANIES_PER_ICP_MAX),
+      todayLabel(),
+      winningProfile
+    );
+    const searchQuery = [
+      icp.name,
+      "生产厂家 制造商 名录",
+      market.region !== "" ? market.region : market.country === "CN" ? "中国" : market.country,
+    ]
+      .filter((part) => part !== null && part !== "" && part !== undefined)
+      .join(" ");
+    const first = await this.tryDiscovery(prompt, searchQuery);
+    if (first !== null) return first;
+    return (
+      (await this.tryDiscovery(
+        `${prompt}\n\nReminder: respond STRICTLY with the requested JSON, nothing else.`,
+        searchQuery
+      )) ?? []
+    );
+  }
+
+  private async tryDiscovery(
+    prompt: string,
+    searchQuery: string
+  ): Promise<ReadonlyArray<DiscoveredCompany> | null> {
     try {
       const result = await this.llm.researchStructured({
-        prompt: buildDiscoveryPrompt(
-          icp,
-          offer,
-          market,
-          Math.min(budget, COMPANIES_PER_ICP_MAX),
-          todayLabel(),
-          winningProfile
-        ),
+        prompt,
         model: agentModel("chasseur"),
-        searchQuery: [
-          offer.product.name,
-          icp.name,
-          icp.archetype,
-          market.region !== ""
-            ? market.region
-            : market.country === "CN"
-              ? "中国"
-              : market.country,
-        ]
-          .filter((part) => part !== null && part !== "" && part !== undefined)
-          .join(" "),
+        searchQuery,
         schema: {
           type: "object",
           properties: {
@@ -258,9 +304,9 @@ export class ChasseurService {
       return DiscoveryOutputSchema.parse(result).companies;
     } catch (error) {
       console.error(
-        `[engine:chasseur] discovery failed icp=${icp.id}: ${errorMessage(error)}`
+        `[engine:chasseur] discovery failed: ${errorMessage(error)}`
       );
-      return [];
+      return null;
     }
   }
 
@@ -269,6 +315,7 @@ export class ChasseurService {
     icpId: string,
     company: DiscoveredCompany,
     domain: string,
+    verified: RegisteredCompany | null,
     existingEmails: Set<string>,
     maxLeads: number
   ): Promise<number> {
@@ -284,12 +331,17 @@ export class ChasseurService {
 
     const companyId = await this.engineRepository.createOneCompany({
       organizationId,
-      name: company.name,
-      domain,
-      website: `https://${domain}`,
+      name: verified?.companyName ?? company.name,
+      domain: domain === "" ? null : domain,
+      website: domain === "" ? null : `https://${domain}`,
       sector: company.sector,
       size: company.size,
       hq: company.hq,
+      creditCode: verified?.creditCode ?? null,
+      businessScope: verified?.businessScope ?? null,
+      registeredAddress: verified?.registeredAddress ?? null,
+      businessStatus: verified?.businessStatus ?? null,
+      industry: verified?.industry ?? null,
     });
 
     let created = 0;

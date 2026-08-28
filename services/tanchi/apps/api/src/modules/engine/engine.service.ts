@@ -177,15 +177,19 @@ export class EngineService {
       await this.engineRepository.getLeadsNeedingProfile(organizationId);
     let profiled = 0;
     for (const lead of leads) {
-      if (await this.profiler.profile(lead, offer)) {
-        profiled += 1;
-        await recordActivity({
-          organizationId,
-          type: "profiled",
-          title: `已调研 ${leadLabel(lead)}`,
-          leadId: lead.id,
-        });
-      }
+      const outcome = await this.profiler.profile(lead, offer);
+      if (outcome === null) continue;
+      profiled += 1;
+      const title =
+        outcome.verdict === "skip"
+          ? `已跳过 ${leadLabel(lead)} · ${outcome.blockReason}`
+          : `已调研 ${leadLabel(lead)}`;
+      await recordActivity({
+        organizationId,
+        type: "profiled",
+        title,
+        leadId: lead.id,
+      });
     }
     return profiled;
   }

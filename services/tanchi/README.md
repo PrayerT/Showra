@@ -66,7 +66,12 @@ To reconfigure later: `docker exec -it tanchi entrypoint.sh setup`, then restart
 
 Open http://localhost:8080. Database migrations run automatically; session secrets are generated and persisted to the data volume on first boot. Because the web app and API are served same-origin behind one port, cookie auth works out of the box over `http://localhost`.
 
-> **Email verification is off by default.** Signing up logs you straight into the app: no confirmation email is sent and nothing asks you to click a link. Turn it on only if you have a mailer — `-e REQUIRE_EMAIL_VERIFICATION=true` together with `MAIL_SMTP_HOST` (or `RESEND_API_KEY`). With verification on, sign-up still logs you in, but the app shows a "verify your email" screen and the API answers 403 everywhere until the link is clicked. The API refuses to boot with verification on and no mailer, since no account could ever be verified.
+> **Showra 企业注册。** 默认注册流程是营业执照 OCR → 企业信息确认 → 手机验证码 → 生成
+> `<企业简称>@outreach.yisuitec.com` 统一账号并设置密码。需要 `DASHSCOPE_API_KEY` 与阿里云短信四项配置；
+> 任一 Provider 缺失时对应步骤失败关闭。生成地址只以 `RESERVED` 状态写入，不会自动开通真实外发。
+> 旧 `/onboarding/sign-up` 邮箱直注册只有显式设置 `ALLOW_LEGACY_EMAIL_SIGNUP=true` 才可用，生产应保持
+> `false`。系统邮件验证仍默认关闭；如需开启，配置 `REQUIRE_EMAIL_VERIFICATION=true` 以及
+> `MAIL_SMTP_HOST` 或 `RESEND_API_KEY`。
 
 ### Full — docker compose (services split, recommended for real deployments)
 

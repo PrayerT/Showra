@@ -17,7 +17,7 @@ const components: Components = {
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="text-brand-300 underline underline-offset-2"
+      className="text-brand-600 underline underline-offset-2"
     >
       {children}
     </a>

@@ -24,7 +24,8 @@ export class ProspectsPostgres {
       const result = await this.db<ReadonlyArray<PgLeadListRow>>`
         SELECT
           l.id, l.first_name, l.last_name, l.role, l.channel, l.hot, l.stage, l.origin,
-          l.score, l.qualification, l.created_at, l.next_follow_up_at, l.snooze_until,
+          l.score, l.qualification, l.verdict, l.block_reason,
+          l.created_at, l.next_follow_up_at, l.snooze_until,
           l.company_id AS company_id,
           c.name AS company_name,
           i.name AS icp_name,
@@ -51,6 +52,7 @@ export class ProspectsPostgres {
           l.id, l.organization_id, l.first_name, l.last_name, l.role, l.channel,
           l.hot, l.stage, l.origin, l.email, l.email_status, l.phone,
           l.linkedin_url, l.instagram_url, l.score, l.qualification,
+          l.verdict, l.block_reason,
           l.sequence_step,
           l.created_at, l.next_follow_up_at, l.snooze_until,
           l.company_id,
@@ -60,6 +62,11 @@ export class ProspectsPostgres {
           c.hq AS company_hq,
           c.website AS company_website,
           c.domain AS company_domain,
+          c.credit_code AS company_credit_code,
+          c.business_scope AS company_business_scope,
+          c.registered_address AS company_registered_address,
+          c.business_status AS company_business_status,
+          c.industry AS company_industry,
           i.name AS icp_name,
           i.market_id AS market_id,
           m.name AS market_name

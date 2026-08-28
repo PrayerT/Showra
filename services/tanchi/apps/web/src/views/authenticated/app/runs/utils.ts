@@ -145,15 +145,15 @@ export type EventMeta = Readonly<{ icon: LucideIcon; color: string }>;
 const EVENT_META: Readonly<Record<string, EventMeta>> = {
   run_started: { icon: Play, color: '#059669' },
   run_done: { icon: Flag, color: '#16a34a' },
-  run_failed: { icon: XCircle, color: '#ef4444' },
-  sourced: { icon: Search, color: '#3b82f6' },
-  profiled: { icon: FileSearch, color: '#f59e0b' },
-  drafted: { icon: PenLine, color: '#8b5cf6' },
+  run_failed: { icon: XCircle, color: '#e11d48' },
+  sourced: { icon: Search, color: '#059669' },
+  profiled: { icon: FileSearch, color: '#0d9488' },
+  drafted: { icon: PenLine, color: '#0891b2' },
   sent: { icon: Send, color: '#16a34a' },
   reply: { icon: CheckCircle2, color: '#16a34a' },
 };
 
-const DEFAULT_EVENT_META: EventMeta = { icon: Activity, color: '#9a9583' };
+const DEFAULT_EVENT_META: EventMeta = { icon: Activity, color: '#92a095' };
 
 export const eventMetaFor = (item: ActivityItemDto): EventMeta =>
   EVENT_META[item.type] ?? DEFAULT_EVENT_META;

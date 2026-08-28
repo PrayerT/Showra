@@ -24,15 +24,15 @@ const CompanyCard = ({
   onQualify,
   onExcluded,
 }: CompanyCardProps) => (
-  <div className="rounded-xl border border-black/8 bg-[#ffffff] p-2 shadow-[0_8px_20px_-14px_rgba(0,0,0,0.7)]">
+  <div className="glass rounded-[14px] p-2">
     <div className="flex items-center gap-2 px-1.5 pb-2 pt-1">
       <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brand-600/[0.14] text-brand-600">
         <Building2 size={13} />
       </span>
-      <span className="min-w-0 truncate text-[13px] font-medium tracking-tight text-[#1e1c17]">
+      <span className="min-w-0 truncate text-[13px] font-medium tracking-tight text-[#17211b]">
         {companyName}
       </span>
-      <span className="ml-auto shrink-0 rounded-md border border-black/8 bg-black/[0.04] px-1.5 text-[11px] text-[#9a9583]">
+      <span className="ml-auto shrink-0 rounded-md border border-white/70 bg-white/55 px-1.5 text-[11px] text-[#5d6b62]">
         {contacts.length} 联系人
       </span>
     </div>

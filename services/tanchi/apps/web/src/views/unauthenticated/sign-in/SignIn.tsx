@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Eye, EyeOff, Lock, LogIn, Mail } from 'lucide-react';
@@ -17,6 +17,7 @@ import { signInSchema, type SignInValues } from './utils';
 import { useSignIn } from './hooks/useSignIn';
 
 const SignIn = () => {
+  const [searchParams] = useSearchParams();
   const [showPw, setShowPw] = useState(false);
   const { onFetch, isLoading } = useSignIn();
 
@@ -35,7 +36,11 @@ const SignIn = () => {
       subtitle="你的企业队列正在等待。"
       footerText="还没有账号？"
       footerLinkLabel="创建账号"
-      footerTo="/sign-up"
+      footerTo={`/sign-up${
+        searchParams.get('return_to') === null
+          ? '?return_to=tanchi'
+          : `?return_to=${encodeURIComponent(searchParams.get('return_to') ?? 'tanchi')}`
+      }`}
     >
       <Form {...form}>
         <form onSubmit={form.handleSubmit(submit)} className="flex flex-col gap-3">

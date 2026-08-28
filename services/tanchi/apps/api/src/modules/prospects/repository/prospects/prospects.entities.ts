@@ -31,6 +31,8 @@ type PgLeadListRow = Readonly<{
   origin: PgOrigin;
   score: number | null;
   qualification: string | null;
+  verdict: string | null;
+  block_reason: string | null;
   created_at: Date;
   next_follow_up_at: Date | null;
   snooze_until: Date | null;
@@ -58,6 +60,8 @@ type PgLeadRow = Readonly<{
   instagram_url: string | null;
   score: number | null;
   qualification: string | null;
+  verdict: string | null;
+  block_reason: string | null;
   sequence_step: number;
   created_at: Date;
   next_follow_up_at: Date | null;
@@ -69,6 +73,11 @@ type PgLeadRow = Readonly<{
   company_hq: string | null;
   company_website: string | null;
   company_domain: string | null;
+  company_credit_code: string | null;
+  company_business_scope: string | null;
+  company_registered_address: string | null;
+  company_business_status: string | null;
+  company_industry: string | null;
   icp_name: string | null;
   market_id: string | null;
   market_name: string | null;

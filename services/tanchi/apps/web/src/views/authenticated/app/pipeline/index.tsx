@@ -9,6 +9,7 @@ import {
   SIDE_STAGES,
 } from '@/utils/prospect-display';
 import { isDueToday } from '@/utils/format';
+import { cn } from '@/utils/lib/utils';
 import { AppScreen } from '../AppScreen';
 import { AppEmpty, AppError, AppLoader } from '@/components/AsyncState';
 import PipelineColumn from './pipeline-column/PipelineColumn';
@@ -87,45 +88,46 @@ const Pipeline = () => {
           <button
             type="button"
             onClick={() => setTonight((value) => !value)}
-            className="flex h-[34px] cursor-pointer items-center gap-2 rounded-[9px] border px-3.5 text-[13px] transition-colors"
-            style={{
-              borderColor: tonight ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.1)',
-              background: tonight ? 'rgba(5,150,105,0.2)' : 'rgba(255,255,255,0.04)',
-              color: tonight ? '#A9A6FF' : '#6b6757',
-            }}
+            className={cn(
+              'flex h-[34px] cursor-pointer items-center gap-2 rounded-[10px] border px-3.5 text-[13px] font-medium transition-all',
+              tonight
+                ? 'border-brand-500/50 bg-brand-600/[0.14] text-brand-700'
+                : 'border-white/70 bg-white/45 text-[#5d6b62] hover:bg-white/75',
+            )}
           >
             <span
-              className="size-[7px] rounded-full"
-              style={{ background: tonight ? '#7c79f6' : '#9a9583' }}
-            />今晚要处理</button>
-          <span className="text-xs text-[#9a9583]">
-            {tonight ? 'drafts, replies and follow-ups due today' : '全部阶段'}
+              className={cn('size-[7px] rounded-full', tonight ? 'bg-brand-500' : 'bg-[#92a095]')}
+            />
+            今晚要处理
+          </button>
+          <span className="text-xs text-[#92a095]">
+            {tonight ? '今晚到期的草稿、回复与跟进' : '全部阶段'}
           </span>
           {marketNames.length > 1 && (
             <div className="ml-auto flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setMarketFilter(null)}
-                className="flex h-[34px] cursor-pointer items-center rounded-[9px] border px-3 text-[13px] transition-colors"
-                style={{
-                  borderColor: marketFilter === null ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.1)',
-                  background: marketFilter === null ? 'rgba(5,150,105,0.2)' : 'rgba(255,255,255,0.04)',
-                  color: marketFilter === null ? '#A9A6FF' : '#6b6757',
-                }}
+                className={cn(
+                  'flex h-[34px] cursor-pointer items-center rounded-[10px] border px-3 text-[13px] font-medium transition-all',
+                  marketFilter === null
+                    ? 'border-brand-500/50 bg-brand-600/[0.14] text-brand-700'
+                    : 'border-white/70 bg-white/45 text-[#5d6b62] hover:bg-white/75',
+                )}
               >
-                All markets
+                全部市场
               </button>
               {marketNames.map((name) => (
                 <button
                   key={name}
                   type="button"
                   onClick={() => setMarketFilter(name)}
-                  className="flex h-[34px] cursor-pointer items-center rounded-[9px] border px-3 text-[13px] transition-colors"
-                  style={{
-                    borderColor: marketFilter === name ? 'rgba(52,211,153,0.5)' : 'rgba(255,255,255,0.1)',
-                    background: marketFilter === name ? 'rgba(5,150,105,0.2)' : 'rgba(255,255,255,0.04)',
-                    color: marketFilter === name ? '#A9A6FF' : '#6b6757',
-                  }}
+                  className={cn(
+                    'flex h-[34px] cursor-pointer items-center rounded-[10px] border px-3 text-[13px] font-medium transition-all',
+                    marketFilter === name
+                      ? 'border-brand-500/50 bg-brand-600/[0.14] text-brand-700'
+                      : 'border-white/70 bg-white/45 text-[#5d6b62] hover:bg-white/75',
+                  )}
                 >
                   {name}
                 </button>

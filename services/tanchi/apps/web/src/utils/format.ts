@@ -44,7 +44,7 @@ export const isDueToday = (iso: string | null): boolean =>
   followUpLabel(iso) === '今天' || followUpLabel(iso) === '逾期';
 
 export const timelineDotColor = (kind: string): string => {
-  if (kind === 'reply' || kind === '正面' || kind === 'won') return '#4ade80';
-  if (kind === 'sent' || kind === 'meeting') return '#7c79f6';
-  return '#9a9583';
+  if (kind === 'reply' || kind === '正面' || kind === 'won') return '#16a34a';
+  if (kind === 'sent' || kind === 'meeting') return '#059669';
+  return '#92a095';
 };
