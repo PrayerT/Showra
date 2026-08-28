@@ -465,12 +465,30 @@ function testFactoryDefaults(): { email: string; password: string } {
   return { email: "admin@jiaguang.cn", password: "showra-demo" };
 }
 
+function unifiedRegistrationUrl(): string {
+  const base =
+    import.meta.env.VITE_SHOWRA_SIGNUP_URL ?? "https://tanchi.yisuitec.com/sign-up";
+  const url = new URL(base, window.location.origin);
+  url.searchParams.set("return_to", "admin");
+  return url.toString();
+}
+
+function registrationReturnState(): { email: string; message: string } {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("registered") !== "1") return { email: "", message: "" };
+  return {
+    email: params.get("email") ?? "",
+    message: "统一账号已创建，请使用刚设置的密码登录。",
+  };
+}
+
 export function LoginPage() {
+  const registration = registrationReturnState();
   const [step, setStep] = useState<"login" | "org">("login");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(registration.email);
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(registration.message);
   const [testFactoryStatus, setTestFactoryStatus] = useState("");
   const { login, organizations, selectOrganization } = useShowra();
   const submit = async (e: FormEvent) => {
@@ -578,7 +596,7 @@ export function LoginPage() {
                 </p>
               )}
               <p className="form-help">
-                还没有账号？ <a href="mailto:sales@showra.ai">联系 Showra 开通企业空间</a>
+                还没有账号？ <a href={unifiedRegistrationUrl()}>创建统一账号</a>
               </p>
             </form>
           ) : (

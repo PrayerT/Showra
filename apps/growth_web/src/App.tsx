@@ -38,6 +38,23 @@ function testFactoryDefaults(): { email: string; password: string } {
   return { email: "demo@showra.local", password: "showra-demo-2026" };
 }
 
+function unifiedRegistrationUrl(): string {
+  const base =
+    import.meta.env.VITE_SHOWRA_SIGNUP_URL ?? "https://tanchi.yisuitec.com/sign-up";
+  const url = new URL(base, window.location.origin);
+  url.searchParams.set("return_to", "growth");
+  return url.toString();
+}
+
+function registrationReturnState(): { email: string; message?: string } {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("registered") !== "1") return { email: "" };
+  return {
+    email: params.get("email") ?? "",
+    message: "统一账号已创建，正在进入 Showra 获客。",
+  };
+}
+
 function useHashRoute(): Route {
   const [route, setRoute] = useState<Route>(routeFromHash);
   useEffect(() => {
@@ -55,7 +72,8 @@ function LoginPage({
   message?: string;
   onLogin: (email: string, password: string) => Promise<void>;
 }) {
-  const [email, setEmail] = useState("");
+  const registration = registrationReturnState();
+  const [email, setEmail] = useState(registration.email);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +107,11 @@ function LoginPage({
           <strong>Showra 获客</strong>
           <small>自动发现企业、研究、起草外联</small>
         </div>
-        {message && <p className="notice">{message}</p>}
+        {(message || registration.message) && (
+          <p className="notice" role="status">
+            {message || registration.message}
+          </p>
+        )}
         <label>
           邮箱
           <input
@@ -118,6 +140,9 @@ function LoginPage({
           填入演示账号
         </button>
         {demoStatus && <p className="muted">{demoStatus}</p>}
+        <p className="auth-register">
+          还没有账号？ <a href={unifiedRegistrationUrl()}>创建统一账号</a>
+        </p>
       </form>
     </main>
   );
