@@ -20,6 +20,12 @@
 **/.next
 artifacts
 apps/mobile_flutter
+!apps/mobile_flutter/
+apps/mobile_flutter/*
+!apps/mobile_flutter/build/
+apps/mobile_flutter/build/*
+!apps/mobile_flutter/build/web/
+!apps/mobile_flutter/build/web/**
 coverage
 docs
 exports

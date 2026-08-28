@@ -6,8 +6,8 @@ x-catalog-environment: &catalog-environment
   SHOWRA_SECRET_KEY: ${CATALOG_SECRET_KEY:?required}
   SHOWRA_DATABASE_URL: ${CATALOG_DATABASE_URL:?required}
   SHOWRA_REDIS_URL: redis://:${CATALOG_REDIS_PASSWORD:?required}@catalog-redis:6379/0
-  SHOWRA_ALLOWED_HOSTS: showra.yisuitec.com,showra-admin.yisuitec.com,showra-api.yisuitec.com,catalog-api,localhost,127.0.0.1
-  SHOWRA_CORS_ALLOWED_ORIGINS: https://showra.yisuitec.com,https://showra-admin.yisuitec.com
+  SHOWRA_ALLOWED_HOSTS: showra.yisuitec.com,showra-admin.yisuitec.com,showra-capture.yisuitec.com,showra-api.yisuitec.com,catalog-api,localhost,127.0.0.1
+  SHOWRA_CORS_ALLOWED_ORIGINS: https://showra.yisuitec.com,https://showra-admin.yisuitec.com,${SHOWRA_CAPTURE_WEB_ORIGIN:-https://showra-capture.yisuitec.com}
   SHOWRA_SECURE_HSTS_SECONDS: "3600"
   SHOWRA_STORAGE_BACKEND: local
   SHOWRA_MODEL_PROVIDER: dashscope
@@ -16,6 +16,8 @@ x-catalog-environment: &catalog-environment
   DASHSCOPE_REGION: ${DASHSCOPE_REGION:-cn-beijing}
   SHOWRA_EMAIL_BACKEND: django.core.mail.backends.dummy.EmailBackend
   SHOWRA_CATALOG_SERVICE_SIGNING_KEY: ${CATALOG_GROWTH_SIGNING_KEY:?required}
+  SHOWRA_IDENTITY_PROVIDER_VERIFY_URL: http://tanchi-api:3000/api/v1/internal/identity/verify
+  SHOWRA_IDENTITY_SERVICE_SIGNING_KEY: ${SHOWRA_IDENTITY_SIGNING_KEY:?required}
 
 x-growth-environment: &growth-environment
   GROWTH_ENV: production
@@ -76,6 +78,10 @@ services:
 
   admin-web:
     image: showra/admin-web:pilot-arm64
+    restart: always
+
+  capture-web:
+    image: showra/capture-web:pilot-arm64
     restart: always
 
   growth-web:
@@ -277,6 +283,14 @@ services:
       ANTHROPIC_API_KEY: ${DEEPSEEK_API_KEY:?required}
       ANTHROPIC_BASE_URL: https://api.deepseek.com/anthropic
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:?required}
+      BUSINESS_LICENSE_OCR_MODEL: ${BUSINESS_LICENSE_OCR_MODEL:-qwen3-vl-flash}
+      OUTREACH_EMAIL_DOMAIN: ${OUTREACH_EMAIL_DOMAIN:-outreach.yisuitec.com}
+      ALLOW_LEGACY_EMAIL_SIGNUP: "false"
+      ALIBABA_CLOUD_ACCESS_KEY_ID: ${ALIBABA_CLOUD_ACCESS_KEY_ID:-}
+      ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${ALIBABA_CLOUD_ACCESS_KEY_SECRET:-}
+      ALIYUN_SMS_SIGN_NAME: ${ALIYUN_SMS_SIGN_NAME:-}
+      ALIYUN_SMS_TEMPLATE_CODE: ${ALIYUN_SMS_TEMPLATE_CODE:-}
+      GONGSHANG_APPCODE: ${GONGSHANG_APPCODE:-}
       SHOWRA_CATALOG_API_BASE_URL: http://catalog-api:8000/api/v1
       SHOWRA_CATALOG_SERVICE_SIGNING_KEY: ${CATALOG_GROWTH_SIGNING_KEY:?required}
       SHOWRA_CATALOG_ORGANIZATION_ID: ${TANCHI_CATALOG_ORGANIZATION_ID:?required}
@@ -286,7 +300,8 @@ services:
       RUN_MIGRATIONS: "true"
       BILLING_ENABLED: "false"
       REQUIRE_EMAIL_VERIFICATION: "false"
-      DISABLE_SIGNUP: "true"
+      DISABLE_SIGNUP: "false"
+      SHOWRA_IDENTITY_SERVICE_SIGNING_KEY: ${SHOWRA_IDENTITY_SIGNING_KEY:?required}
       EXTRA_TRUSTED_ORIGINS: ${EXTRA_TRUSTED_ORIGINS:-}
       COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
     depends_on:

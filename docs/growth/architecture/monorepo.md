@@ -107,6 +107,23 @@ PRODUCT_CERTIFICATION_CHANGED
 - 身份协议、组织标识和 request ID 格式；
 - Product Fact、Portfolio、Showra Page 和签名事件 Contract。
 
+## 统一身份边界
+
+tanchi Better Auth 是 Showra 新账号的统一凭据真源，Growth Web 与 tanchi Web 直接使用其会话；Catalog
+客户端仍通过 Catalog API 取得本域 JWT。Catalog API 只能通过带时间戳的 HMAC 内部 HTTP 接口向
+tanchi 验证用户凭据，并在自身数据库保存外部身份、用户与组织成员关系投影，不得读取 tanchi 表、导入
+tanchi 认证模块或复制密码。各域可以共享稳定用户/组织标识，但授权判断仍由目标域的确定性服务端代码执行。
+
+所有前端注册入口跳转到 tanchi 注册页，入口身份使用固定 `return_to` 枚举；注册完成后的目的地由前端
+白名单映射，禁止把查询参数当成任意重定向 URL。Web 返回固定 HTTPS 入口，Flutter 原生端返回
+`showra://auth/registered`，然后由原入口使用同一凭据登录本域会话。
+
+注册流程以营业执照 OCR 提取候选企业字段，由用户确认并完成手机号验证码，再生成
+`*@outreach.yisuitec.com` 统一登录邮箱。营业执照原图不落库，OCR 提取、工商来源匹配、企业核验、
+手机号核验、邮箱保留和发送授权必须分别记录；任何一层都不能替代下一层。新生成地址只处于
+`RESERVED/PENDING`，不得注册为 Channel Provider、创建可发送 Journey 或绕过 Growth 的活动授权与
+`AutopilotPolicyEngine`。注册系统只负责企业账号归属和未来发信身份预留，不承担外发许可判断。
+
 ## 禁止共享
 
 - Django ORM 模型、Repository、数据库表和内部状态机；

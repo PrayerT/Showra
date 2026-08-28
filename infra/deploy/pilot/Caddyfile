@@ -31,6 +31,22 @@ showra-admin.yisuitec.com {
 	}
 }
 
+showra-capture.yisuitec.com {
+	import security_headers
+
+	handle /api/v1/* {
+		reverse_proxy catalog-api:8000
+	}
+
+	handle /ws/v1/* {
+		reverse_proxy catalog-api:8000
+	}
+
+	handle {
+		reverse_proxy capture-web:8080
+	}
+}
+
 showra-api.yisuitec.com {
 	import security_headers
 	reverse_proxy catalog-api:8000

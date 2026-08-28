@@ -1,6 +1,6 @@
 # Showra 当前进度与交付计划
 
-更新时间：2026-08-23 16:00 CST（UTC+08:00）
+更新时间：2026-08-25 20:03 CST（UTC+08:00）
 状态：`ACTIVE / LOCAL SOURCE OF TRUTH`  
 范围：Showra Catalog、Showra Growth（→ tanchi 迁移中）、首个粉末冶金甲方有限 Pilot
 
@@ -39,7 +39,50 @@ AccountResearcher 自主搜索
 → 低频真实发送、事件、一次跟进和 Handoff
 ```
 
-截至本次记录（2026-08-23）：
+截至本次记录（2026-08-25）：
+
+- 2026-08-25（真实电子营业执照 OCR 已通过）：账号所有者授权使用下载目录中的真实电子营业执照截图做
+  LIVE 注册验收。首轮请求暴露 DashScope 对 `documentType` 返回非严格标签、服务端 `z.literal` 整单拒绝的
+  缺口；OCR 客户端现确定性归一化 `business_license`、`business license`、`营业执照` 三种等价标签，仍明确
+  拒绝 `unknown`，并加强了手机电子执照截图提示。4 项解析回归与 API TypeScript 类型检查通过，只替换
+  `tanchi-api` 单文件的热修镜像后，同一真实图片从 HTTP 503 变为 HTTP 200，识别出企业名称、统一社会信用
+  代码、经营者、经营范围与建议邮箱前缀，模型置信度 0.95；原图未落库。工商独立核验仍为 `UNAVAILABLE`，
+  地址 URL 空格与建议邮箱前缀需用户在确认页修正，不能把 OCR 结果升级为工商事实。真实手机号验证码请求
+  返回 HTTP 201，账号所有者提供验证码后核验返回 HTTP 200 并签发一次性注册证明。经账号所有者明确授权，
+  系统使用独立测试前缀和 0600 临时随机密码创建真实注册账号（HTTP 201）；tanchi 登录、tanchi `/me`、
+  Catalog 同密码登录与 Catalog `/me` 均返回 HTTP 200，两域组织 ID 完全一致，Catalog 投影为 1 个 OWNER。
+  注册后账本核对为 `sender_status=RESERVED`、`authorization_status=PENDING`、
+  `enterprise_verification_status=OCR_EXTRACTED`，只保存 64 位文档 SHA-256。验收后按精确邮箱、用户 ID、组织 ID
+  删除 tanchi 测试用户/组织/注册证明及 Catalog 投影，双方剩余计数均为 0，本机临时密码、Cookie、JWT、
+  证明 token、请求/响应和镜像 tar 均已删除；统一社会信用代码与正式邮箱前缀未被占用。线上旧 API 镜像保留
+  为 `rollback-pre-ocr-20260825`。因当前无可连接浏览器，真实页面点击、视觉状态与回跳交互仍未人工验收，
+  不能把本次 API E2E 说成完整浏览器 E2E。
+
+- 2026-08-25（企业营业执照注册与统一账号已上线）：统一注册页已发布为「营业执照识别 → 企业信息与
+  手机号核验 → 设置账号」三步流程。DashScope 提取营业执照候选字段，原图不落库；注册只保存 SHA-256、
+  用户确认字段和有限核验凭据。号码认证使用 `Dypnsapi/SendSmsVerifyCode`，具备 5 分钟过期、60 秒冷却、
+  5 次尝试上限和一次性证明消费。应用运行身份 `showra-tanchi-sms` 只绑定自定义策略
+  `ShowraTanchiSmsSend`（唯一动作 `dypns:SendSmsVerifyCode`）；用于创建它的临时
+  `AliyunRAMFullAccess` 已从运维用户撤回。线上注册 API 向授权测试手机号发起真实请求返回 HTTP 201；
+  DirectMail 域 `outreach.yisuitec.com` 的 MX/SPF/DKIM/DMARC/CNAME 均生效，从任意生成式本地部分经域级
+  SMTP 向授权测试邮箱发送返回 accepted=1/rejected=0。注册成功只把生成邮箱记录为
+  `sender_status=RESERVED`、`authorization_status=PENDING`，不自动获得冷触达外发许可。
+
+- 2026-08-25（所有入口回跳与同一账号已上线）：Admin Web、Growth Web、Flutter Web/原生端和 tanchi
+  均进入同一注册流程，以白名单 `return_to=admin|capture|growth|mobile|tanchi` 返回原入口并预填生成邮箱；
+  原生端使用 `showra://auth/registered`。Catalog 通过 HMAC 服务间验证投影 `ExternalIdentity`，不读取
+  tanchi 表、不复制密码，验证同一密码后签发 Catalog JWT。生产已应用 Catalog
+  `0006_externalidentity` 与 tanchi `031_business_registration`，双方使用 ECS 本地生成且只存在于 0600
+  运行时环境的同一身份签名密钥。可逆 QA 验收结果为企业注册 HTTP 201、Catalog 同密码登录 HTTP 200、
+  `ExternalIdentity=1`；随后两端 QA 用户、企业、证明及孤立用户全部清为 0。公网 tanchi 注册、Admin、
+  Growth、Capture、Catalog API 与 tanchi API 均为 HTTP 200，直接 Better Auth 公网注册旁路固定返回 403。
+  发布包：客户端/Catalog SHA-256
+  `75cec656953b4de5181ecd2e56c9c791e68530e7da0d52d7147826de883faa07`；最终 tanchi API 修正版
+  SHA-256 `5b2286ad60b6021fea3a31383299e5764e77782dc04a621c2d031cb84955a3c1`。修正版将
+  Better Auth 与 Stripe 插件精确钉在 `1.6.23`，避免发布锁文件漂移到 1.7.1 后要求不存在的
+  `account.issuer`。本地新增旁路门测试后，注册定向验收为 `6 passed`；Admin/Growth 类型检查与构建、
+  Flutter analyze/回跳测试/Web 构建、Catalog Ruff/迁移漂移/账号测试均通过。浏览器控制会话不可用，
+  因此没有宣称人工点击或截图验收；最终真实营业执照 OCR 仍需账号所有者在页面上传自己的执照完成。
 
 - 2026-08-23（tanchi 云端上线：Growth 的「从简」替换已在阿里云 Pilot 运行）把 tanchi 作为
   独立获客运行时正式部署到北京 ECS `<REDACTED_ECS_ID>`（EIP `<REDACTED_EIP>`）：
