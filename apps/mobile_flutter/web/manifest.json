@@ -1,12 +1,12 @@
 {
-    "name": "showra_mobile",
-    "short_name": "showra_mobile",
+    "name": "Showra 现场采集",
+    "short_name": "Showra 采集",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#0F172A",
+    "theme_color": "#0F172A",
+    "description": "Showra 现场产品采集与快速入库",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

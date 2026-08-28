@@ -419,7 +419,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Scaffold(
       extendBody: true,
       appBar: AppBar(title: const Brand()),
-      bottomNavigationBar: const MobileBottomNav(current: 2),
+      bottomNavigationBar: const MobileBottomNav(current: 3),
       body: SafeArea(
         top: false,
         child: ListView(

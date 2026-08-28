@@ -13,19 +13,21 @@ const _testFactoryPassword = String.fromEnvironment(
   'SHOWRA_TEST_FACTORY_PASSWORD',
 );
 
-/// Release builds expose test-factory credentials only when both values are
-/// injected explicitly. The local debug fallback lives inside an assert, so it
-/// is removed from profile/release builds.
-LoginDefaults loginDefaults({bool debug = kDebugMode}) {
-  if (_testFactoryEmail.isNotEmpty && _testFactoryPassword.isNotEmpty) {
-    return const LoginDefaults(
-      email: _testFactoryEmail,
-      password: _testFactoryPassword,
-    );
+/// Pilot builds can receive fill-only demo credentials explicitly. Web release
+/// values are publicly readable, so callers must only inject disposable demo
+/// accounts and must never use this mechanism for a real user.
+LoginDefaults loginDefaults({
+  bool debug = kDebugMode,
+  bool release = kReleaseMode,
+  String injectedEmail = _testFactoryEmail,
+  String injectedPassword = _testFactoryPassword,
+}) {
+  if (injectedEmail.isNotEmpty && injectedPassword.isNotEmpty) {
+    return LoginDefaults(email: injectedEmail, password: injectedPassword);
   }
   var defaults = const LoginDefaults();
   assert(() {
-    if (debug) {
+    if (debug && !release) {
       defaults = const LoginDefaults(
         email: 'admin@jiaguang.cn',
         password: 'showra-demo',

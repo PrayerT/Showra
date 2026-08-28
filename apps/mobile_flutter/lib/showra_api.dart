@@ -6,14 +6,37 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'capture_operation_store.dart';
+
 const apiBase = String.fromEnvironment(
   'SHOWRA_API_BASE_URL',
   defaultValue: 'http://10.0.2.2:8000/api/v1',
 );
 
+const _requestTimeout = Duration(seconds: 25);
+
+String? validateApiConfiguration({
+  String baseUrl = apiBase,
+  bool web = kIsWeb,
+  bool release = kReleaseMode,
+}) {
+  final uri = Uri.tryParse(baseUrl);
+  if (uri == null ||
+      !{'http', 'https'}.contains(uri.scheme) ||
+      uri.host.isEmpty) {
+    return 'SHOWRA_API_BASE_URL 不是有效的 API 地址。';
+  }
+  if (web && release && uri.scheme != 'https') {
+    return '生产网页版必须通过 HTTPS 连接 Showra API。';
+  }
+  return null;
+}
+
 class ApiException implements Exception {
-  ApiException(this.message);
+  ApiException(this.message, {this.statusCode});
   final String message;
+  final int? statusCode;
+  bool get isAuthenticationFailure => statusCode == 401 || statusCode == 403;
   @override
   String toString() => message;
 }
@@ -25,7 +48,11 @@ class ShowraState extends ChangeNotifier {
       currentSessionId,
       currentJobId;
   String userEmail = '';
-  List<Map<String, dynamic>> organizations = [], sessions = [], jobs = [];
+  List<Map<String, dynamic>> organizations = [],
+      sessions = [],
+      jobs = [],
+      products = [],
+      categories = [];
   Map<String, dynamic>? currentSession,
       currentJob,
       currentProduct,
@@ -36,6 +63,7 @@ class ShowraState extends ChangeNotifier {
   int fastIntakePendingCount = 0;
   String fastIntakeError = '';
   Future<void>? fastIntakeTask;
+  final Set<String> _processingOperationIds = {};
   String error = '';
 
   Future<void> initialize() async {
@@ -48,8 +76,14 @@ class ShowraState extends ChangeNotifier {
       try {
         await loadMe();
         if (organizationId != null) await loadWorkspace();
+      } on ApiException catch (exception) {
+        if (exception.isAuthenticationFailure) {
+          await logout();
+        } else {
+          error = '网络暂时不可用，已保留登录状态；联网后可继续。';
+        }
       } catch (_) {
-        await logout();
+        error = '网络暂时不可用，已保留登录状态；联网后可继续。';
       }
     }
     ready = true;
@@ -79,7 +113,9 @@ class ShowraState extends ChangeNotifier {
       outgoing.headers.addAll(requestHeaders);
       outgoing.body = body == null ? '' : jsonEncode(body);
       outgoing.followRedirects = true;
-      return http.Response.fromStream(await outgoing.send());
+      return http.Response.fromStream(
+        await outgoing.send().timeout(_requestTimeout),
+      );
     }
 
     var raw = await send();
@@ -96,7 +132,7 @@ class ShowraState extends ChangeNotifier {
       } catch (_) {
         payload = {'message': 'HTTP ${raw.statusCode}'};
       }
-      throw ApiException(_message(payload));
+      throw ApiException(_message(payload), statusCode: raw.statusCode);
     }
     if (raw.statusCode == 204 || raw.body.isEmpty) return null;
     return jsonDecode(raw.body);
@@ -104,12 +140,22 @@ class ShowraState extends ChangeNotifier {
 
   Future<bool> _refreshAccessToken() async {
     if (refreshToken == null) return false;
-    final refreshed = await http.post(
-      Uri.parse('$apiBase/auth/refresh'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'refresh': refreshToken}),
-    );
-    if (refreshed.statusCode >= 300) return false;
+    final refreshed = await http
+        .post(
+          Uri.parse('$apiBase/auth/refresh'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'refresh': refreshToken}),
+        )
+        .timeout(_requestTimeout);
+    if (refreshed.statusCode == 401 || refreshed.statusCode == 403) {
+      return false;
+    }
+    if (refreshed.statusCode >= 300) {
+      throw ApiException(
+        '刷新登录状态失败（HTTP ${refreshed.statusCode}）',
+        statusCode: refreshed.statusCode,
+      );
+    }
     accessToken = jsonDecode(refreshed.body)['access']?.toString();
     if (accessToken == null || accessToken!.isEmpty) return false;
     final prefs = await SharedPreferences.getInstance();
@@ -139,6 +185,16 @@ class ShowraState extends ChangeNotifier {
 
   String idempotency(String prefix) =>
       '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+
+  Future<String> createRealtimeAsrTicket(String sessionId) async {
+    final data = await request(
+      '/capture-sessions/$sessionId/asr-ticket',
+      method: 'POST',
+    );
+    final ticket = data['ticket']?.toString() ?? '';
+    if (ticket.isEmpty) throw ApiException('实时语音凭证为空。');
+    return ticket;
+  }
 
   Future<void> login(String email, String password) async {
     busy = true;
@@ -181,6 +237,7 @@ class ShowraState extends ChangeNotifier {
 
   Future<void> selectOrganization(String id) async {
     organizationId = id;
+    products = [];
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('organization', id);
     await loadWorkspace();
@@ -216,6 +273,7 @@ class ShowraState extends ChangeNotifier {
     organizations = [];
     sessions = [];
     jobs = [];
+    products = [];
     currentSession = currentJob = currentProduct = nextQuestion = null;
     final prefs = await SharedPreferences.getInstance();
     for (final key in [
@@ -321,6 +379,166 @@ class ShowraState extends ChangeNotifier {
     return currentProduct;
   }
 
+  Future<List<Map<String, dynamic>>> loadProducts({
+    String? query,
+    String? status,
+  }) async {
+    final params = <String, String>{
+      if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+      if (status != null && status.trim().isNotEmpty) 'status': status.trim(),
+    };
+    final queryString = params.isEmpty
+        ? ''
+        : '?${params.entries.map((entry) => '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}').join('&')}';
+    products = List<Map<String, dynamic>>.from(
+      await request('/products$queryString'),
+    );
+    notifyListeners();
+    return products;
+  }
+
+  Future<void> openProduct(Map<String, dynamic> product) async {
+    final productId = product['id']?.toString();
+    if (productId == null || productId.isEmpty) return;
+    final sessionId = product['capture_session_id']?.toString();
+    currentSessionId = (sessionId == null || sessionId.isEmpty)
+        ? null
+        : sessionId;
+    currentSession = null;
+    currentJob = null;
+    currentJobId = null;
+    if (currentSessionId != null) {
+      try {
+        currentSession = Map<String, dynamic>.from(
+          await request('/capture-sessions/$currentSessionId'),
+        );
+        _syncSessionContext(currentSession!);
+      } catch (_) {
+        currentSessionId = null;
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (currentSessionId != null) {
+      await prefs.setString('capture_session', currentSessionId!);
+    } else {
+      await prefs.remove('capture_session');
+    }
+    await loadProduct(productId);
+  }
+
+  Future<List<Map<String, dynamic>>> loadCategories() async {
+    final data = await request('/categories');
+    categories = List<Map<String, dynamic>>.from(data ?? []);
+    notifyListeners();
+    return categories;
+  }
+
+  Future<Map<String, dynamic>> updateProduct(
+    String productId,
+    Map<String, dynamic> data,
+  ) async {
+    final updated = Map<String, dynamic>.from(
+      await request('/products/$productId', method: 'PATCH', body: data),
+    );
+    currentProduct = updated;
+    final index = products.indexWhere((item) => item['id'] == productId);
+    if (index >= 0) products[index] = updated;
+    notifyListeners();
+    return updated;
+  }
+
+  Future<Map<String, dynamic>> transitionProduct(
+    String productId,
+    String action,
+  ) async {
+    final updated = Map<String, dynamic>.from(
+      await request('/products/$productId/$action', method: 'POST', body: {}),
+    );
+    currentProduct = updated;
+    final index = products.indexWhere((item) => item['id'] == productId);
+    if (index >= 0) products[index] = updated;
+    notifyListeners();
+    return updated;
+  }
+
+  Future<void> deleteProduct(String productId) async {
+    await request('/products/$productId', method: 'DELETE');
+    products.removeWhere((item) => item['id'] == productId);
+    if (currentProduct?['id'] == productId) currentProduct = null;
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> uploadProductImage(
+    String productId,
+    XFile file,
+  ) async {
+    final bytes = await file.readAsBytes();
+    final filename = file.name.trim().isEmpty ? 'product-image.jpg' : file.name;
+    Future<http.Response> send() async {
+      final outgoing = http.MultipartRequest(
+        'POST',
+        Uri.parse('$apiBase/products/$productId/assets/upload'),
+      );
+      outgoing.headers.addAll(mediaHeaders);
+      outgoing.files.add(
+        http.MultipartFile.fromBytes('image', bytes, filename: filename),
+      );
+      return http.Response.fromStream(
+        await outgoing.send().timeout(const Duration(seconds: 60)),
+      );
+    }
+
+    var response = await send();
+    if (response.statusCode == 401 && await _refreshAccessToken()) {
+      response = await send();
+    }
+    if (response.statusCode >= 300) {
+      dynamic payload;
+      try {
+        payload = jsonDecode(response.body);
+      } catch (_) {
+        payload = {'message': 'HTTP ${response.statusCode}'};
+      }
+      throw ApiException(_message(payload), statusCode: response.statusCode);
+    }
+    final asset = Map<String, dynamic>.from(jsonDecode(response.body));
+    await loadProduct(productId);
+    notifyListeners();
+    return asset;
+  }
+
+  Future<Map<String, dynamic>> managedInventoryStatus() async =>
+      Map<String, dynamic>.from(await request('/managed-inventory/status'));
+
+  Future<Map<String, dynamic>> enableManagedInventory() async =>
+      Map<String, dynamic>.from(
+        await request('/managed-inventory/enable', method: 'POST'),
+      );
+
+  Future<Map<String, dynamic>> syncManagedInventory() async =>
+      Map<String, dynamic>.from(
+        await request('/managed-inventory/sync', method: 'POST'),
+      );
+
+  Future<List<Map<String, dynamic>>> wmsWarehouses(String connectionId) async {
+    final data = await request('/integrations/$connectionId/warehouses');
+    final raw = data is Map ? data['warehouses'] : null;
+    return List<Map<String, dynamic>>.from(raw ?? []);
+  }
+
+  Future<List<Map<String, dynamic>>> wmsInventorySnapshots(
+    String connectionId, {
+    String? variantId,
+  }) async {
+    final query = variantId == null || variantId.isEmpty
+        ? ''
+        : '?variant_id=${Uri.encodeQueryComponent(variantId)}';
+    final data = await request(
+      '/integrations/$connectionId/inventory-snapshots$query',
+    );
+    return List<Map<String, dynamic>>.from(data ?? []);
+  }
+
   Map<String, String> get mediaHeaders => {
     if (accessToken != null) 'Authorization': 'Bearer $accessToken',
     if (organizationId != null) 'X-Organization-ID': organizationId!,
@@ -411,9 +629,9 @@ class ShowraState extends ChangeNotifier {
             : mediaType == 'VIDEO'
             ? 'video/mp4'
             : 'audio/wav');
-    final task = {
+    final uploadId = idempotency('pending-media');
+    final task = <String, Object?>{
       'session_id': sessionId,
-      'path': file.path,
       'name': file.name,
       'mime': mime,
       'type': mediaType,
@@ -424,14 +642,21 @@ class ShowraState extends ChangeNotifier {
       'subject_top': subjectTop,
       'subject_right': subjectRight,
       'subject_bottom': subjectBottom,
+      'presign_idempotency_key': '$uploadId-presign',
+      'complete_idempotency_key': '$uploadId-complete',
     };
     try {
       return await _upload(bytes, task);
     } catch (e) {
-      final prefs = await SharedPreferences.getInstance();
-      final queue = jsonDecode(prefs.getString('upload_queue') ?? '[]') as List;
-      queue.add(task);
-      await prefs.setString('upload_queue', jsonEncode(queue));
+      final organization = organizationId;
+      if (organization != null) {
+        await captureOperationStore.putPendingMedia(
+          id: uploadId,
+          organizationId: organization,
+          bytes: bytes,
+          task: task,
+        );
+      }
       rethrow;
     } finally {
       if (currentSessionId == sessionId) await refreshSession();
@@ -447,7 +672,10 @@ class ShowraState extends ChangeNotifier {
     final presign = await request(
       '/capture-sessions/$sessionId/media/presign',
       method: 'POST',
-      headers: {'Idempotency-Key': idempotency('media')},
+      headers: {
+        'Idempotency-Key':
+            task['presign_idempotency_key']?.toString() ?? idempotency('media'),
+      },
       body: {
         'media_type': task['type'],
         if ((task['angle'] ?? '').toString().isNotEmpty)
@@ -478,7 +706,11 @@ class ShowraState extends ChangeNotifier {
       await request(
         '/capture-sessions/$sessionId/media/complete',
         method: 'POST',
-        headers: {'Idempotency-Key': idempotency('complete')},
+        headers: {
+          'Idempotency-Key':
+              task['complete_idempotency_key']?.toString() ??
+              idempotency('complete'),
+        },
         body: {'media_id': presign['media_id'], 'size_bytes': bytes.length},
       ),
     );
@@ -491,7 +723,11 @@ class ShowraState extends ChangeNotifier {
     final queue = List<Map<String, dynamic>>.from(
       jsonDecode(prefs.getString('upload_queue') ?? '[]'),
     );
-    if (queue.isEmpty) return;
+    if (queue.isEmpty) {
+      await _retryPendingMediaUploads();
+      await _retryFastIntakeOperations();
+      return;
+    }
     final remaining = <Map<String, dynamic>>[];
     for (final task in queue) {
       try {
@@ -506,7 +742,47 @@ class ShowraState extends ChangeNotifier {
       }
     }
     await prefs.setString('upload_queue', jsonEncode(remaining));
-    await refreshSession();
+    await _retryPendingMediaUploads();
+    await _retryFastIntakeOperations();
+    if (currentSessionId != null) await refreshSession();
+  }
+
+  Future<void> _retryPendingMediaUploads() async {
+    final organization = organizationId;
+    if (organization == null) return;
+    final pending = await captureOperationStore.listPendingMedia(organization);
+    for (final item in pending) {
+      try {
+        await _upload(CaptureOperationStore.bytes(item, 'bytes'), item);
+        await captureOperationStore.deletePendingMedia(item['id'].toString());
+      } catch (_) {
+        // Preserve bytes and stable idempotency keys for the next retry.
+      }
+    }
+  }
+
+  Future<void> _retryFastIntakeOperations() async {
+    final organization = organizationId;
+    if (organization == null) return;
+    final operations = await captureOperationStore.listForOrganization(
+      organization,
+    );
+    for (final operation in operations) {
+      final operationId = operation['id'].toString();
+      if (_processingOperationIds.contains(operationId)) continue;
+      fastIntakePendingCount++;
+      fastIntakeInProgress = true;
+      notifyListeners();
+      try {
+        await _processFastIntakeOperation(operation);
+      } catch (exception) {
+        fastIntakeError = exception.toString();
+      } finally {
+        fastIntakePendingCount = (fastIntakePendingCount - 1).clamp(0, 1 << 30);
+        fastIntakeInProgress = fastIntakePendingCount > 0;
+        notifyListeners();
+      }
+    }
   }
 
   Future<Map<String, dynamic>?> getNextQuestion() async {
@@ -731,21 +1007,43 @@ class ShowraState extends ChangeNotifier {
     );
   }
 
-  void beginFastIntake(Future<String> sessionId, XFile photo, {XFile? audio}) {
+  Future<void> beginFastIntake(
+    Future<String> sessionId,
+    XFile photo, {
+    XFile? audio,
+  }) async {
     fastIntakePendingCount++;
     fastIntakeInProgress = true;
     fastIntakeError = '';
-    fastIntakeTask = _completeFastIntakeWhenReady(sessionId, photo, audio);
     notifyListeners();
+    try {
+      final operation = await _persistFastIntake(photo, audio);
+      fastIntakeTask = _completeFastIntakeWhenReady(sessionId, operation);
+    } catch (exception) {
+      fastIntakeError = exception.toString();
+      fastIntakePendingCount = (fastIntakePendingCount - 1).clamp(0, 1 << 30);
+      fastIntakeInProgress = fastIntakePendingCount > 0;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> _completeFastIntakeWhenReady(
     Future<String> sessionId,
-    XFile photo,
-    XFile? audio,
+    Map<String, dynamic> operation,
   ) async {
     try {
-      await _completeFastIntake(await sessionId, photo, audio);
+      try {
+        final resolvedSessionId = await sessionId;
+        operation['session_id'] = resolvedSessionId;
+        await captureOperationStore.update(operation['id'].toString(), {
+          'session_id': resolvedSessionId,
+        });
+      } catch (_) {
+        // The operation is already durable. Processing below can recreate a
+        // session with its stable key when the original request failed.
+      }
+      await _processFastIntakeOperation(operation);
     } catch (e) {
       fastIntakeError = e.toString();
     } finally {
@@ -755,38 +1053,120 @@ class ShowraState extends ChangeNotifier {
     }
   }
 
-  Future<void> _completeFastIntake(
-    String sessionId,
+  Future<Map<String, dynamic>> _persistFastIntake(
     XFile photo,
     XFile? audio,
   ) async {
+    final operationId = idempotency('fast-intake');
+    final photoBytes = await photo.readAsBytes();
+    final audioBytes = await audio?.readAsBytes();
+    final photoName = photo.name.trim().isEmpty ? '现场照片.jpg' : photo.name;
+    final photoMime =
+        photo.mimeType ??
+        (photoName.toLowerCase().endsWith('.png')
+            ? 'image/png'
+            : photoName.toLowerCase().endsWith('.webp')
+            ? 'image/webp'
+            : 'image/jpeg');
+    final organization = organizationId;
+    if (organization == null) throw ApiException('当前工厂未选择。');
+    await captureOperationStore.put(
+      id: operationId,
+      organizationId: organization,
+      sessionId: '',
+      photoBytes: photoBytes,
+      photoName: photoName,
+      photoMime: photoMime,
+      audioBytes: audioBytes,
+      audioName: audio?.name ?? '现场语音.wav',
+      audioMime: audio?.mimeType ?? 'audio/wav',
+      photoPresignKey: '$operationId-photo-presign',
+      photoCompleteKey: '$operationId-photo-complete',
+      audioPresignKey: '$operationId-audio-presign',
+      audioCompleteKey: '$operationId-audio-complete',
+      sessionCreateKey: '$operationId-session-create',
+      finalizeKey: '$operationId-finalize',
+    );
+    return (await captureOperationStore.listForOrganization(
+      organization,
+    )).firstWhere((item) => item['id'] == operationId);
+  }
+
+  Future<void> _processFastIntakeOperation(
+    Map<String, dynamic> operation,
+  ) async {
+    final operationId = operation['id'].toString();
+    if (!_processingOperationIds.add(operationId)) return;
     try {
-      await _uploadFileForSession(
-        sessionId,
-        photo,
-        captureAngle: 'MAIN',
-        subjectX: .5,
-        subjectY: .5,
-      );
-      if (audio != null) {
-        await _uploadFileForSession(sessionId, audio, mediaType: 'AUDIO');
+      var sessionId = operation['session_id'].toString();
+      if (sessionId.isEmpty) {
+        final session = Map<String, dynamic>.from(
+          await request(
+            '/capture-sessions',
+            method: 'POST',
+            headers: {
+              'Idempotency-Key': operation['session_create_key'].toString(),
+            },
+            body: {'profile': 'FAST'},
+          ),
+        );
+        sessionId = session['id'].toString();
+        operation['session_id'] = sessionId;
+        await captureOperationStore.update(operationId, {
+          'session_id': sessionId,
+        });
+        sessions.removeWhere((item) => item['id'] == sessionId);
+        sessions.insert(0, session);
+        notifyListeners();
+      }
+      if (operation['photo_uploaded'] != true) {
+        await _upload(CaptureOperationStore.bytes(operation, 'photo_bytes'), {
+          'session_id': sessionId,
+          'name': operation['photo_name'],
+          'mime': operation['photo_mime'],
+          'type': 'IMAGE',
+          'angle': 'MAIN',
+          'subject_x': .5,
+          'subject_y': .5,
+          'presign_idempotency_key': operation['photo_presign_key'],
+          'complete_idempotency_key': operation['photo_complete_key'],
+        });
+        operation['photo_uploaded'] = true;
+        await captureOperationStore.update(operationId, {
+          'photo_uploaded': true,
+        });
+      }
+      if (operation['audio_uploaded'] != true) {
+        await _upload(CaptureOperationStore.bytes(operation, 'audio_bytes'), {
+          'session_id': sessionId,
+          'name': operation['audio_name'],
+          'mime': operation['audio_mime'],
+          'type': 'AUDIO',
+          'angle': '',
+          'presign_idempotency_key': operation['audio_presign_key'],
+          'complete_idempotency_key': operation['audio_complete_key'],
+        });
+        operation['audio_uploaded'] = true;
+        await captureOperationStore.update(operationId, {
+          'audio_uploaded': true,
+        });
       }
       final data = Map<String, dynamic>.from(
         await request(
           '/capture-sessions/$sessionId/finalize',
           method: 'POST',
-          headers: {'Idempotency-Key': idempotency('finalize')},
+          headers: {'Idempotency-Key': operation['finalize_key'].toString()},
           body: {},
         ),
       );
+      await captureOperationStore.delete(operationId);
       if (currentSessionId == sessionId) {
         currentJob = data;
         currentJobId = data['id']?.toString();
         await refreshSession();
       }
-    } catch (e) {
-      fastIntakeError = e.toString();
-      rethrow;
+    } finally {
+      _processingOperationIds.remove(operationId);
     }
   }
 

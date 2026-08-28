@@ -6,13 +6,50 @@ import 'package:showra_mobile/login_defaults.dart';
 import 'package:showra_mobile/prototype_screens.dart';
 import 'package:showra_mobile/root_screens.dart';
 import 'package:showra_mobile/screens.dart';
+import 'package:showra_mobile/showra_api.dart';
 import 'package:showra_mobile/theme.dart';
 
 void main() {
   test('release login defaults are empty without injected credentials', () {
-    final defaults = loginDefaults(debug: false);
+    final defaults = loginDefaults(debug: false, release: true);
     expect(defaults.email, isEmpty);
     expect(defaults.password, isEmpty);
+  });
+
+  test('production web does not use the local debug fallback', () {
+    final defaults = loginDefaults(debug: true, release: true);
+    expect(defaults.email, isEmpty);
+    expect(defaults.password, isEmpty);
+  });
+
+  test('production web accepts explicitly injected demo credentials', () {
+    final defaults = loginDefaults(
+      debug: false,
+      release: true,
+      injectedEmail: 'factory@example.com',
+      injectedPassword: 'factory-password',
+    );
+    expect(defaults.email, 'factory@example.com');
+    expect(defaults.password, 'factory-password');
+  });
+
+  test('production web requires an HTTPS API', () {
+    expect(
+      validateApiConfiguration(
+        baseUrl: 'http://showra-api.example/api/v1',
+        web: true,
+        release: true,
+      ),
+      isNotNull,
+    );
+    expect(
+      validateApiConfiguration(
+        baseUrl: 'https://showra-api.example/api/v1',
+        web: true,
+        release: true,
+      ),
+      isNull,
+    );
   });
 
   testWidgets('renders the real login form', (tester) async {
@@ -24,9 +61,7 @@ void main() {
     expect(find.text('测试工厂'), findsOneWidget);
   });
 
-  testWidgets('test factory button fills credentials without logging in', (
-    tester,
-  ) async {
+  testWidgets('demo credentials prefill without logging in', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: PrototypeLoginScreen(
@@ -38,17 +73,11 @@ void main() {
       ),
     );
 
-    final fieldsBefore = tester.widgetList<TextField>(find.byType(TextField));
-    expect(fieldsBefore.elementAt(0).controller?.text, isEmpty);
-    expect(fieldsBefore.elementAt(1).controller?.text, isEmpty);
-
-    await tester.tap(find.byKey(const Key('test-factory-button')));
-    await tester.pump();
-
-    final fieldsAfter = tester.widgetList<TextField>(find.byType(TextField));
-    expect(fieldsAfter.elementAt(0).controller?.text, 'factory@example.com');
-    expect(fieldsAfter.elementAt(1).controller?.text, 'factory-password');
+    final fields = tester.widgetList<TextField>(find.byType(TextField));
+    expect(fields.elementAt(0).controller?.text, 'factory@example.com');
+    expect(fields.elementAt(1).controller?.text, 'factory-password');
     expect(find.text('已填入测试工厂账号'), findsOneWidget);
+    expect(find.text('登录'), findsOneWidget);
   });
 
   testWidgets('fast intake is the default and adapts to small screens', (

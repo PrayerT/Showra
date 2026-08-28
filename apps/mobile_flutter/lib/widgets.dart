@@ -205,9 +205,9 @@ class _MobileBottomNavState extends State<MobileBottomNav> {
                       ShowraMotion.standard,
                     ),
                     curve: ShowraMotion.enterCurve,
-                    alignment: Alignment(selectedIndex - 1, 0),
+                    alignment: Alignment((selectedIndex * 2 - 3) / 3, 0),
                     child: FractionallySizedBox(
-                      widthFactor: 1 / 3,
+                      widthFactor: 1 / 4,
                       heightFactor: 1,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -254,9 +254,16 @@ class _MobileBottomNavState extends State<MobileBottomNav> {
                       _item(context, Icons.tune, '任务', 1, AppRoutes.tasks),
                       _item(
                         context,
+                        Icons.inventory_2_outlined,
+                        '商品',
+                        2,
+                        AppRoutes.products,
+                      ),
+                      _item(
+                        context,
                         Icons.person_outline,
                         '我的',
-                        2,
+                        3,
                         AppRoutes.profile,
                       ),
                     ],

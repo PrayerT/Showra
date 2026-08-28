@@ -3,20 +3,25 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:app_links/app_links.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'capture_audio.dart';
 import 'navigation.dart';
 import 'login_defaults.dart';
+import 'product_edit_screen.dart';
+import 'registration_flow.dart';
 import 'showra_api.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'wms_screen.dart';
 
 const _dark = Color(0xFF0F172A);
 const _darkPanel = Color(0xFF111C32);
@@ -165,8 +170,10 @@ class PrototypeLoginScreen extends StatefulWidget {
 }
 
 class _PrototypeLoginScreenState extends State<PrototypeLoginScreen> {
+  final AppLinks _appLinks = AppLinks();
   final email = TextEditingController();
   final password = TextEditingController();
+  StreamSubscription<Uri>? _registrationLinks;
   String? selectedId;
   String testFactoryStatus = '';
   bool showLogin = showraState.accessToken == null;
@@ -174,7 +181,19 @@ class _PrototypeLoginScreenState extends State<PrototypeLoginScreen> {
   @override
   void initState() {
     super.initState();
+    _registrationLinks = _appLinks.uriLinkStream.listen(
+      _handleRegistrationReturn,
+    );
     selectedId = showraState.organizationId;
+    if (showLogin) {
+      final credentials = widget.testFactoryCredentials ?? loginDefaults();
+      if (credentials.email.isNotEmpty && credentials.password.isNotEmpty) {
+        email.text = credentials.email;
+        password.text = credentials.password;
+        testFactoryStatus = '已填入测试工厂账号';
+      }
+    }
+    _handleRegistrationReturn(Uri.base);
     if (!showLogin && showraState.organizations.isNotEmpty) {
       selectedId ??= showraState.organizations.first['id']?.toString();
     }
@@ -182,9 +201,39 @@ class _PrototypeLoginScreenState extends State<PrototypeLoginScreen> {
 
   @override
   void dispose() {
+    _registrationLinks?.cancel();
     email.dispose();
     password.dispose();
     super.dispose();
+  }
+
+  void _handleRegistrationReturn(Uri uri) {
+    final registeredEmail = registrationEmailFromUri(uri);
+    if (registeredEmail == null) return;
+    void apply() {
+      if (registeredEmail.isNotEmpty) email.text = registeredEmail;
+      showLogin = true;
+      testFactoryStatus = '统一账号已创建，请使用刚设置的密码登录';
+    }
+
+    if (mounted) {
+      setState(apply);
+    } else {
+      apply();
+    }
+  }
+
+  Future<void> _openRegistration() async {
+    final launched = await launchUrl(
+      unifiedRegistrationUri(isWeb: kIsWeb),
+      mode: kIsWeb
+          ? LaunchMode.platformDefault
+          : LaunchMode.externalApplication,
+      webOnlyWindowName: kIsWeb ? '_self' : null,
+    );
+    if (!launched && mounted) {
+      setState(() => testFactoryStatus = '无法打开注册页面，请稍后重试');
+    }
   }
 
   Future<void> _login() async {
@@ -334,6 +383,12 @@ class _PrototypeLoginScreenState extends State<PrototypeLoginScreen> {
       FilledButton(
         onPressed: showraState.busy ? null : _login,
         child: Text(showraState.busy ? '正在登录…' : '登录'),
+      ),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: showraState.busy ? null : _openRegistration,
+        icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+        label: const Text('创建统一账号'),
       ),
       const SizedBox(height: 10),
       OutlinedButton.icon(
@@ -1034,7 +1089,7 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
   bool playing = false;
   int recordSeconds = 0;
   double recordStartY = 0;
-  String? audioPath;
+  Uint8List? audioBytes;
   Timer? recordTimer;
   StreamSubscription<void>? playerComplete;
   StreamSubscription<Uint8List>? audioSubscription;
@@ -1232,7 +1287,7 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
     setState(() {
       photo = null;
       photoBytes = null;
-      audioPath = null;
+      audioBytes = null;
       playing = false;
       recordSeconds = 0;
       liveTranscript = '';
@@ -1240,7 +1295,7 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
   }
 
   Future<void> _startRecording(PointerDownEvent event) async {
-    if (recording || audioPath != null) return;
+    if (recording || audioBytes != null) return;
     await asr?.sink.close();
     asr = null;
     if (!await recorder.hasPermission()) {
@@ -1252,9 +1307,6 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
       return;
     }
     try {
-      final temp = await getTemporaryDirectory();
-      final path =
-          '${temp.path}/showra-voice-${DateTime.now().millisecondsSinceEpoch}.wav';
       recordedAudio.clear();
       final stream = await recorder.startStream(
         const RecordConfig(
@@ -1263,7 +1315,6 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
           numChannels: 1,
         ),
       );
-      audioPath = path;
       audioSubscription = stream.listen((chunk) {
         recordedAudio.add(chunk);
         asr?.sink.add(chunk);
@@ -1306,14 +1357,9 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
     audioSubscription = null;
     asr?.sink.add(jsonEncode({'type': 'stop'}));
     final shouldCancel = cancel ?? cancelArmed;
-    final path = audioPath;
-    if (!shouldCancel && path != null && recordedAudio.length > 0) {
-      final wav = _pcm16ToWav(recordedAudio.takeBytes(), sampleRate: 16000);
-      await XFile.fromData(
-        wav,
-        name: '现场语音.wav',
-        mimeType: 'audio/wav',
-      ).saveTo(path);
+    Uint8List? completedAudio;
+    if (!shouldCancel && recordedAudio.length > 0) {
+      completedAudio = pcm16ToWav(recordedAudio.takeBytes(), sampleRate: 16000);
     } else {
       recordedAudio.clear();
     }
@@ -1322,7 +1368,7 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
     setState(() {
       recording = false;
       cancelArmed = false;
-      audioPath = shouldCancel ? null : path;
+      audioBytes = completedAudio;
       if (shouldCancel) {
         recordSeconds = 0;
         liveTranscript = '';
@@ -1332,14 +1378,15 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
 
   Future<void> _connectRealtimeAsr() async {
     final target = intakeSession;
-    if (target == null || showraState.accessToken == null) return;
+    if (target == null) return;
     try {
       final sessionId = await target;
+      final ticket = await showraState.createRealtimeAsrTicket(sessionId);
       final wsBase = apiBase
           .replaceFirst(RegExp(r'^http'), 'ws')
           .replaceFirst('/api/v1', '');
       final uri = Uri.parse(
-        '$wsBase/ws/v1/capture-sessions/$sessionId/asr?token=${Uri.encodeQueryComponent(showraState.accessToken!)}&organization_id=${showraState.organizationId}',
+        '$wsBase/ws/v1/capture-sessions/$sessionId/asr?ticket=${Uri.encodeQueryComponent(ticket)}',
       );
       final channel = WebSocketChannel.connect(uri);
       await channel.ready;
@@ -1369,13 +1416,13 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
   }
 
   Future<void> _togglePlayback() async {
-    final path = audioPath;
-    if (path == null) return;
+    final bytes = audioBytes;
+    if (bytes == null) return;
     if (playing) {
       await player.pause();
       setState(() => playing = false);
     } else {
-      await player.play(DeviceFileSource(path));
+      await player.play(BytesSource(bytes));
       setState(() => playing = true);
     }
   }
@@ -1404,7 +1451,7 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
     await player.stop();
     if (mounted) {
       setState(() {
-        audioPath = null;
+        audioBytes = null;
         playing = false;
         recordSeconds = 0;
         liveTranscript = '';
@@ -1412,38 +1459,56 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
     }
   }
 
-  void _submitFast() {
+  Future<void> _submitFast() async {
     final currentPhoto = photo;
-    if (currentPhoto == null) return;
-    final audio = audioPath == null
+    if (currentPhoto == null || savingQualityPhoto) return;
+    final audio = audioBytes == null
         ? null
-        : XFile(audioPath!, name: '现场语音.wav', mimeType: 'audio/wav');
+        : XFile.fromData(audioBytes!, name: '现场语音.wav', mimeType: 'audio/wav');
     final targetSession =
         intakeSession ?? showraState.createDetachedSession('FAST');
-    showraState.beginFastIntake(targetSession, currentPhoto, audio: audio);
-    intakeSession = showraState.createDetachedSession('FAST');
-    HapticFeedback.mediumImpact();
-    setState(() {
-      photo = null;
-      photoBytes = null;
-      audioPath = null;
-      playing = false;
-      recordSeconds = 0;
-      liveTranscript = '';
-    });
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('已加入入库队列'),
-          duration: Duration(milliseconds: 900),
-        ),
+    setState(() => savingQualityPhoto = true);
+    try {
+      await showraState.beginFastIntake(
+        targetSession,
+        currentPhoto,
+        audio: audio,
       );
+      intakeSession = showraState.createDetachedSession('FAST');
+      HapticFeedback.mediumImpact();
+      if (!mounted) return;
+      setState(() {
+        photo = null;
+        photoBytes = null;
+        audioBytes = null;
+        playing = false;
+        recordSeconds = 0;
+        liveTranscript = '';
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('已安全保存到入库队列'),
+            duration: Duration(milliseconds: 900),
+          ),
+        );
+    } catch (exception) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('暂存失败：$exception')));
+      }
+    } finally {
+      if (mounted) setState(() => savingQualityPhoto = false);
+    }
   }
 
-  void _submitFastAndExit() {
-    _submitFast();
-    switchPrimaryDestination(context, AppRoutes.home);
+  Future<void> _submitFastAndExit() async {
+    await _submitFast();
+    if (mounted && photo == null) {
+      switchPrimaryDestination(context, AppRoutes.home);
+    }
   }
 
   Future<void> _saveQualityPhoto() async {
@@ -1457,9 +1522,9 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
         subjectX: .5,
         subjectY: .5,
       );
-      if (audioPath != null) {
+      if (audioBytes != null) {
         await showraState.uploadMedia(
-          XFile(audioPath!, name: '现场语音.wav', mimeType: 'audio/wav'),
+          XFile.fromData(audioBytes!, name: '现场语音.wav', mimeType: 'audio/wav'),
           mediaType: 'AUDIO',
         );
       }
@@ -1476,7 +1541,7 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
           qualityAngle++;
           photo = null;
           photoBytes = null;
-          audioPath = null;
+          audioBytes = null;
           playing = false;
           recordSeconds = 0;
           liveTranscript = '';
@@ -1802,7 +1867,7 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
         ShowraMotionSwitcher(
           child: KeyedSubtree(
             key: ValueKey(
-              recording || audioPath == null ? 'record' : 'recorded',
+              recording || audioBytes == null ? 'record' : 'recorded',
             ),
             child: _voiceControl(),
           ),
@@ -1837,7 +1902,7 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
         ),
         if (isFast)
           TextButton(
-            onPressed: _submitFastAndExit,
+            onPressed: savingQualityPhoto ? null : _submitFastAndExit,
             child: const Text(
               '入库后返回首页',
               style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 10),
@@ -1848,7 +1913,7 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
   );
 
   Widget _voiceControl() {
-    if (audioPath != null && !recording) {
+    if (audioBytes != null && !recording) {
       return Container(
         height: 54,
         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -2035,31 +2100,6 @@ class _PrototypeCaptureScreenState extends State<PrototypeCaptureScreen>
 
   static String _duration(int seconds) =>
       '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
-
-  static Uint8List _pcm16ToWav(Uint8List pcm, {required int sampleRate}) {
-    final bytes = ByteData(44 + pcm.length);
-    void ascii(int offset, String value) {
-      for (var i = 0; i < value.length; i++) {
-        bytes.setUint8(offset + i, value.codeUnitAt(i));
-      }
-    }
-
-    ascii(0, 'RIFF');
-    bytes.setUint32(4, 36 + pcm.length, Endian.little);
-    ascii(8, 'WAVE');
-    ascii(12, 'fmt ');
-    bytes.setUint32(16, 16, Endian.little);
-    bytes.setUint16(20, 1, Endian.little);
-    bytes.setUint16(22, 1, Endian.little);
-    bytes.setUint32(24, sampleRate, Endian.little);
-    bytes.setUint32(28, sampleRate * 2, Endian.little);
-    bytes.setUint16(32, 2, Endian.little);
-    bytes.setUint16(34, 16, Endian.little);
-    ascii(36, 'data');
-    bytes.setUint32(40, pcm.length, Endian.little);
-    bytes.buffer.asUint8List(44).setAll(0, pcm);
-    return bytes.buffer.asUint8List();
-  }
 }
 
 class _Waveform extends StatelessWidget {
@@ -2382,6 +2422,7 @@ class PrototypeProductDetailScreen extends StatefulWidget {
 
 class _PrototypeProductDetailScreenState
     extends State<PrototypeProductDetailScreen> {
+  final picker = ImagePicker();
   bool loading = true;
   String error = '';
 
@@ -2401,6 +2442,68 @@ class _PrototypeProductDetailScreenState
     }
   }
 
+  Future<void> _openEdit() async {
+    final product = showraState.currentProduct;
+    if (product == null) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ProductEditScreen(product: product),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  void _openWms() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const WmsScreen()),
+    );
+  }
+
+  Future<void> _pickProductImage() async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('拍照补录'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('从相册选择'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    await _uploadProductImage(source);
+  }
+
+  Future<void> _uploadProductImage(ImageSource source) async {
+    final productId = showraState.currentProduct?['id']?.toString();
+    if (productId == null || productId.isEmpty) return;
+    try {
+      final file = await picker.pickImage(source: source, imageQuality: 92);
+      if (file == null || !mounted) return;
+      await showraState.uploadProductImage(productId, file);
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('照片已补录')));
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = '补录照片失败：$e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = showraState.currentSession ?? const <String, dynamic>{};
@@ -2409,8 +2512,12 @@ class _PrototypeProductDetailScreenState
     final assets = List<Map<String, dynamic>>.from(
       product['assets'] ?? const [],
     );
+    final productImageMedia = _originalImageAssets(assets);
+    final imageMedia = productImageMedia.isNotEmpty
+        ? productImageMedia
+        : _imageMedia(media);
     final imageAssets = _imageAssetsByType(assets);
-    final gallery = _galleryImages(media, session, imageAssets);
+    final gallery = _galleryImages(imageMedia, session, imageAssets);
     final name = _factValue(product['name'], '待识别商品');
     final status =
         product['status']?.toString() ??
@@ -2443,9 +2550,9 @@ class _PrototypeProductDetailScreenState
                           ),
                         ),
                         _CircleAction(
-                          icon: Icons.more_horiz,
-                          tooltip: '更多操作',
-                          onPressed: () {},
+                          icon: Icons.edit_outlined,
+                          tooltip: '编辑商品',
+                          onPressed: _openEdit,
                         ),
                       ],
                     ),
@@ -2509,9 +2616,11 @@ class _PrototypeProductDetailScreenState
                           ),
                         ),
                         const SizedBox(height: 14),
-                        const Text(
-                          '产品图片',
-                          style: TextStyle(
+                        Text(
+                          imageMedia.isEmpty
+                              ? '产品图片'
+                              : '产品图片 · ${imageMedia.length} 张原图',
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                           ),
@@ -2519,36 +2628,22 @@ class _PrototypeProductDetailScreenState
                         const SizedBox(height: 8),
                         SizedBox(
                           height: 126,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: _mainImageTile(
-                                  media,
-                                  session,
-                                  onTap: _galleryTap(gallery, '原图'),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _productImageSlot(
-                                  asset: imageAssets['WHITE_BACKGROUND'],
-                                  label: '白底图',
-                                  icon: Icons.image_outlined,
-                                  onTap: _galleryTap(gallery, '白底图'),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _productImageSlot(
-                                  asset: imageAssets['SCENE_IMAGE'],
-                                  label: '场景图',
-                                  icon: Icons.auto_awesome_outlined,
-                                  green: true,
-                                  onTap: _galleryTap(gallery, '场景图'),
-                                ),
-                              ),
-                            ],
+                          child: _imageGalleryStrip(
+                            imageMedia: imageMedia,
+                            session: session,
+                            gallery: gallery,
+                            whiteAsset: imageAssets['WHITE_BACKGROUND'],
+                            sceneAsset: imageAssets['SCENE_IMAGE'],
                           ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: _pickProductImage,
+                          icon: const Icon(
+                            Icons.add_a_photo_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('补录照片'),
                         ),
                         const SizedBox(height: 14),
                         Container(
@@ -2597,6 +2692,12 @@ class _PrototypeProductDetailScreenState
                           ),
                         ],
                         const SizedBox(height: 14),
+                        OutlinedButton.icon(
+                          onPressed: _openWms,
+                          icon: const Icon(Icons.warehouse_outlined, size: 18),
+                          label: const Text('库存 / 库位'),
+                        ),
+                        const SizedBox(height: 10),
                         FilledButton.icon(
                           onPressed: () async {
                             await showraState.createSession('FAST');
@@ -2616,40 +2717,81 @@ class _PrototypeProductDetailScreenState
     );
   }
 
-  Widget _mainImageTile(
-    List<Map<String, dynamic>> media,
-    Map<String, dynamic> session, {
+  Widget _imageGalleryStrip({
+    required List<Map<String, dynamic>> imageMedia,
+    required Map<String, dynamic> session,
+    required List<_GalleryImage> gallery,
+    required Map<String, dynamic>? whiteAsset,
+    required Map<String, dynamic>? sceneAsset,
+  }) {
+    final originalCount = imageMedia.length;
+    final whiteIndex = originalCount;
+    final sceneIndex = originalCount + (whiteAsset != null ? 1 : 0);
+    return ListView.separated(
+      scrollDirection: Axis.horizontal,
+      itemCount: originalCount + 2,
+      separatorBuilder: (_, __) => const SizedBox(width: 8),
+      itemBuilder: (_, index) {
+        if (index < originalCount) {
+          final item = imageMedia[index];
+          return SizedBox(
+            width: 112,
+            child: _originalImageTile(
+              item: item,
+              session: session,
+              onTap: _galleryTap(gallery, index),
+            ),
+          );
+        }
+        if (index == whiteIndex) {
+          return SizedBox(
+            width: 112,
+            child: _productImageSlot(
+              asset: whiteAsset,
+              label: '白底图',
+              icon: Icons.image_outlined,
+              onTap: whiteAsset == null
+                  ? null
+                  : _galleryTap(gallery, whiteIndex),
+            ),
+          );
+        }
+        return SizedBox(
+          width: 112,
+          child: _productImageSlot(
+            asset: sceneAsset,
+            label: '场景图',
+            icon: Icons.auto_awesome_outlined,
+            green: true,
+            onTap: sceneAsset == null ? null : _galleryTap(gallery, sceneIndex),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _originalImageTile({
+    required Map<String, dynamic> item,
+    required Map<String, dynamic> session,
     VoidCallback? onTap,
   }) {
-    Map<String, dynamic>? image;
-    for (final item in media) {
-      if (item['media_type'] == 'IMAGE' && item['upload_completed'] == true) {
-        image = item;
-        break;
-      }
-    }
+    final label = _originalImageLabel(item);
     final content = ClipRRect(
       borderRadius: BorderRadius.circular(9),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (image == null)
-            _imageFallback(Icons.image_outlined, '原图')
-          else
-            _AuthenticatedImage(
-              url: showraState.captureMediaUrl(
-                image['id'].toString(),
-                sessionId: session['id']?.toString(),
-              ),
-              fallback: _imageFallback(Icons.broken_image_outlined, '原图暂不可用'),
-            ),
-          const Positioned(left: 6, bottom: 6, child: _ImageBadge('原图')),
+          _AuthenticatedImage(
+            url: _imageUrl(item, session),
+            fallback: _imageFallback(Icons.broken_image_outlined, '$label暂不可用'),
+          ),
+          Positioned(left: 6, bottom: 6, child: _ImageBadge(label)),
           if (onTap != null)
             const Positioned(right: 6, top: 6, child: _OpenImageBadge()),
         ],
       ),
     );
-    return _tappableImage(content, '原图', onTap);
+    return _tappableImage(content, label, onTap);
   }
 
   Widget _productImageSlot({
@@ -2702,9 +2844,8 @@ class _PrototypeProductDetailScreenState
     );
   }
 
-  VoidCallback? _galleryTap(List<_GalleryImage> gallery, String label) {
-    final index = gallery.indexWhere((image) => image.label == label);
-    if (index < 0) return null;
+  VoidCallback? _galleryTap(List<_GalleryImage> gallery, int index) {
+    if (index < 0 || index >= gallery.length) return null;
     return () {
       HapticFeedback.lightImpact();
       Navigator.of(context).push(
@@ -2717,24 +2858,18 @@ class _PrototypeProductDetailScreenState
   }
 
   static List<_GalleryImage> _galleryImages(
-    List<Map<String, dynamic>> media,
+    List<Map<String, dynamic>> imageMedia,
     Map<String, dynamic> session,
     Map<String, Map<String, dynamic>> assets,
   ) {
     final result = <_GalleryImage>[];
-    for (final item in media) {
-      if (item['media_type'] == 'IMAGE' && item['upload_completed'] == true) {
-        result.add(
-          _GalleryImage(
-            label: '原图',
-            url: showraState.captureMediaUrl(
-              item['id'].toString(),
-              sessionId: session['id']?.toString(),
-            ),
-          ),
-        );
-        break;
-      }
+    for (final item in imageMedia) {
+      result.add(
+        _GalleryImage(
+          label: _originalImageLabel(item),
+          url: _imageUrl(item, session),
+        ),
+      );
     }
     final white = assets['WHITE_BACKGROUND'];
     if (white != null) {
@@ -2755,6 +2890,62 @@ class _PrototypeProductDetailScreenState
       );
     }
     return result;
+  }
+
+  static List<Map<String, dynamic>> _imageMedia(
+    List<Map<String, dynamic>> media,
+  ) => media
+      .where(
+        (item) =>
+            item['media_type'] == 'IMAGE' && item['upload_completed'] == true,
+      )
+      .toList();
+
+  static List<Map<String, dynamic>> _originalImageAssets(
+    List<Map<String, dynamic>> assets,
+  ) {
+    final result = <Map<String, dynamic>>[];
+    for (final asset in assets) {
+      if (asset['type'] == 'ORIGINAL_IMAGE' && asset['qa_status'] != 'FAILED') {
+        result.add({
+          'id': asset['id'],
+          'media_type': 'IMAGE',
+          'upload_completed': true,
+          'asset_url': true,
+          'review_metadata': asset['review_metadata'],
+        });
+      }
+    }
+    return result;
+  }
+
+  static String _imageUrl(
+    Map<String, dynamic> item,
+    Map<String, dynamic> session,
+  ) {
+    final id = item['id'].toString();
+    return item['asset_url'] == true
+        ? showraState.assetUrl(id)
+        : showraState.captureMediaUrl(id, sessionId: session['id']?.toString());
+  }
+
+  static String _originalImageLabel(Map<String, dynamic> item) {
+    final metadata = Map<String, dynamic>.from(
+      item['metadata'] ?? item['review_metadata'] ?? const {},
+    );
+    final raw = (metadata['capture_angle'] ?? '').toString().trim();
+    const labels = {
+      'MAIN': '主图',
+      'FRONT': '正面',
+      'LEFT': '左侧',
+      'RIGHT': '右侧',
+      'BACK': '背面',
+      'NAMEPLATE': '铭牌',
+      'DETAIL': '细节',
+      'PACKAGING': '包装',
+    };
+    final normalized = raw.toUpperCase();
+    return labels[normalized] ?? (raw.isEmpty ? '原图' : raw);
   }
 
   Widget _imageFallback(IconData icon, String label) => ColoredBox(

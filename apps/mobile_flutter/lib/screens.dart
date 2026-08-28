@@ -944,11 +944,14 @@ class _CaptureWorkspaceScreenState extends State<CaptureWorkspaceScreen>
       return;
     }
     try {
+      final sessionId = showraState.currentSessionId;
+      if (sessionId == null) throw ApiException('当前采集会话不存在。');
+      final ticket = await showraState.createRealtimeAsrTicket(sessionId);
       final wsBase = apiBase
           .replaceFirst(RegExp(r'^http'), 'ws')
           .replaceFirst('/api/v1', '');
       final uri = Uri.parse(
-        '$wsBase/ws/v1/capture-sessions/${showraState.currentSessionId}/asr?token=${Uri.encodeQueryComponent(showraState.accessToken!)}&organization_id=${showraState.organizationId}',
+        '$wsBase/ws/v1/capture-sessions/$sessionId/asr?ticket=${Uri.encodeQueryComponent(ticket)}',
       );
       asr = WebSocketChannel.connect(uri);
       await asr!.ready;

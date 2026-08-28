@@ -10,6 +10,7 @@ abstract final class AppRoutes {
   static const confirm = '/confirm';
   static const processing = '/processing';
   static const session = '/session';
+  static const products = '/products';
 }
 
 void switchPrimaryDestination(BuildContext context, String route) {

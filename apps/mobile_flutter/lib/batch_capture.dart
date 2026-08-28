@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:audioplayers/audioplayers.dart';
@@ -9,9 +10,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as image_lib;
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+import 'capture_audio.dart';
 import 'navigation.dart';
 import 'showra_api.dart';
 import 'theme.dart';
@@ -164,7 +165,7 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
   Uint8List? photoBytes;
   Size imageSize = const Size(1, 1);
   final List<BatchBox> boxes = [];
-  final Map<String, String> audioPaths = {};
+  final Map<String, Uint8List> audioBytes = {};
   final Map<String, int> audioSeconds = {};
   final Map<String, String> groupSessions = {};
   final Set<String> completedGroups = {};
@@ -187,7 +188,10 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
   String groupingNotice = '';
   String cameraError = '';
   Timer? recordTimer;
+  Timer? webLiveFrameTimer;
   StreamSubscription<void>? playerComplete;
+  StreamSubscription<Uint8List>? audioSubscription;
+  final BytesBuilder recordedAudio = BytesBuilder(copy: false);
   int liveRevision = 0;
   int consecutiveEmptyLiveResults = 0;
   DateTime? lastLiveFrameAt;
@@ -214,7 +218,9 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     recordTimer?.cancel();
+    webLiveFrameTimer?.cancel();
     playerComplete?.cancel();
+    audioSubscription?.cancel();
     recorder.dispose();
     player.dispose();
     camera?.dispose();
@@ -226,6 +232,8 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
     final current = camera;
     if (current == null || !current.value.isInitialized) return;
     if (state == AppLifecycleState.inactive) {
+      webLiveFrameTimer?.cancel();
+      webLiveFrameTimer = null;
       liveRevision++;
       liveScanning = false;
       camera = null;
@@ -293,13 +301,24 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
 
   Future<void> _startLiveScanning() async {
     final controller = camera;
-    if (controller == null ||
-        !controller.value.isInitialized ||
-        controller.value.isStreamingImages) {
+    if (controller == null || !controller.value.isInitialized) {
       return;
     }
     lastLiveFrameAt = null;
     consecutiveEmptyLiveResults = 0;
+    if (kIsWeb) {
+      webLiveFrameTimer?.cancel();
+      webLiveFrameTimer = Timer.periodic(const Duration(milliseconds: 1100), (
+        _,
+      ) {
+        if (!liveScanning && photo == null) {
+          unawaited(_scanWebLiveFrame());
+        }
+      });
+      unawaited(_scanWebLiveFrame());
+      return;
+    }
+    if (controller.value.isStreamingImages) return;
     await controller.startImageStream((frame) {
       final now = DateTime.now();
       if (photo != null ||
@@ -312,6 +331,45 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
       lastLiveFrameAt = now;
       unawaited(_scanLiveFrame(frame));
     });
+  }
+
+  Future<void> _scanWebLiveFrame() async {
+    final controller = camera;
+    if (!kIsWeb ||
+        photo != null ||
+        liveScanning ||
+        controller == null ||
+        !controller.value.isInitialized ||
+        controller.value.isTakingPicture) {
+      return;
+    }
+    final revision = liveRevision;
+    liveScanning = true;
+    try {
+      // camera_web currently has no startImageStream implementation, but its
+      // supported takePicture path snapshots the active browser MediaStream.
+      // Sampling that preview keeps the Web flow live without sending a full
+      // video stream or introducing a second camera lifecycle.
+      final frame = await controller.takePicture();
+      final bytes = await frame.readAsBytes();
+      final size = await _decodeImageSize(bytes);
+      final result = await showraState.localizeBatchPhoto(
+        XFile.fromData(
+          bytes,
+          name: 'showra-web-live-${DateTime.now().microsecondsSinceEpoch}.jpg',
+          mimeType: 'image/jpeg',
+        ),
+        autoMerge: false,
+      );
+      if (!mounted || photo != null || revision != liveRevision) return;
+      _applyLiveLocalizationResult(result, size: size);
+    } catch (exception) {
+      if (!mounted || photo != null || revision != liveRevision) return;
+      debugPrint('Silent Web live localization skipped: $exception');
+    } finally {
+      liveScanning = false;
+      lastLiveFrameAt = DateTime.now();
+    }
   }
 
   Future<void> _scanLiveFrame(CameraImage cameraFrame) async {
@@ -359,34 +417,7 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
         autoMerge: false,
       );
       if (!mounted || photo != null || revision != liveRevision) return;
-      final detected = List<Map<String, dynamic>>.from(
-        result['objects'] ?? const [],
-      );
-      final nextBoxes = detected.map(BatchBox.fromJson).toList();
-      if (nextBoxes.isEmpty) {
-        consecutiveEmptyLiveResults++;
-        // One blurred or transitional frame must not make every overlay
-        // disappear. Clear only after two consecutive empty model results.
-        if (boxes.isNotEmpty && consecutiveEmptyLiveResults < 2) return;
-      } else {
-        consecutiveEmptyLiveResults = 0;
-      }
-      final selectedId = selectedObject;
-      setState(() {
-        imageSize = size;
-        boxes
-          ..clear()
-          ..addAll(nextBoxes);
-        final selected = boxes.where((item) => item.objectId == selectedId);
-        final active = selected.isNotEmpty
-            ? selected.first
-            : boxes.isEmpty
-            ? null
-            : boxes.first;
-        selectedObject = active?.objectId;
-        selectedGroup = active?.groupId;
-        error = '';
-      });
+      _applyLiveLocalizationResult(result, size: size);
     } catch (exception) {
       if (!mounted || photo != null || revision != liveRevision) return;
       // Live-frame failures are silent by design. A later frame retries, while
@@ -396,6 +427,40 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
       liveScanning = false;
       lastLiveFrameAt = DateTime.now();
     }
+  }
+
+  void _applyLiveLocalizationResult(
+    Map<String, dynamic> result, {
+    required Size size,
+  }) {
+    final detected = List<Map<String, dynamic>>.from(
+      result['objects'] ?? const [],
+    );
+    final nextBoxes = detected.map(BatchBox.fromJson).toList();
+    if (nextBoxes.isEmpty) {
+      consecutiveEmptyLiveResults++;
+      // One blurred or transitional frame must not make every overlay
+      // disappear. Clear only after two consecutive empty model results.
+      if (boxes.isNotEmpty && consecutiveEmptyLiveResults < 2) return;
+    } else {
+      consecutiveEmptyLiveResults = 0;
+    }
+    final selectedId = selectedObject;
+    setState(() {
+      imageSize = size;
+      boxes
+        ..clear()
+        ..addAll(nextBoxes);
+      final selected = boxes.where((item) => item.objectId == selectedId);
+      final active = selected.isNotEmpty
+          ? selected.first
+          : boxes.isEmpty
+          ? null
+          : boxes.first;
+      selectedObject = active?.objectId;
+      selectedGroup = active?.groupId;
+      error = '';
+    });
   }
 
   Future<Size> _decodeImageSize(Uint8List bytes) async {
@@ -435,7 +500,7 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
     try {
       await _stopLiveScanning();
       final file = await controller.takePicture();
-      await _freezePhoto(file, keepLiveBoxes: true);
+      await _freezePhoto(file, keepLiveBoxes: !kIsWeb);
     } on CameraException catch (exception) {
       if (!mounted) return;
       setState(() {
@@ -446,6 +511,8 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
   }
 
   Future<void> _stopLiveScanning() async {
+    webLiveFrameTimer?.cancel();
+    webLiveFrameTimer = null;
     liveRevision++;
     liveScanning = false;
     final controller = camera;
@@ -586,7 +653,7 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
       photo = null;
       photoBytes = null;
       boxes.clear();
-      audioPaths.clear();
+      audioBytes.clear();
       audioSeconds.clear();
       groupSessions.clear();
       completedGroups.clear();
@@ -649,18 +716,18 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
 
   void _mergeIntoSelected(String sourceGroup) {
     final target = selectedGroup!;
-    if (audioPaths[target] != null && audioPaths[sourceGroup] != null) {
+    if (audioBytes[target] != null && audioBytes[sourceGroup] != null) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('两组都有语音，请先删除其中一条再合并。')));
       return;
     }
     _invalidateAutomaticGrouping();
-    if (audioPaths[target] == null && audioPaths[sourceGroup] != null) {
-      audioPaths[target] = audioPaths[sourceGroup]!;
+    if (audioBytes[target] == null && audioBytes[sourceGroup] != null) {
+      audioBytes[target] = audioBytes[sourceGroup]!;
       audioSeconds[target] = audioSeconds[sourceGroup] ?? 0;
     }
-    audioPaths.remove(sourceGroup);
+    audioBytes.remove(sourceGroup);
     audioSeconds.remove(sourceGroup);
     for (final box in boxes.where((item) => item.groupId == sourceGroup)) {
       box.groupId = target;
@@ -699,12 +766,12 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
     _invalidateAutomaticGrouping();
     final removed = boxes.firstWhere((item) => item.objectId == objectId);
     final oldGroup = removed.groupId;
-    final removedAudio = audioPaths[oldGroup];
+    final removedAudio = audioBytes[oldGroup];
     final removedAudioSeconds = audioSeconds[oldGroup];
     setState(() {
       boxes.remove(removed);
       if (membersOf(oldGroup).isEmpty) {
-        audioPaths.remove(oldGroup);
+        audioBytes.remove(oldGroup);
         audioSeconds.remove(oldGroup);
       }
       if (boxes.isEmpty) {
@@ -723,7 +790,7 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
           label: '撤销',
           onPressed: () => setState(() {
             boxes.add(removed);
-            if (removedAudio != null) audioPaths[oldGroup] = removedAudio;
+            if (removedAudio != null) audioBytes[oldGroup] = removedAudio;
             if (removedAudioSeconds != null) {
               audioSeconds[oldGroup] = removedAudioSeconds;
             }
@@ -751,17 +818,15 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
       return;
     }
     _invalidateAutomaticGrouping();
-    final temp = await getTemporaryDirectory();
-    final path =
-        '${temp.path}/showra-batch-$group-${DateTime.now().millisecondsSinceEpoch}.wav';
-    await recorder.start(
+    recordedAudio.clear();
+    final stream = await recorder.startStream(
       const RecordConfig(
-        encoder: AudioEncoder.wav,
+        encoder: AudioEncoder.pcm16bits,
         sampleRate: 16000,
         numChannels: 1,
       ),
-      path: path,
     );
+    audioSubscription = stream.listen(recordedAudio.add);
     setState(() {
       recording = true;
       recordingGroup = group;
@@ -774,11 +839,18 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
 
   Future<void> _stopRecording({bool cancel = false}) async {
     recordTimer?.cancel();
-    final path = await recorder.stop();
+    await recorder.stop();
+    await audioSubscription?.cancel();
+    audioSubscription = null;
     final group = recordingGroup;
-    if (!cancel && path != null && group != null) {
-      audioPaths[group] = path;
+    if (!cancel && recordedAudio.length > 0 && group != null) {
+      audioBytes[group] = pcm16ToWav(
+        recordedAudio.takeBytes(),
+        sampleRate: 16000,
+      );
       audioSeconds[group] = currentRecordSeconds;
+    } else {
+      recordedAudio.clear();
     }
     if (mounted) {
       setState(() {
@@ -790,12 +862,12 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
   }
 
   Future<void> _togglePlayback() async {
-    final path = audioPaths[selectedGroup];
-    if (path == null) return;
+    final bytes = audioBytes[selectedGroup];
+    if (bytes == null) return;
     if (playing) {
       await player.pause();
     } else {
-      await player.play(DeviceFileSource(path));
+      await player.play(BytesSource(bytes));
     }
     setState(() => playing = !playing);
   }
@@ -818,14 +890,14 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
             : await showraState.createDetachedSession('FAST');
         groupSessions[group] = sessionId;
         final bounds = groupBounds(membersOf(group));
-        final audioPath = audioPaths[group];
+        final audio = audioBytes[group];
         await showraState.submitBatchGroup(
           sessionId: sessionId,
           photo: currentPhoto,
-          audio: audioPath == null
+          audio: audio == null
               ? null
-              : XFile(
-                  audioPath,
+              : XFile.fromData(
+                  audio,
                   name: '产品$group-现场语音.wav',
                   mimeType: 'audio/wav',
                 ),
@@ -1072,14 +1144,14 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
                 : _roundCameraAction(
                     icon: flashEnabled ? Icons.flash_on : Icons.flash_off,
                     tooltip: flashEnabled ? '关闭补光灯' : '开启补光灯',
-                    onPressed: _toggleFlash,
+                    onPressed: kIsWeb ? null : _toggleFlash,
                   ),
           ],
         ),
         const SizedBox(height: 7),
-        const Text(
-          '识别框会直接显示并持续更新；按下快门后冻结当前画面',
-          style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+        Text(
+          kIsWeb ? '网页版约每秒采样识别一次；按下快门后冻结并精确分组' : '识别框会直接显示并持续更新；按下快门后冻结当前画面',
+          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
         ),
         if (error.isNotEmpty)
           Padding(
@@ -1225,7 +1297,7 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
         _groupColors[groups.indexOf(box.groupId) % _groupColors.length];
     final selected = box.objectId == selectedObject;
     final complete = completedGroups.contains(box.groupId);
-    final hasAudio = audioPaths.containsKey(box.groupId);
+    final hasAudio = audioBytes.containsKey(box.groupId);
     return Semantics(
       button: true,
       label: '${box.groupId}组，${box.hintLabel}',
@@ -1440,8 +1512,8 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
   }
 
   Widget _audioControl(String group, {required bool complete}) {
-    final path = audioPaths[group];
-    if (path != null && !recording) {
+    final bytes = audioBytes[group];
+    if (bytes != null && !recording) {
       return Container(
         height: 50,
         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1470,7 +1542,7 @@ class _BatchCaptureScreenState extends State<BatchCaptureScreen>
               onPressed: complete
                   ? null
                   : () => setState(() {
-                      audioPaths.remove(group);
+                      audioBytes.remove(group);
                       audioSeconds.remove(group);
                     }),
               icon: const Icon(Icons.delete_outline, color: Color(0xFFFCA5A5)),
