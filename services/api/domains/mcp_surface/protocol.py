@@ -54,7 +54,8 @@ TOOL_SCHEMAS = [
         "name": "get_product_fact",
         "description": (
             "Fetch one product fact record. Quotable facts include source, confidence, "
-            "confirmation status, and evidence ids. Withheld and missing facts have value null."
+            "confirmation status, and evidence ids. Evidence text is included only when the "
+            "source asset is public. Withheld and missing facts have value null."
         ),
         "inputSchema": {
             "type": "object",
@@ -85,8 +86,10 @@ TOOL_SCHEMAS = [
     {
         "name": "get_buyer_showroom_url",
         "description": (
-            "Return an English buyer showroom URL for an active product. Pass buyer_label and "
-            "idempotency_key to create a tailored inquiry link. This tool does not send email."
+            "Return an English buyer URL. Without page_id this uses a dedicated non-indexed "
+            "buyer page and does not edit the supplier catalog. Pass page_id only for a "
+            "published, unexpired English page that already lists the product. Pass buyer_label "
+            "and idempotency_key for a tailored inquiry link. This tool does not send email."
         ),
         "inputSchema": {
             "type": "object",
@@ -97,6 +100,7 @@ TOOL_SCHEMAS = [
                 "buyer_label": {"type": "string"},
                 "idempotency_key": {"type": "string"},
                 "language": {"type": "string", "enum": ["en"]},
+                "page_id": {"type": "string"},
             },
             "additionalProperties": False,
         },
@@ -128,9 +132,8 @@ TOOL_SCHEMAS = [
         "name": "answer_buyer_spec",
         "description": (
             "Answer a B2B spec or quotation question from verified Showra evidence only. "
-            "Quotable fields are returned with evidence. Missing specs are refused and a "
-            "warehouse capture request is logged. Unconfirmed commercial terms are refused "
-            "without a guessed price."
+            "The idempotency key covers the whole request. Reuse it only when the product, "
+            "specs, question, and buyer label are unchanged. A different spec list is a conflict."
         ),
         "inputSchema": {
             "type": "object",
@@ -169,6 +172,10 @@ def handle_message(message: dict, *, organization: Organization | None) -> dict 
         if method == "tools/call":
             return {"jsonrpc": "2.0", "id": message_id, "result": tool_error(error)}
         return _rpc_error(message_id, -32000, str(error), error.code)
+    except Exception:
+        if method == "tools/call":
+            return {"jsonrpc": "2.0", "id": message_id, "result": _internal_tool_error()}
+        return _rpc_error(message_id, -32603, "Internal error")
     return {"jsonrpc": "2.0", "id": message_id, "result": result}
 
 
@@ -205,12 +212,17 @@ def dispatch_method(method: str, params: dict, organization: Organization | None
 
 
 def call_tool(organization: Organization, name: str, arguments: dict) -> dict:
+    if not isinstance(name, str):
+        raise McpSurfaceError("INVALID_ARGUMENTS", "Tool name must be a string.")
     if name not in TOOLS:
         raise McpSurfaceError("TOOL_NOT_FOUND", f"Unknown tool: {name}")
+    if not isinstance(arguments, dict):
+        raise McpSurfaceError("INVALID_ARGUMENTS", "Tool arguments must be an object.")
     payload = dict(arguments)
     _reject_tenant_override(organization, payload)
     payload.pop("organization_id", None)
     payload.pop("organization_slug", None)
+    _validate_tool_arguments(name, payload)
     try:
         return TOOLS[name](organization, **payload)
     except TypeError as error:
@@ -218,6 +230,65 @@ def call_tool(organization: Organization, name: str, arguments: dict) -> dict:
             "INVALID_ARGUMENTS",
             "Tool arguments do not match the schema.",
         ) from error
+
+
+def _validate_tool_arguments(name: str, arguments: dict) -> None:
+    schema = next(item["inputSchema"] for item in TOOL_SCHEMAS if item["name"] == name)
+    properties = schema["properties"]
+    for key in schema.get("required", []):
+        if key not in arguments:
+            raise McpSurfaceError("INVALID_ARGUMENTS", f"Missing argument: {key}.")
+    for key, value in arguments.items():
+        spec = properties.get(key)
+        if spec is None:
+            raise McpSurfaceError("INVALID_ARGUMENTS", f"Unexpected argument: {key}.")
+        expected = spec.get("type")
+        if not _matches_schema_type(expected, value):
+            raise McpSurfaceError("INVALID_ARGUMENTS", f"Argument {key} must be {expected}.")
+        if expected == "array":
+            item_type = (spec.get("items") or {}).get("type")
+            if item_type and any(not _matches_schema_type(item_type, item) for item in value):
+                raise McpSurfaceError(
+                    "INVALID_ARGUMENTS",
+                    f"Argument {key} must be an array of {item_type}.",
+                )
+        allowed = spec.get("enum")
+        if allowed is not None and value not in allowed:
+            raise McpSurfaceError(
+                "INVALID_ARGUMENTS",
+                f"Argument {key} is not an allowed value.",
+            )
+
+
+def _matches_schema_type(expected: str | None, value) -> bool:
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "array":
+        return isinstance(value, list)
+    if expected == "object":
+        return isinstance(value, dict)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    return True
+
+
+def _internal_tool_error() -> dict:
+    return {
+        "content": [
+            {
+                "type": "text",
+                "text": _dump(
+                    {
+                        "code": "TOOL_FAILED",
+                        "message": "The tool could not complete this request.",
+                    }
+                ),
+            }
+        ],
+        "isError": True,
+    }
 
 
 def tool_error(error: McpSurfaceError) -> dict:

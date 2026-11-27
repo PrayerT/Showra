@@ -12,6 +12,7 @@ import json
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -25,6 +26,7 @@ from domains.capture.models import (
     CaptureRequestStatus,
     CaptureSession,
     CaptureSessionStatus,
+    McpToolReceipt,
     WarehouseCaptureRequest,
 )
 from domains.common.api import json_safe
@@ -76,6 +78,8 @@ CAPTURE_GAPS = {
 }
 MAX_IDEMPOTENCY_KEY = 120
 MAX_SPECS = 12
+ANSWER_BUYER_SPEC_SCOPE = "answer_buyer_spec"
+MCP_LINK_CAMPAIGN_PREFIX = "mcp:"
 
 
 class McpSurfaceError(Exception):
@@ -216,6 +220,7 @@ def get_buyer_showroom_url(
     buyer_label: str = "",
     idempotency_key: str = "",
     language: str = "en",
+    page_id: str = "",
 ) -> dict:
     if language != "en":
         raise McpSurfaceError(
@@ -229,8 +234,12 @@ def get_buyer_showroom_url(
         model_number=model_number,
     )
     _require_shareable(product)
-    page = _english_catalog_page(organization, product)
-    _ensure_page_product(page, product)
+    approved_page_id = page_id.strip()
+    if approved_page_id:
+        page = _approved_buyer_page(organization, product, approved_page_id)
+    else:
+        page = _mcp_buyer_page(organization)
+        _ensure_page_product(page, product)
     origin = settings.SHOWRA_PUBLIC_ORIGIN.rstrip("/")
     catalog_url = f"{origin}/p/{page.public_slug}?lang=en"
     product_url = f"{origin}/p/{page.public_slug}/products/{product.id}?lang=en"
@@ -239,6 +248,8 @@ def get_buyer_showroom_url(
         "language": "en",
         "page_id": str(page.id),
         "public_slug": page.public_slug,
+        "seo_index": page.seo_index,
+        "page_scope": "approved_page" if approved_page_id else "mcp_buyer_page",
         "catalog_url": catalog_url,
         "product_url": product_url,
         "share_url": None,
@@ -254,29 +265,36 @@ def get_buyer_showroom_url(
     if not label:
         return payload
     key = _require_idempotency_key(idempotency_key)
-    campaign = hashlib.sha256(f"{key}:{product.id}".encode()).hexdigest()[:40]
+    campaign = _mcp_campaign(key, product.id)
     existing = ShareLink.objects.filter(
         organization=organization,
         page=page,
         campaign=campaign,
     ).first()
     if existing:
-        if existing.recipient_name != label:
-            raise McpSurfaceError(
-                "IDEMPOTENCY_CONFLICT",
-                "This Idempotency-Key was already used for a different buyer showroom link.",
-            )
-        payload.update(_share_fields(origin, existing, replayed=True))
+        payload.update(_share_link_payload(origin, existing, label))
         return payload
-    link = ShareLink.objects.create(
-        organization=organization,
-        page=page,
-        label="Buyer inquiry page",
-        recipient_name=label,
-        campaign=campaign,
-        source=ShareLinkSource.OTHER,
-        is_active=True,
-    )
+    try:
+        with transaction.atomic():
+            link = ShareLink.objects.create(
+                organization=organization,
+                page=page,
+                label="Buyer inquiry page",
+                recipient_name=label,
+                campaign=campaign,
+                source=ShareLinkSource.OTHER,
+                is_active=True,
+            )
+    except IntegrityError:
+        raced = ShareLink.objects.filter(
+            organization=organization,
+            page=page,
+            campaign=campaign,
+        ).first()
+        if raced is None:
+            raise
+        payload.update(_share_link_payload(origin, raced, label))
+        return payload
     payload.update(_share_fields(origin, link, replayed=False))
     return payload
 
@@ -336,27 +354,78 @@ def answer_buyer_spec(
         model_number=model_number,
     )
     parent_key = _require_idempotency_key(idempotency_key)
-    answers = []
+    normalized_specs = []
     for spec in requested_specs:
         if not isinstance(spec, str) or not spec.strip():
             raise McpSurfaceError("SPECS_REQUIRED", "Each requested specification must be text.")
-        answers.append(
-            _capture_or_refuse(
-                organization,
-                product,
-                requested_spec=spec,
-                buyer_question=buyer_question,
-                buyer_label=buyer_label,
-                idempotency_key=_child_key(parent_key, canonical_key(spec)),
-                agent_id=agent_id,
+        normalized_specs.append(spec.strip())
+    digest = _request_hash(
+        {
+            "product_id": str(product.id),
+            "requested_specs": normalized_specs,
+            "buyer_question": buyer_question.strip(),
+            "buyer_label": buyer_label.strip(),
+        }
+    )
+    try:
+        with transaction.atomic():
+            existing = (
+                McpToolReceipt.objects.select_for_update()
+                .filter(
+                    organization=organization,
+                    scope=ANSWER_BUYER_SPEC_SCOPE,
+                    idempotency_key=parent_key,
+                )
+                .first()
             )
+            if existing:
+                if existing.request_hash != digest:
+                    raise McpSurfaceError(
+                        "IDEMPOTENCY_CONFLICT",
+                        "This Idempotency-Key was already used for a different buyer inquiry.",
+                    )
+                return _replay_receipt(existing)
+            receipt = McpToolReceipt.objects.create(
+                organization=organization,
+                scope=ANSWER_BUYER_SPEC_SCOPE,
+                idempotency_key=parent_key,
+                request_hash=digest,
+                response_body={},
+            )
+            answers = [
+                _capture_or_refuse(
+                    organization,
+                    product,
+                    requested_spec=spec,
+                    buyer_question=buyer_question,
+                    buyer_label=buyer_label,
+                    idempotency_key=_child_key(parent_key, canonical_key(spec)),
+                    agent_id=agent_id,
+                )
+                for spec in normalized_specs
+            ]
+            body = {
+                "product_id": str(product.id),
+                "organization_slug": organization.slug,
+                "policy": _policy()["quote_rule"],
+                "answers": answers,
+                "replayed": False,
+            }
+            receipt.response_body = json_safe(body)
+            receipt.save(update_fields=["response_body", "updated_at"])
+            return body
+    except IntegrityError:
+        raced = McpToolReceipt.objects.get(
+            organization=organization,
+            scope=ANSWER_BUYER_SPEC_SCOPE,
+            idempotency_key=parent_key,
         )
-    return {
-        "product_id": str(product.id),
-        "organization_slug": organization.slug,
-        "policy": _policy()["quote_rule"],
-        "answers": answers,
-    }
+        if raced.request_hash != digest:
+            raise McpSurfaceError(
+                "IDEMPOTENCY_CONFLICT",
+                "This Idempotency-Key was already used for a different buyer inquiry.",
+            ) from None
+        return _replay_receipt(raced)
 
 
 def resolve_product(
@@ -368,7 +437,13 @@ def resolve_product(
 ) -> Product:
     queryset = _product_queryset(organization)
     if product_id.strip():
-        product = queryset.filter(id=product_id.strip()).first()
+        try:
+            product = queryset.filter(id=product_id.strip()).first()
+        except ValidationError as error:
+            raise McpSurfaceError(
+                "INVALID_PRODUCT_ID",
+                "product_id must be a UUID.",
+            ) from error
         if product is None:
             raise McpSurfaceError(
                 "PRODUCT_NOT_FOUND",
@@ -447,6 +522,19 @@ def project_product_fact(product: Product) -> dict:
                     }
                 )
     commercial_quotable, commercial_withheld = _commercial_records(product, evidence_by_id)
+    name = _identity_record("name", "Name", product.name, evidence_by_id)
+    model_number = _identity_record(
+        "model_number",
+        "Model number",
+        product.model_number,
+        evidence_by_id,
+    )
+    description = _identity_record(
+        "description",
+        "Description",
+        product.description,
+        evidence_by_id,
+    )
     terms = product.commercial_terms if isinstance(product.commercial_terms, dict) else {}
     return {
         "product_id": str(product.id),
@@ -455,24 +543,27 @@ def project_product_fact(product: Product) -> dict:
         "category": product.category.display_name if product.category_id else None,
         "buyer_catalog_eligible": product.status == ProductStatus.ACTIVE
         and terms.get("_demo_data") is not True,
-        "name": _identity_record("name", "Name", product.name, evidence_by_id),
-        "model_number": _identity_record(
-            "model_number",
-            "Model number",
-            product.model_number,
-            evidence_by_id,
-        ),
-        "description": _identity_record(
-            "description",
-            "Description",
-            product.description,
-            evidence_by_id,
-        ),
+        "name": name,
+        "model_number": model_number,
+        "description": description,
         "buyer_quotable_facts": quotable,
         "withheld_facts": withheld,
         "missing_facts": missing,
         "commercial": {"quotable": commercial_quotable, "withheld": commercial_withheld},
-        "evidence": [_evidence_payload(item, assets_by_id) for item in product.evidences.all()],
+        "evidence": _public_evidence(
+            [
+                name,
+                model_number,
+                description,
+                *quotable,
+                *withheld,
+                *missing,
+                *commercial_quotable,
+                *commercial_withheld,
+            ],
+            evidence_by_id,
+            assets_by_id,
+        ),
         "skus": [variant.sku for variant in product.variants.all()],
         "policy": _policy(),
     }
@@ -642,6 +733,28 @@ def _known_evidence_ids(raw_ids, evidence_by_id: dict) -> list[str]:
     if not isinstance(raw_ids, list):
         return []
     return [str(item) for item in raw_ids if str(item) in evidence_by_id]
+
+
+def _public_evidence(records: list[dict], evidence_by_id: dict, assets_by_id: dict) -> list[dict]:
+    """Evidence a buyer may cite: referenced by a quotable fact, with private text removed."""
+    payloads = []
+    seen: set[str] = set()
+    for record in records:
+        if not record.get("buyer_quotable"):
+            record["evidence_ids"] = []
+            continue
+        for evidence_id in record.get("evidence_ids") or []:
+            if evidence_id in seen:
+                continue
+            seen.add(evidence_id)
+            evidence = evidence_by_id.get(evidence_id)
+            if evidence is None:
+                continue
+            payload = _evidence_payload(evidence, assets_by_id)
+            if payload.get("public_visibility") != "PUBLIC":
+                payload["raw_text"] = None
+            payloads.append(payload)
+    return payloads
 
 
 def _evidence_payload(evidence, assets_by_id: dict) -> dict:
@@ -908,34 +1021,62 @@ def _capture_payload(row: WarehouseCaptureRequest, *, replayed: bool, deduped: b
     }
 
 
-def _english_catalog_page(organization: Organization, product: Product) -> SharePage:
-    pages = list(
-        SharePage.objects.filter(
-            organization=organization,
-            type=SharePageType.PUBLIC_CATALOG,
-            status=SharePageStatus.PUBLISHED,
-            language="en",
-        ).order_by("-published_at", "created_at")
-    )
-    for page in pages:
-        if SharePageProduct.objects.filter(page=page, product=product, is_visible=True).exists():
+def _page_is_live(page: SharePage) -> bool:
+    if page.status != SharePageStatus.PUBLISHED:
+        return False
+    return page.expires_at is None or page.expires_at > timezone.now()
+
+
+def _approved_buyer_page(organization: Organization, product: Product, page_id: str) -> SharePage:
+    try:
+        page = SharePage.objects.get(organization=organization, id=page_id)
+    except (SharePage.DoesNotExist, ValidationError) as error:
+        raise McpSurfaceError(
+            "PAGE_NOT_FOUND",
+            "No page with that id exists in this organization.",
+        ) from error
+    if page.language != "en" or not _page_is_live(page):
+        raise McpSurfaceError(
+            "PAGE_NOT_APPROVED",
+            "Pass a published, unexpired English page, or omit page_id.",
+        )
+    listed = SharePageProduct.objects.filter(page=page, product=product, is_visible=True).exists()
+    if not listed:
+        raise McpSurfaceError(
+            "PRODUCT_NOT_ON_PAGE",
+            "That page does not already include this product. This tool will not add it.",
+        )
+    return page
+
+
+def _mcp_buyer_page(organization: Organization) -> SharePage:
+    candidates = SharePage.objects.filter(
+        organization=organization,
+        type=SharePageType.PUBLIC_CATALOG,
+        status=SharePageStatus.PUBLISHED,
+        language="en",
+        seo_index=False,
+    ).order_by("created_at")
+    for page in candidates:
+        config = page.configuration if isinstance(page.configuration, dict) else {}
+        if config.get("mcp_buyer_page") is True and _page_is_live(page):
             return page
-    if pages:
-        return pages[0]
-    slug = _available_slug(organization)
+    slug = _available_slug(organization, suffix="buyer")
     brand = organization.brand_name or organization.name
     return SharePage.objects.create(
         organization=organization,
-        name=f"{brand} verified catalog",
+        name=f"{brand} buyer page",
         type=SharePageType.PUBLIC_CATALOG,
         status=SharePageStatus.PUBLISHED,
         public_slug=slug,
         language="en",
         currency=organization.default_currency or "USD",
-        seo_index=True,
+        seo_index=False,
         published_at=timezone.now(),
+        expires_at=None,
         configuration={
             "mcp_surface": True,
+            "mcp_buyer_page": True,
             "eyebrow": "Verified product facts",
             "hero_title": f"{brand} buyer showroom",
             "hero_description": (
@@ -975,8 +1116,8 @@ def _ensure_page_product(page: SharePage, product: Product) -> None:
     )
 
 
-def _available_slug(organization: Organization) -> str:
-    base = f"{organization.slug}-en"
+def _available_slug(organization: Organization, *, suffix: str) -> str:
+    base = f"{organization.slug}-{suffix}"
     if not SharePage.objects.filter(public_slug=base).exists():
         return base
     for suffix in range(2, 20):
@@ -1001,6 +1142,30 @@ def _require_shareable(product: Product) -> None:
             "PRODUCT_NOT_PUBLISHED",
             "Only active products can be placed on a buyer showroom.",
         )
+
+
+def _mcp_campaign(key: str, product_id) -> str:
+    digest = hashlib.sha256(f"{key}:{product_id}".encode()).hexdigest()[:40]
+    return f"{MCP_LINK_CAMPAIGN_PREFIX}{digest}"
+
+
+def _share_link_payload(origin: str, link: ShareLink, label: str) -> dict:
+    if link.recipient_name != label:
+        raise McpSurfaceError(
+            "IDEMPOTENCY_CONFLICT",
+            "This Idempotency-Key was already used for a different buyer showroom link.",
+        )
+    return _share_fields(origin, link, replayed=True)
+
+
+def _replay_receipt(row: McpToolReceipt) -> dict:
+    body = json.loads(json.dumps(row.response_body))
+    body["replayed"] = True
+    for answer in body.get("answers") or []:
+        capture = answer.get("capture_request") if isinstance(answer, dict) else None
+        if isinstance(capture, dict):
+            capture["replayed"] = True
+    return body
 
 
 def _share_fields(origin: str, link: ShareLink, *, replayed: bool) -> dict:

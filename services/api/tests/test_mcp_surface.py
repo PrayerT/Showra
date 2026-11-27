@@ -1,7 +1,9 @@
 import json
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from domains.accounts.models import Organization
@@ -22,6 +24,13 @@ from domains.mcp_surface.services import (
     get_inventory_snapshot,
     get_product_fact,
     request_warehouse_capture,
+)
+from domains.pages.models import (
+    ShareLink,
+    SharePage,
+    SharePageProduct,
+    SharePageStatus,
+    SharePageType,
 )
 from domains.products.models import (
     AttributeDefinition,
@@ -225,7 +234,11 @@ def test_product_fact_quotes_evidence_and_hides_guesses(catalog):
     assert quotable["visible_light_transmission"]["confidence"] == "0.9800"
     assert quotable["visible_light_transmission"]["confirmation_status"] == "confirmed"
     assert quotable["visible_light_transmission"]["evidence_ids"] == [str(catalog["evidence"].id)]
+    assert fact["evidence"]
+    assert {item["id"] for item in fact["evidence"]} == {str(catalog["evidence"].id)}
     assert fact["evidence"][0]["immutable_original"] is True
+    assert fact["evidence"][0]["raw_text"] is None
+    assert withheld["internal_note"]["evidence_ids"] == []
     assert missing["solar_heat_gain_coefficient"]["value"] is None
     assert withheld["fire_rating"]["value"] is None
     assert withheld["fire_rating"]["gap_reason"] == "INFERRED_ONLY"
@@ -233,6 +246,8 @@ def test_product_fact_quotes_evidence_and_hides_guesses(catalog):
     assert withheld["internal_note"]["gap_reason"] == "NOT_BUYER_VISIBLE"
     assert "B1" not in encoded
     assert "warehouse-only" not in encoded
+    assert "Internal adhesive note." not in encoded
+    assert "Meter photo: VLT 72%." not in encoded
     assert fact["commercial"]["withheld"]
     assert all(item["value"] is None for item in fact["commercial"]["withheld"])
 
@@ -267,6 +282,7 @@ def test_missing_spec_creates_one_capture_request_and_replays(catalog):
         buyer_question="Need SHGC and VLT for a facade bid.",
         idempotency_key="inquiry-1",
     )
+    assert second["replayed"] is True
     assert second["answers"][0]["capture_request"]["replayed"] is True
     assert WarehouseCaptureRequest.objects.filter(organization=organization).count() == 1
 
@@ -360,9 +376,15 @@ def test_showroom_link_is_english_and_idempotent(catalog):
     )
     assert first["language"] == "en"
     assert first["catalog_url"].endswith("?lang=en")
-    assert "/p/north-glass-en" in first["catalog_url"]
+    assert "/p/north-glass-buyer" in first["catalog_url"]
+    assert first["seo_index"] is False
+    assert first["page_scope"] == "mcp_buyer_page"
     assert first["share_url"] == second["share_url"]
     assert second["replayed"] is True
+    page = SharePage.objects.get(public_slug="north-glass-buyer")
+    assert page.seo_index is False
+    assert page.configuration["mcp_buyer_page"] is True
+    assert page.expires_at is None
     assert catalog["product"].share_page_entries.filter(is_visible=True).count() == 1
 
 
@@ -427,3 +449,209 @@ def test_protocol_lists_tools_and_rejects_tenant_override(catalog):
     fact = json.loads(quoted["result"]["content"][0]["text"])
     assert fact["buyer_quotable_facts"][0]["value"] == "72"
     assert "B1" not in quoted["result"]["content"][0]["text"]
+    assert "Internal adhesive note." not in quoted["result"]["content"][0]["text"]
+
+
+def _published_page(organization, slug, *, seo_index=True, expires_at=None, configuration=None):
+    return SharePage.objects.create(
+        organization=organization,
+        name=slug,
+        type=SharePageType.PUBLIC_CATALOG,
+        status=SharePageStatus.PUBLISHED,
+        public_slug=slug,
+        language="en",
+        seo_index=seo_index,
+        published_at=timezone.now(),
+        expires_at=expires_at,
+        configuration=configuration or {},
+    )
+
+
+@pytest.mark.django_db
+def test_showroom_does_not_edit_the_supplier_catalog(catalog):
+    organization = catalog["organization"]
+    live = _published_page(organization, "north-glass-live", seo_index=True)
+    expired = _published_page(
+        organization,
+        "north-glass-old",
+        seo_index=True,
+        expires_at=timezone.now() - timedelta(days=1),
+    )
+    result = get_buyer_showroom_url(organization, product_id=str(catalog["product"].id))
+    assert result["public_slug"] == "north-glass-buyer"
+    assert result["seo_index"] is False
+    assert live.page_products.count() == 0
+    assert expired.page_products.count() == 0
+
+
+@pytest.mark.django_db
+def test_showroom_skips_expired_buyer_page(catalog):
+    organization = catalog["organization"]
+    expired = _published_page(
+        organization,
+        "north-glass-buyer",
+        seo_index=False,
+        expires_at=timezone.now() - timedelta(days=1),
+        configuration={"mcp_buyer_page": True},
+    )
+    result = get_buyer_showroom_url(organization, product_id=str(catalog["product"].id))
+    assert result["public_slug"] == "north-glass-buyer-2"
+    assert expired.page_products.count() == 0
+    page = SharePage.objects.get(id=result["page_id"])
+    assert page.seo_index is False
+    assert page.expires_at is None
+
+
+@pytest.mark.django_db
+def test_approved_page_must_already_list_the_product(catalog):
+    organization = catalog["organization"]
+    page = _published_page(organization, "north-glass-approved")
+    with pytest.raises(McpSurfaceError) as missing:
+        get_buyer_showroom_url(
+            organization,
+            product_id=str(catalog["product"].id),
+            page_id=str(page.id),
+        )
+    assert missing.value.code == "PRODUCT_NOT_ON_PAGE"
+    assert page.page_products.count() == 0
+
+    SharePageProduct.objects.create(
+        organization=organization,
+        page=page,
+        product=catalog["product"],
+        position=0,
+        is_visible=True,
+    )
+    approved = get_buyer_showroom_url(
+        organization,
+        product_id=str(catalog["product"].id),
+        page_id=str(page.id),
+    )
+    assert approved["page_scope"] == "approved_page"
+    assert approved["public_slug"] == "north-glass-approved"
+    assert SharePage.objects.filter(public_slug="north-glass-buyer").count() == 0
+
+    page.expires_at = timezone.now() - timedelta(hours=1)
+    page.save(update_fields=["expires_at", "updated_at"])
+    with pytest.raises(McpSurfaceError) as expired:
+        get_buyer_showroom_url(
+            organization,
+            product_id=str(catalog["product"].id),
+            page_id=str(page.id),
+        )
+    assert expired.value.code == "PAGE_NOT_APPROVED"
+
+
+@pytest.mark.django_db
+def test_showroom_link_campaign_is_unique(catalog):
+    first = get_buyer_showroom_url(
+        catalog["organization"],
+        product_id=str(catalog["product"].id),
+        buyer_label="Northwind Facades",
+        idempotency_key="buyer-link",
+    )
+    link = ShareLink.objects.get(token=first["share_token"])
+    assert link.campaign.startswith("mcp:")
+    with pytest.raises(IntegrityError), transaction.atomic():
+        ShareLink.objects.create(
+            organization=catalog["organization"],
+            page_id=first["page_id"],
+            campaign=link.campaign,
+            recipient_name="Someone else",
+        )
+
+
+@pytest.mark.django_db
+def test_batch_inquiry_idempotency_covers_the_whole_request(catalog):
+    organization = catalog["organization"]
+    product_id = str(catalog["product"].id)
+    answer_buyer_spec(
+        organization,
+        product_id=product_id,
+        requested_specs=["SHGC"],
+        buyer_question="Need SHGC.",
+        idempotency_key="batch-1",
+    )
+    with pytest.raises(McpSurfaceError) as error:
+        answer_buyer_spec(
+            organization,
+            product_id=product_id,
+            requested_specs=["fire rating"],
+            buyer_question="Need SHGC.",
+            idempotency_key="batch-1",
+        )
+    assert error.value.code == "IDEMPOTENCY_CONFLICT"
+    assert WarehouseCaptureRequest.objects.filter(organization=organization).count() == 1
+
+    replay = answer_buyer_spec(
+        organization,
+        product_id=product_id,
+        requested_specs=["SHGC"],
+        buyer_question="Need SHGC.",
+        idempotency_key="batch-1",
+    )
+    assert replay["replayed"] is True
+    assert WarehouseCaptureRequest.objects.filter(organization=organization).count() == 1
+
+
+@pytest.mark.django_db
+def test_invalid_tool_input_returns_a_tool_error(catalog):
+    bad_name = handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": {"name": [], "arguments": {}},
+        },
+        organization=catalog["organization"],
+    )
+    assert bad_name["result"]["isError"] is True
+    assert "INVALID_ARGUMENTS" in bad_name["result"]["content"][0]["text"]
+
+    bad_uuid = handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": {
+                "name": "get_product_fact",
+                "arguments": {"product_id": "not-a-uuid"},
+            },
+        },
+        organization=catalog["organization"],
+    )
+    assert bad_uuid["result"]["isError"] is True
+    assert "INVALID_PRODUCT_ID" in bad_uuid["result"]["content"][0]["text"]
+
+    bad_page = handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": {
+                "name": "get_buyer_showroom_url",
+                "arguments": {
+                    "product_id": str(catalog["product"].id),
+                    "page_id": "not-a-uuid",
+                },
+            },
+        },
+        organization=catalog["organization"],
+    )
+    assert bad_page["result"]["isError"] is True
+    assert "PAGE_NOT_FOUND" in bad_page["result"]["content"][0]["text"]
+
+    bad_limit = handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": {
+                "name": "list_verified_products",
+                "arguments": {"limit": True},
+            },
+        },
+        organization=catalog["organization"],
+    )
+    assert bad_limit["result"]["isError"] is True
+    assert "INVALID_ARGUMENTS" in bad_limit["result"]["content"][0]["text"]

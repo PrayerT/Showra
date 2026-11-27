@@ -27,9 +27,9 @@ The process speaks newline-delimited JSON-RPC on stdin and stdout. Logs go to st
 | Tool | Use |
 | --- | --- |
 | `list_verified_products` | Search the catalog. Names appear only when they are quotable. |
-| `get_product_fact` | Full fact record. Missing and withheld values are null. |
+| `get_product_fact` | Full fact record. Missing and withheld values are null. Private evidence text is omitted. |
 | `get_inventory_snapshot` | Read-only WMS/ERP snapshot with source and timestamp. |
-| `get_buyer_showroom_url` | English showroom or tailored inquiry link. |
+| `get_buyer_showroom_url` | English buyer page or tailored inquiry link. Does not edit the indexed catalog. |
 | `request_warehouse_capture` | Log one missing spec for the warehouse. |
 | `answer_buyer_spec` | Quote verified specs and refuse the rest in one call. |
 

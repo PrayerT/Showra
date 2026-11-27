@@ -134,6 +134,27 @@ class WarehouseCaptureRequest(OrganizationScopedModel):
         ]
 
 
+class McpToolReceipt(OrganizationScopedModel):
+    """Whole-request idempotency receipt for an MCP tool call.
+
+    Child capture rows keep their own keys. This receipt is the parent: the same
+    idempotency key with a different request hash is a conflict, not a new task.
+    """
+
+    scope = models.CharField(max_length=64)
+    idempotency_key = models.CharField(max_length=120)
+    request_hash = models.CharField(max_length=64)
+    response_body = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "scope", "idempotency_key"],
+                name="unique_mcp_tool_receipt",
+            )
+        ]
+
+
 class AudioTranscript(OrganizationScopedModel):
     session = models.ForeignKey(
         CaptureSession, on_delete=models.CASCADE, related_name="transcripts"

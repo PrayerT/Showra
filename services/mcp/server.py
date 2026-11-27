@@ -53,7 +53,14 @@ def main() -> int:
             )
             sys.stdout.buffer.flush()
             continue
-        response = handle_message(message, organization=organization)
+        try:
+            response = handle_message(message, organization=organization)
+        except Exception:
+            response = {
+                "jsonrpc": "2.0",
+                "id": message.get("id") if isinstance(message, dict) else None,
+                "error": {"code": -32603, "message": "Internal error"},
+            }
         if response is None:
             continue
         sys.stdout.buffer.write(encode_message(response))

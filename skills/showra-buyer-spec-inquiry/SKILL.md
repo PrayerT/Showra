@@ -19,12 +19,12 @@ Required arguments:
 
 - `model_number`, `sku`, or `product_id`
 - `requested_specs`: the buyer's words, one item per asked field
-- `idempotency_key`: stable for the same buyer question so a retry does not open a second warehouse task
+- `idempotency_key`: stable for this exact request. A retry of the same product, specs, question, and buyer label returns the original answer. Changing the spec list with the same key is a conflict; use a new key.
 - `buyer_question` and `buyer_label` when you know them
 
 ## How to answer
 
-1. Quote a field only when `answer_policy` is `QUOTE_VERIFIED`. Repeat `value`, `unit`, `source_type`, `confidence`, and `confirmation_status`. Name the evidence id.
+1. Quote a field only when `answer_policy` is `QUOTE_VERIFIED`. Repeat `value`, `unit`, `source_type`, `confidence`, and `confirmation_status`. Name the evidence id. `raw_text` is present only when the source asset is public. Do not reconstruct private warehouse notes.
 2. Say `source_type: observed` means a warehouse photo or instrument reading. `declared` means the supplier confirmed a commercial statement. Do not upgrade a declaration into a lab measurement.
 3. When `answer_policy` is `REFUSE_AND_REQUEST_CAPTURE`, tell the buyer the specification is not verified yet and that the warehouse was asked to capture it. The value is null on purpose. Do not fill it.
 4. When `answer_policy` is `REFUSE_UNCONFIRMED_COMMERCIAL`, do not invent a price, MOQ, or lead time. Offer the showroom inquiry page from `get_buyer_showroom_url` so the supplier can confirm it.
