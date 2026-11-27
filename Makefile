@@ -1,4 +1,4 @@
-.PHONY: bootstrap api-dev worker seed test lint growth-bootstrap growth-dev growth-api-dev growth-worker growth-agent-worker growth-agent-worker-health growth-agent-worker-stop growth-agent-worker-recovery-check growth-company-worker growth-company-worker-health growth-company-worker-stop growth-live-research-worker growth-live-research-worker-health growth-db-init growth-mode-role-init growth-mode-isolation-check growth-slice5a-fresh-acceptance growth-slice5b-multitenant-acceptance growth-temporal-db-init growth-temporal-namespace-init growth-temporal-up growth-temporal-stop growth-migrate growth-migration-check growth-test growth-lint growth-web-check growth-infra-check growth-check growth-smoke growth-runtime-smoke growth-runtime-replay growth-runtime-check tanchi-install tanchi-migrate tanchi-dev tanchi-api-dev tanchi-web-dev tanchi-seed tanchi-check web-install web-dev-admin web-dev-growth web-dev-showroom infra-up infra-down
+.PHONY: bootstrap api-dev worker seed test lint growth-bootstrap growth-dev growth-api-dev growth-worker growth-agent-worker growth-agent-worker-health growth-agent-worker-stop growth-agent-worker-recovery-check growth-company-worker growth-company-worker-health growth-company-worker-stop growth-live-research-worker growth-live-research-worker-health growth-db-init growth-mode-role-init growth-mode-isolation-check growth-slice5a-fresh-acceptance growth-slice5b-multitenant-acceptance growth-temporal-db-init growth-temporal-namespace-init growth-temporal-up growth-temporal-stop growth-migrate growth-migration-check growth-test growth-lint growth-web-check growth-infra-check growth-check growth-smoke growth-runtime-smoke growth-runtime-replay growth-runtime-check tanchi-install tanchi-migrate tanchi-dev tanchi-api-dev tanchi-web-dev tanchi-seed tanchi-check web-install web-dev-admin web-dev-growth web-dev-showroom infra-up infra-down seed-accelerator mcp-dev demo-accelerator-inquiry
 
 bootstrap:
 	uv sync --project services/api --all-groups
@@ -97,6 +97,16 @@ growth-migration-check:
 
 seed:
 	uv run --project services/api python services/api/manage.py seed_demo
+
+seed-accelerator:
+	SHOWRA_MODEL_PROVIDER=mock SHOWRA_CELERY_EAGER=1 uv run --project services/api python services/api/manage.py migrate
+	SHOWRA_MODEL_PROVIDER=mock SHOWRA_CELERY_EAGER=1 uv run --project services/api python services/api/manage.py seed_accelerator_demo
+
+mcp-dev:
+	SHOWRA_MODEL_PROVIDER=mock SHOWRA_MCP_ORGANIZATION_SLUG=$${SHOWRA_MCP_ORGANIZATION_SLUG:-lumenfilm} uv run --project services/api python services/mcp/server.py
+
+demo-accelerator-inquiry:
+	SHOWRA_MODEL_PROVIDER=mock uv run --project services/api python services/api/manage.py mcp_demo_inquiry
 
 test:
 	cd services/api && uv run pytest tests

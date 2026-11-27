@@ -30,6 +30,8 @@ uv run --project services/api python services/api/manage.py migrate
 make api-dev
 ```
 
+English accelerator demo (MCP + skills, no DashScope key): [docs/demo-quickstart-en.md](docs/demo-quickstart-en.md).
+
 分别启动 Web 端：
 
 ```bash

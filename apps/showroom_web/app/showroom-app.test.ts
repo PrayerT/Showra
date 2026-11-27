@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PublicPage, PublicProduct } from "./public-api";
+import { resolveShowroomLanguage, type PublicPage, type PublicProduct } from "./public-api";
 import {
   isCuratedCatalogPage,
   resolveShowroomRoutePath,
@@ -18,6 +18,15 @@ const generatedImage: PublicProduct["assets"][number] = {
 
 const pageWithAiLabels = (visible: boolean) =>
   ({ access: { downloads_allowed: false, ai_labels_visible: visible } }) as PublicPage;
+
+describe("showroom language", () => {
+  it("opens an English catalog in English unless the visitor picks Chinese", () => {
+    expect(resolveShowroomLanguage(undefined, "en")).toBe("en");
+    expect(resolveShowroomLanguage(undefined, "zh-CN")).toBe("zh-CN");
+    expect(resolveShowroomLanguage("zh-CN", "en")).toBe("zh-CN");
+    expect(resolveShowroomLanguage("en", "zh-CN")).toBe("en");
+  });
+});
 
 describe("targeted showroom routing", () => {
   const basePath = "/s/customer-token";
