@@ -84,6 +84,15 @@ class ShareLink(OrganizationScopedModel):
     expires_at = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "page", "campaign"],
+                condition=models.Q(campaign__startswith="mcp:"),
+                name="unique_mcp_share_link_campaign",
+            )
+        ]
+
     def set_password(self, password: str) -> None:
         self.password_hash = make_password(password) if password else ""
 

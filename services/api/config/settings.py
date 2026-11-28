@@ -11,6 +11,7 @@ env = environ.Env(
     SHOWRA_DEBUG=(bool, False),
     SHOWRA_ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1", "10.0.2.2"]),
     SHOWRA_CORS_ALLOWED_ORIGINS=(list, ["http://localhost:3000", "http://localhost:5173"]),
+    SHOWRA_PUBLIC_ORIGIN=(str, "http://localhost:3000"),
 )
 environ.Env.read_env(REPO_ROOT / ".env")
 
@@ -130,6 +131,7 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 50,
 }
 
+SHOWRA_PUBLIC_ORIGIN = env("SHOWRA_PUBLIC_ORIGIN").rstrip("/")
 MEDIA_ROOT = BASE_DIR / "media"
 MEDIA_URL = "/media/"
 SHOWRA_STORAGE_BACKEND = env("SHOWRA_STORAGE_BACKEND", default="local")

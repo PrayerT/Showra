@@ -4,6 +4,14 @@ export const SERVER_API_BASE =
   process.env.SHOWRA_API_BASE_URL ||
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   "http://127.0.0.1:8000/api/v1";
+export function resolveShowroomLanguage(
+  explicit: string | undefined,
+  pageLanguage: string | undefined,
+): "en" | "zh-CN" {
+  if (explicit === "en" || explicit === "zh-CN") return explicit;
+  return pageLanguage === "en" ? "en" : "zh-CN";
+}
+
 export const CLIENT_API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   (typeof window === "undefined"

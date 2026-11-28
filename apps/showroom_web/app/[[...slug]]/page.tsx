@@ -1,5 +1,5 @@
 import { ShowroomApp } from "../showroom-app";
-import { fetchPublicPage } from "../public-api";
+import { fetchPublicPage, resolveShowroomLanguage } from "../public-api";
 import { MarketingLanding, ProductLanding } from "../marketing-landing";
 import type { Metadata } from "next";
 
@@ -15,7 +15,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const parts = (await params).slug || [];
   const lang = (await searchParams).lang;
-  const language = lang === "en" ? "en" : "zh-CN";
+  const explicit = lang === "en" || lang === "zh-CN" ? lang : undefined;
   if (parts.length === 0) {
     return {
       title: "万识 ONES｜一个产品编号，从仓库走到客户",
@@ -53,7 +53,8 @@ export async function generateMetadata({
       },
     };
   }
-  const result = await fetchPublicPage(parts, undefined, undefined, lang);
+  const result = await fetchPublicPage(parts, undefined, undefined, explicit);
+  const language = resolveShowroomLanguage(explicit, result.page?.language);
   if (!result.page)
     return {
       title: language === "en" ? "Showra secure product page" : "Showra 安全产品页面",
@@ -121,12 +122,13 @@ export default async function CatchAllPage({
 }) {
   const parts = (await params).slug || [];
   const lang = (await searchParams).lang;
-  const language = lang === "en" ? "en" : "zh-CN";
+  const explicit = lang === "en" || lang === "zh-CN" ? lang : undefined;
   if (parts.length === 0) return <MarketingLanding />;
   if (parts.length === 1 && ["wms", "catalog", "growth"].includes(parts[0])) {
     return <ProductLanding product={parts[0] as "wms" | "catalog" | "growth"} />;
   }
-  const result = await fetchPublicPage(parts, undefined, undefined, lang);
+  const result = await fetchPublicPage(parts, undefined, undefined, explicit);
+  const language = resolveShowroomLanguage(explicit, result.page?.language);
   const catalogIndex = parts.indexOf("p");
   const shareIndex = parts.indexOf("s");
   const basePath =
