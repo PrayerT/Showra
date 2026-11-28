@@ -3,7 +3,6 @@ name: Growth CI
 on:
   pull_request:
     paths:
-      - "apps/growth_web/**"
       - "services/growth_api/**"
       - "packages/contracts/**"
       - "docs/growth/**"
@@ -17,7 +16,6 @@ on:
       - ".github/workflows/growth-ci.yml"
   push:
     paths:
-      - "apps/growth_web/**"
       - "services/growth_api/**"
       - "packages/contracts/**"
       - "docs/growth/**"
@@ -217,16 +215,3 @@ jobs:
             -f infra/docker/compose.yaml \
             -f infra/docker/compose.temporal-local.yaml \
             stop temporal postgres redis || true
-
-  web:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck --workspace @showra/growth-web
-      - run: npm run test --workspace @showra/growth-web
-      - run: npm run build --workspace @showra/growth-web

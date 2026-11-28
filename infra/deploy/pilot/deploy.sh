@@ -68,12 +68,7 @@ build_image growth-api.Dockerfile growth-api
 build_image showroom-web.Dockerfile showroom-web
 build_image static-web.Dockerfile admin-web \
   --build-arg APP_DIRECTORY=admin_web --build-arg APP_WORKSPACE=@showra/admin-web
-build_image static-web.Dockerfile growth-web \
-  --build-arg APP_DIRECTORY=growth_web --build-arg APP_WORKSPACE=@showra/growth-web
 build_image temporal-server.Dockerfile temporal-server
-build_image tanchi-api.Dockerfile tanchi-api
-build_image tanchi-web.Dockerfile tanchi-web \
-  --build-arg VITE_API_URL=https://tanchi-api.yisuitec.com
 
 # 2) 校验 docker compose 展开（不联网）。本地没有运行时密钥，用占位值只做
 #    结构校验；真实密钥只存在于 ECS 的 runtime/.env（0600），在远端 up 时生效。
@@ -104,10 +99,7 @@ docker save -o "$TARBALL" \
   "showra/growth-api:$IMAGE_TAG" \
   "showra/showroom-web:$IMAGE_TAG" \
   "showra/admin-web:$IMAGE_TAG" \
-  "showra/growth-web:$IMAGE_TAG" \
-  "showra/temporal-server:$IMAGE_TAG" \
-  "showra/tanchi-api:$IMAGE_TAG" \
-  "showra/tanchi-web:$IMAGE_TAG"
+  "showra/temporal-server:$IMAGE_TAG"
 
 log "uploading tarball to oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL"
 aliyun oss cp "$TARBALL" "oss://$RELEASE_BUCKET/$RELEASE_PREFIX/$TARBALL" \
@@ -129,7 +121,7 @@ docker load -i "$TARBALL" > /tmp/showra-load.log 2>&1
 rm -f "$TARBALL"
 # docker save 会写入 docker.io/ 命名空间，而 podman-compose 短名解析为 localhost/；
 # 显式重打标签，避免 compose 命中旧镜像。
-for image in catalog-api growth-api showroom-web admin-web growth-web tanchi-api tanchi-web; do
+for image in catalog-api growth-api showroom-web admin-web temporal-server; do
   docker tag "docker.io/showra/\$image:$IMAGE_TAG" "localhost/showra/\$image:$IMAGE_TAG" 2>/dev/null || true
 done
 # podman-compose 会把 podman run/exec 的完整命令行（含 -e SECRET=...）打到

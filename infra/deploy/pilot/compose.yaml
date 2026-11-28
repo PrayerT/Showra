@@ -16,7 +16,6 @@ x-catalog-environment: &catalog-environment
   DASHSCOPE_REGION: ${DASHSCOPE_REGION:-cn-beijing}
   SHOWRA_EMAIL_BACKEND: django.core.mail.backends.dummy.EmailBackend
   SHOWRA_CATALOG_SERVICE_SIGNING_KEY: ${CATALOG_GROWTH_SIGNING_KEY:?required}
-  SHOWRA_IDENTITY_PROVIDER_VERIFY_URL: http://tanchi-api:3000/api/v1/internal/identity/verify
   SHOWRA_IDENTITY_SERVICE_SIGNING_KEY: ${SHOWRA_IDENTITY_SIGNING_KEY:?required}
 
 x-growth-environment: &growth-environment
@@ -82,10 +81,6 @@ services:
 
   capture-web:
     image: showra/capture-web:pilot-arm64
-    restart: always
-
-  growth-web:
-    image: showra/growth-web:pilot-arm64
     restart: always
 
   catalog-api:
@@ -267,59 +262,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-
-  tanchi-api:
-    image: showra/tanchi-api:pilot-arm64
-    environment:
-      NODE_ENV: production
-      PORT: "3000"
-      DATABASE_URL: ${TANCHI_DATABASE_URL:?required}
-      REDIS_URL: redis://:${CATALOG_REDIS_PASSWORD:?required}@catalog-redis:6379/2
-      AUTH_SECRET: ${TANCHI_AUTH_SECRET:?required}
-      ENCRYPTION_KEY: ${TANCHI_ENCRYPTION_KEY:?required}
-      APP_URL: https://tanchi.yisuitec.com
-      AUTH_BASE_URL: https://tanchi-api.yisuitec.com
-      LLM_PROVIDER: api
-      ANTHROPIC_API_KEY: ${DEEPSEEK_API_KEY:?required}
-      ANTHROPIC_BASE_URL: https://api.deepseek.com/anthropic
-      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:?required}
-      BUSINESS_LICENSE_OCR_MODEL: ${BUSINESS_LICENSE_OCR_MODEL:-qwen3-vl-flash}
-      OUTREACH_EMAIL_DOMAIN: ${OUTREACH_EMAIL_DOMAIN:-outreach.yisuitec.com}
-      ALLOW_LEGACY_EMAIL_SIGNUP: "false"
-      ALIBABA_CLOUD_ACCESS_KEY_ID: ${ALIBABA_CLOUD_ACCESS_KEY_ID:-}
-      ALIBABA_CLOUD_ACCESS_KEY_SECRET: ${ALIBABA_CLOUD_ACCESS_KEY_SECRET:-}
-      ALIYUN_SMS_SIGN_NAME: ${ALIYUN_SMS_SIGN_NAME:-}
-      ALIYUN_SMS_TEMPLATE_CODE: ${ALIYUN_SMS_TEMPLATE_CODE:-}
-      GONGSHANG_APPCODE: ${GONGSHANG_APPCODE:-}
-      SHOWRA_CATALOG_API_BASE_URL: http://catalog-api:8000/api/v1
-      SHOWRA_CATALOG_SERVICE_SIGNING_KEY: ${CATALOG_GROWTH_SIGNING_KEY:?required}
-      SHOWRA_CATALOG_ORGANIZATION_ID: ${TANCHI_CATALOG_ORGANIZATION_ID:?required}
-      SHOWRA_PUBLIC_ORIGIN: https://showra.yisuitec.com
-      SHOWRA_CATALOG_PRODUCT_SNAPSHOT_IDS: ${TANCHI_CATALOG_PRODUCT_SNAPSHOT_IDS:-}
-      RUN_WORKERS: "true"
-      RUN_MIGRATIONS: "true"
-      BILLING_ENABLED: "false"
-      REQUIRE_EMAIL_VERIFICATION: "false"
-      DISABLE_SIGNUP: "false"
-      SHOWRA_IDENTITY_SERVICE_SIGNING_KEY: ${SHOWRA_IDENTITY_SIGNING_KEY:?required}
-      EXTRA_TRUSTED_ORIGINS: ${EXTRA_TRUSTED_ORIGINS:-}
-      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
-    depends_on:
-      catalog-redis:
-        condition: service_healthy
-      catalog-api:
-        condition: service_healthy
-    restart: always
-    healthcheck:
-      test: ["CMD-SHELL", "bun -e 'const r = await fetch(\"http://127.0.0.1:3000/\"); process.exit(r.ok ? 0 : 1)'"]
-      interval: 15s
-      timeout: 5s
-      retries: 20
-      start_period: 20s
-
-  tanchi-web:
-    image: showra/tanchi-web:pilot-arm64
-    restart: always
 
   temporal:
     image: showra/temporal-server:1.31.2-arm64

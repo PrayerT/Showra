@@ -9,7 +9,6 @@ Showra 是面向仓库现场的产品资产、专业图册和落地页平台。�
 - `apps/mobile_flutter`：Flutter 移动采集端
 - `apps/admin_web`：React + Vite 供应商管理后台
 - `apps/showroom_web`：Next.js 买家公开页与客户专属页
-- `apps/growth_web`：React + Vite 产品组合自主增长端（Growth 独立部署单元）
 - `services/api`：Python 3.12、Django 5、DRF、Channels、Celery
 - `services/growth_api`：Python 3.12、Django 5、DRF、Celery（独立数据库与迁移）
 - `domains/integrations`：外部系统连接、SKU 映射、只读库存快照、CSV 导入导出与展示策略
@@ -45,7 +44,7 @@ Showra Growth 与 Catalog 位于同一 Monorepo，但保持独立服务和数据
 make growth-dev
 ```
 
-`make growth-dev` 会同步 Growth 后端与 Web 依赖、启动 PostgreSQL、Redis、Temporal，执行迁移，并统一启动 API、Celery/Beat、独立 Growth Agent Worker 和 Growth Web。Growth 本地端口为 API `8001`、Web `5174`，通过版本化 Product Fact 契约与 Catalog 联调，不直接访问 Catalog 数据表。
+`make growth-dev` 会同步 Growth 后端依赖、启动 PostgreSQL、Redis、Temporal，执行迁移，并统一启动 API、Celery/Beat 和独立 Growth Agent Worker。Growth API 使用本地端口 `8001`，通过版本化 Product Fact 契约与 Catalog 联调，不直接访问 Catalog 数据表。
 
 另一个终端可以执行 Growth 运行态冒烟与质量门禁：
 
@@ -81,9 +80,7 @@ LIVE 外发能力，任何真实发送仍须独立 Campaign 授权。最新进�
 
 ```bash
 make test
-npm run test -w @showra/growth-web
 npm run build -w @showra/admin-web
-npm run build -w @showra/growth-web
 npm run build -w @showra/showroom-web
 cd apps/mobile_flutter && flutter analyze && flutter build apk --debug
 ```
@@ -96,6 +93,9 @@ Catalog 产品从 AI 草稿、企业确认到 Growth 可读不可变快照的边
 [推广档案与出站事实边界](docs/catalog-promotion-profile.md)。
 
 同一 Monorepo 内独立部署的 Showra Growth 产品线，其产品与工程边界见 [Showra Growth 工程规格](docs/growth/PROJECT_SPEC.md)。
+
+Tanchi 运行时与旧 Growth Web 已归档到 [archive/tanchi](archive/tanchi/)。后续获客编排由 Personal Agent
+通过独立的 WMS 与 Catalog MCP 插件接入。
 
 ## 核心工程约束
 

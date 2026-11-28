@@ -4,14 +4,12 @@
   "private": true,
   "workspaces": [
     "apps/admin_web",
-    "apps/growth_web",
     "apps/showroom_web",
     "packages/contracts",
     "packages/ui"
   ],
   "scripts": {
     "dev:admin": "npm run dev --workspace @showra/admin-web",
-    "dev:growth": "npm run dev --workspace @showra/growth-web",
     "dev:showroom": "npm run dev --workspace @showra/showroom-web",
     "build:web": "npm run build --workspaces --if-present",
     "format:css": "prettier --write \"apps/**/*.css\"",

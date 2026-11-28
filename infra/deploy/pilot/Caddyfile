@@ -52,18 +52,6 @@ showra-api.yisuitec.com {
 	reverse_proxy catalog-api:8000
 }
 
-showra-growth.yisuitec.com {
-	import security_headers
-
-	handle /api/v1/* {
-		reverse_proxy tanchi-api:3000
-	}
-
-	handle {
-		reverse_proxy growth-web:8080
-	}
-}
-
 showra-growth-api.yisuitec.com {
 	import security_headers
 	reverse_proxy growth-api:8001
@@ -72,21 +60,4 @@ showra-growth-api.yisuitec.com {
 showra-wms.yisuitec.com {
 	import security_headers
 	reverse_proxy inventree-proxy:80
-}
-
-tanchi.yisuitec.com {
-	import security_headers
-
-	handle /api/v1/* {
-		reverse_proxy tanchi-api:3000
-	}
-
-	handle {
-		reverse_proxy tanchi-web:80
-	}
-}
-
-tanchi-api.yisuitec.com {
-	import security_headers
-	reverse_proxy tanchi-api:3000
 }
