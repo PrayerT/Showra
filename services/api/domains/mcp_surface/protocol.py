@@ -86,8 +86,9 @@ TOOL_SCHEMAS = [
     {
         "name": "get_buyer_showroom_url",
         "description": (
-            "Return an English buyer URL. Without page_id this uses a dedicated non-indexed "
-            "buyer page and does not edit the supplier catalog. Pass page_id only for a "
+            "Return an English buyer URL. Without page_id this uses a dedicated non-indexed, "
+            "token-gated page containing only this product and does not edit the supplier "
+            "catalog. Pass page_id only for a "
             "published, unexpired English page that already lists the product. Pass buyer_label "
             "and idempotency_key for a tailored inquiry link. This tool does not send email."
         ),

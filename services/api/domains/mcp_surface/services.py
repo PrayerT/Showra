@@ -238,11 +238,27 @@ def get_buyer_showroom_url(
     if approved_page_id:
         page = _approved_buyer_page(organization, product, approved_page_id)
     else:
-        page = _mcp_buyer_page(organization)
-        _ensure_page_product(page, product)
+        page = _mcp_buyer_page(organization, product)
     origin = settings.SHOWRA_PUBLIC_ORIGIN.rstrip("/")
-    catalog_url = f"{origin}/p/{page.public_slug}?lang=en"
-    product_url = f"{origin}/p/{page.public_slug}/products/{product.id}?lang=en"
+    label = buyer_label.strip()
+    link = None
+    link_replayed = False
+    if page.type == SharePageType.TARGETED:
+        link, link_replayed = _get_or_create_mcp_link(
+            organization,
+            page,
+            product,
+            buyer_label=label,
+            idempotency_key=idempotency_key,
+            origin=origin,
+        )
+        share_url = f"{origin}/s/{link.token}?lang=en"
+        product_url = f"{origin}/s/{link.token}/products/{product.id}?lang=en"
+        catalog_url = None
+    else:
+        catalog_url = f"{origin}/p/{page.public_slug}?lang=en"
+        product_url = f"{origin}/p/{page.public_slug}/products/{product.id}?lang=en"
+        share_url = None
     payload = {
         "product_id": str(product.id),
         "language": "en",
@@ -252,50 +268,26 @@ def get_buyer_showroom_url(
         "page_scope": "approved_page" if approved_page_id else "mcp_buyer_page",
         "catalog_url": catalog_url,
         "product_url": product_url,
-        "share_url": None,
-        "share_token": None,
-        "recipient_name": "",
-        "replayed": False,
+        "share_url": share_url,
+        "share_token": link.token if link else None,
+        "recipient_name": link.recipient_name if link else "",
+        "replayed": link_replayed,
         "inquiry_note": (
             "Buyers request a quotation on this page. This tool does not send email, "
             "messages, or forms."
         ),
     }
-    label = buyer_label.strip()
-    if not label:
+    if not label or link is not None:
         return payload
-    key = _require_idempotency_key(idempotency_key)
-    campaign = _mcp_campaign(key, product.id)
-    existing = ShareLink.objects.filter(
-        organization=organization,
-        page=page,
-        campaign=campaign,
-    ).first()
-    if existing:
-        payload.update(_share_link_payload(origin, existing, label))
-        return payload
-    try:
-        with transaction.atomic():
-            link = ShareLink.objects.create(
-                organization=organization,
-                page=page,
-                label="Buyer inquiry page",
-                recipient_name=label,
-                campaign=campaign,
-                source=ShareLinkSource.OTHER,
-                is_active=True,
-            )
-    except IntegrityError:
-        raced = ShareLink.objects.filter(
-            organization=organization,
-            page=page,
-            campaign=campaign,
-        ).first()
-        if raced is None:
-            raise
-        payload.update(_share_link_payload(origin, raced, label))
-        return payload
-    payload.update(_share_fields(origin, link, replayed=False))
+    link, link_replayed = _get_or_create_mcp_link(
+        organization,
+        page,
+        product,
+        buyer_label=label,
+        idempotency_key=idempotency_key,
+        origin=origin,
+    )
+    payload.update(_share_fields(origin, link, replayed=link_replayed))
     return payload
 
 
@@ -1049,84 +1041,81 @@ def _approved_buyer_page(organization: Organization, product: Product, page_id: 
     return page
 
 
-def _mcp_buyer_page(organization: Organization) -> SharePage:
-    candidates = SharePage.objects.filter(
-        organization=organization,
-        type=SharePageType.PUBLIC_CATALOG,
-        status=SharePageStatus.PUBLISHED,
-        language="en",
-        seo_index=False,
-    ).order_by("created_at")
-    for page in candidates:
-        config = page.configuration if isinstance(page.configuration, dict) else {}
-        if config.get("mcp_buyer_page") is True and _page_is_live(page):
-            return page
-    slug = _available_slug(organization, suffix="buyer")
-    brand = organization.brand_name or organization.name
-    return SharePage.objects.create(
-        organization=organization,
-        name=f"{brand} buyer page",
-        type=SharePageType.PUBLIC_CATALOG,
-        status=SharePageStatus.PUBLISHED,
-        public_slug=slug,
-        language="en",
-        currency=organization.default_currency or "USD",
-        seo_index=False,
-        published_at=timezone.now(),
-        expires_at=None,
-        configuration={
-            "mcp_surface": True,
-            "mcp_buyer_page": True,
-            "eyebrow": "Verified product facts",
-            "hero_title": f"{brand} buyer showroom",
-            "hero_description": (
-                "Published specifications include source and confirmation status. "
-                "Missing measurements are left blank."
-            ),
-            "cta_label": "Request a quotation",
-            "response_promise": "Sales replies with confirmed facts only.",
-            "response_hours": 24,
-            "visible_commercial_fields": [
-                "currency",
-                "moq",
-                "lead_time_days",
-                "trade_terms",
-                "selling_points",
-                "certifications",
-                "inventory",
-                "variant_options",
-            ],
-            "downloads_allowed": True,
-            "ai_labels_visible": True,
-        },
-    )
+def _mcp_buyer_page(organization: Organization, product: Product) -> SharePage:
+    """Return a token-gated page containing only this product.
+
+    The organization row serializes bootstrap calls on databases that support
+    row locks. The unique SharePageProduct constraint remains the final guard
+    for the product attachment itself.
+    """
+    with transaction.atomic():
+        locked_organization = Organization.objects.select_for_update().get(pk=organization.pk)
+        candidates = SharePage.objects.filter(
+            organization=locked_organization,
+            type=SharePageType.TARGETED,
+            status=SharePageStatus.PUBLISHED,
+            language="en",
+            seo_index=False,
+            configuration__mcp_buyer_page=True,
+            configuration__mcp_product_id=str(product.id),
+        ).order_by("-created_at")
+        for page in candidates:
+            if _page_is_live(page):
+                _ensure_page_product(page, product)
+                return page
+        brand = locked_organization.brand_name or locked_organization.name
+        page = SharePage.objects.create(
+            organization=locked_organization,
+            name=f"{brand} buyer page",
+            type=SharePageType.TARGETED,
+            status=SharePageStatus.PUBLISHED,
+            public_slug=None,
+            language="en",
+            currency=locked_organization.default_currency or "USD",
+            seo_index=False,
+            published_at=timezone.now(),
+            expires_at=None,
+            configuration={
+                "mcp_surface": True,
+                "mcp_buyer_page": True,
+                "mcp_product_id": str(product.id),
+                "eyebrow": "Verified product facts",
+                "hero_title": f"{brand} buyer showroom",
+                "hero_description": (
+                    "Published specifications include source and confirmation status. "
+                    "Missing measurements are left blank."
+                ),
+                "cta_label": "Request a quotation",
+                "response_promise": "Sales replies with confirmed facts only.",
+                "response_hours": 24,
+                "visible_commercial_fields": [
+                    "currency",
+                    "moq",
+                    "lead_time_days",
+                    "trade_terms",
+                    "selling_points",
+                    "certifications",
+                    "inventory",
+                    "variant_options",
+                ],
+                "downloads_allowed": True,
+                "ai_labels_visible": True,
+            },
+        )
+        _ensure_page_product(page, product)
+        return page
 
 
 def _ensure_page_product(page: SharePage, product: Product) -> None:
-    exists = SharePageProduct.objects.filter(page=page, product=product).exists()
-    if exists:
-        return
     position = SharePageProduct.objects.filter(page=page).count()
-    SharePageProduct.objects.create(
-        organization=page.organization,
+    SharePageProduct.objects.get_or_create(
         page=page,
         product=product,
-        position=position,
-        is_visible=True,
-    )
-
-
-def _available_slug(organization: Organization, *, suffix: str) -> str:
-    base = f"{organization.slug}-{suffix}"
-    if not SharePage.objects.filter(public_slug=base).exists():
-        return base
-    for suffix in range(2, 20):
-        candidate = f"{base}-{suffix}"
-        if not SharePage.objects.filter(public_slug=candidate).exists():
-            return candidate
-    raise McpSurfaceError(
-        "SHOWROOM_SLUG_UNAVAILABLE",
-        "Could not allocate an English showroom slug for this organization.",
+        defaults={
+            "organization": page.organization,
+            "position": position,
+            "is_visible": True,
+        },
     )
 
 
@@ -1147,6 +1136,49 @@ def _require_shareable(product: Product) -> None:
 def _mcp_campaign(key: str, product_id) -> str:
     digest = hashlib.sha256(f"{key}:{product_id}".encode()).hexdigest()[:40]
     return f"{MCP_LINK_CAMPAIGN_PREFIX}{digest}"
+
+
+def _get_or_create_mcp_link(
+    organization: Organization,
+    page: SharePage,
+    product: Product,
+    *,
+    buyer_label: str,
+    idempotency_key: str,
+    origin: str,
+) -> tuple[ShareLink, bool]:
+    label = buyer_label.strip()
+    key = _require_idempotency_key(idempotency_key) if label else f"anonymous:{page.id}"
+    campaign = _mcp_campaign(key, product.id)
+    existing = ShareLink.objects.filter(
+        organization=organization,
+        page=page,
+        campaign=campaign,
+    ).first()
+    if existing:
+        _share_link_payload(origin, existing, label)
+        return existing, True
+    try:
+        with transaction.atomic():
+            return ShareLink.objects.create(
+                organization=organization,
+                page=page,
+                label="Buyer inquiry page",
+                recipient_name=label,
+                campaign=campaign,
+                source=ShareLinkSource.OTHER,
+                is_active=True,
+            ), False
+    except IntegrityError:
+        raced = ShareLink.objects.filter(
+            organization=organization,
+            page=page,
+            campaign=campaign,
+        ).first()
+        if raced is None:
+            raise
+        _share_link_payload(origin, raced, label)
+        return raced, True
 
 
 def _share_link_payload(origin: str, link: ShareLink, label: str) -> dict:

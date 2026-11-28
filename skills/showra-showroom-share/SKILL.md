@@ -15,7 +15,7 @@ Call `get_buyer_showroom_url`.
 - Set `language` to `en`.
 - Set `buyer_label` to the buyer company when the page should greet them.
 - Set `idempotency_key` whenever `buyer_label` is set. Reuse the same key for the same buyer and product.
-- Omit `page_id` unless the supplier already published an English page that lists this product. Without `page_id`, the tool uses a dedicated buyer page with `seo_index` false. It does not add the product to the supplier's public catalog, and it skips expired pages.
+- Omit `page_id` unless the supplier already published an English page that lists this product. Without `page_id`, the tool uses a dedicated token-gated buyer page containing only this product with `seo_index` false. It does not add the product to the supplier's public catalog, and it skips expired pages.
 
 ## What to send
 

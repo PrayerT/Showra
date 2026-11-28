@@ -375,13 +375,15 @@ def test_showroom_link_is_english_and_idempotent(catalog):
         idempotency_key="buyer-link",
     )
     assert first["language"] == "en"
-    assert first["catalog_url"].endswith("?lang=en")
-    assert "/p/north-glass-buyer" in first["catalog_url"]
+    assert first["catalog_url"] is None
+    assert first["product_url"].startswith("http://localhost:3000/s/")
     assert first["seo_index"] is False
     assert first["page_scope"] == "mcp_buyer_page"
     assert first["share_url"] == second["share_url"]
     assert second["replayed"] is True
-    page = SharePage.objects.get(public_slug="north-glass-buyer")
+    page = SharePage.objects.get(id=first["page_id"])
+    assert page.type == SharePageType.TARGETED
+    assert page.public_slug is None
     assert page.seo_index is False
     assert page.configuration["mcp_buyer_page"] is True
     assert page.expires_at is None
@@ -478,7 +480,9 @@ def test_showroom_does_not_edit_the_supplier_catalog(catalog):
         expires_at=timezone.now() - timedelta(days=1),
     )
     result = get_buyer_showroom_url(organization, product_id=str(catalog["product"].id))
-    assert result["public_slug"] == "north-glass-buyer"
+    assert result["public_slug"] is None
+    assert result["catalog_url"] is None
+    assert result["share_url"].startswith("http://localhost:3000/s/")
     assert result["seo_index"] is False
     assert live.page_products.count() == 0
     assert expired.page_products.count() == 0
@@ -489,17 +493,42 @@ def test_showroom_skips_expired_buyer_page(catalog):
     organization = catalog["organization"]
     expired = _published_page(
         organization,
-        "north-glass-buyer",
+        "north-glass-old-buyer",
         seo_index=False,
         expires_at=timezone.now() - timedelta(days=1),
         configuration={"mcp_buyer_page": True},
     )
     result = get_buyer_showroom_url(organization, product_id=str(catalog["product"].id))
-    assert result["public_slug"] == "north-glass-buyer-2"
+    assert result["public_slug"] is None
+    assert result["catalog_url"] is None
     assert expired.page_products.count() == 0
     page = SharePage.objects.get(id=result["page_id"])
+    assert page.type == SharePageType.TARGETED
     assert page.seo_index is False
     assert page.expires_at is None
+
+
+@pytest.mark.django_db
+def test_mcp_buyer_pages_are_product_scoped(catalog):
+    second = Product.objects.create(
+        organization=catalog["organization"],
+        capture_profile="FAST",
+        status=ProductStatus.ACTIVE,
+        name=confirmed_fact("Second product", str(catalog["evidence"].id)),
+        model_number=confirmed_fact("NG-2", str(catalog["evidence"].id)),
+    )
+    first_link = get_buyer_showroom_url(
+        catalog["organization"],
+        product_id=str(catalog["product"].id),
+    )
+    second_link = get_buyer_showroom_url(
+        catalog["organization"],
+        product_id=str(second.id),
+    )
+    assert first_link["page_id"] != second_link["page_id"]
+    assert SharePage.objects.get(id=first_link["page_id"]).page_products.count() == 1
+    assert SharePage.objects.get(id=second_link["page_id"]).page_products.count() == 1
+    assert first_link["share_token"] != second_link["share_token"]
 
 
 @pytest.mark.django_db

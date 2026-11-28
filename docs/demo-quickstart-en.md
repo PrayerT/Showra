@@ -48,7 +48,7 @@ Open:
 http://localhost:3000/p/lumenfilm?lang=en
 ```
 
-`?lang=en` sets the document language. The catalog itself is English, so the product names and verified specs are English on that page either way. The human walkthrough uses this indexed catalog. The MCP showroom tool returns a separate non-indexed buyer page, also with `?lang=en`, and does not add products to `/p/lumenfilm`.
+`?lang=en` sets the document language. The catalog itself is English, so the product names and verified specs are English on that page either way. The human walkthrough uses this indexed catalog. The MCP showroom tool returns a separate non-indexed, token-gated buyer page for the requested product, also with `?lang=en`, and does not add products to `/p/lumenfilm`.
 
 Terminal C, the inquiry the agent would make:
 
