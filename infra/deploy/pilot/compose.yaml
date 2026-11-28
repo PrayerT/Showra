@@ -16,6 +16,7 @@ x-catalog-environment: &catalog-environment
   DASHSCOPE_REGION: ${DASHSCOPE_REGION:-cn-beijing}
   SHOWRA_EMAIL_BACKEND: django.core.mail.backends.dummy.EmailBackend
   SHOWRA_CATALOG_SERVICE_SIGNING_KEY: ${CATALOG_GROWTH_SIGNING_KEY:?required}
+  SHOWRA_IDENTITY_PROVIDER_VERIFY_URL: http://catalog-api:8000/api/v1/internal/identity/verify
   SHOWRA_IDENTITY_SERVICE_SIGNING_KEY: ${SHOWRA_IDENTITY_SIGNING_KEY:?required}
 
 x-growth-environment: &growth-environment

@@ -326,6 +326,14 @@ type RequestOptions = RequestInit & {
   idempotencyKey?: string;
 };
 
+export type PersonalAgentRegistration = {
+  email: string;
+  password: string;
+  companyName: string;
+  firstName?: string;
+  lastName?: string;
+};
+
 export class ApiError extends Error {
   status: number;
   payload: Record<string, unknown>;
@@ -392,6 +400,27 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
   if (response.status === 204) return undefined as T;
   return response.json();
+}
+
+export async function registerPersonalAgent(input: PersonalAgentRegistration) {
+  return request<{
+    provider: "personal_agent";
+    subject: string;
+    email: string;
+    organization: { id: string; name: string; slug: string; role: string };
+    sender_status: "RESERVED";
+    authorization_status: "PENDING";
+  }>("/auth/register", {
+    method: "POST",
+    organizationId: null,
+    body: JSON.stringify({
+      email: input.email,
+      password: input.password,
+      company_name: input.companyName,
+      first_name: input.firstName || "",
+      last_name: input.lastName || "",
+    }),
+  });
 }
 
 type ContextValue = {

@@ -82,6 +82,7 @@ import {
   ApiError,
   downloadApiFile,
   idempotencyKey,
+  registerPersonalAgent,
   useShowra,
   type RawInquiry,
   type RawJob,
@@ -466,10 +467,23 @@ function testFactoryDefaults(): { email: string; password: string } {
 }
 
 function unifiedRegistrationUrl(): string {
-  const base =
-    import.meta.env.VITE_SHOWRA_SIGNUP_URL ?? "https://tanchi.yisuitec.com/sign-up";
+  const base = import.meta.env.VITE_SHOWRA_SIGNUP_URL ?? "/register";
   const url = new URL(base, window.location.origin);
   url.searchParams.set("return_to", "admin");
+  return url.toString();
+}
+
+type RegistrationSource = "admin" | "capture" | "mobile";
+
+function registrationReturnUrl(source: RegistrationSource, email: string): string {
+  const destinations: Record<RegistrationSource, string> = {
+    admin: `${window.location.origin}/login`,
+    capture: "https://showra-capture.yisuitec.com/login",
+    mobile: "showra://auth/registered",
+  };
+  const url = new URL(destinations[source], window.location.origin);
+  url.searchParams.set("registered", "1");
+  url.searchParams.set("email", email);
   return url.toString();
 }
 
@@ -633,6 +647,138 @@ export function LoginPage() {
             </div>
           )}
         </div>
+      </section>
+    </main>
+  );
+}
+
+export function RegistrationPage() {
+  const params = new URLSearchParams(window.location.search);
+  const requestedSource = params.get("return_to");
+  const source: RegistrationSource =
+    requestedSource === "capture" || requestedSource === "mobile" ? requestedSource : "admin";
+  const [companyName, setCompanyName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (password !== confirmation) {
+      setMessage("两次输入的密码不一致。");
+      return;
+    }
+    setSubmitting(true);
+    setMessage("");
+    try {
+      const result = await registerPersonalAgent({
+        email,
+        password,
+        companyName,
+        firstName,
+        lastName,
+      });
+      window.location.assign(registrationReturnUrl(source, result.email));
+    } catch (error) {
+      setMessage(error instanceof ApiError ? error.message : "注册失败，请稍后重试。");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <main className="login-page">
+      <section className="login-brand">
+        <Link to="/login" className="brand">
+          <span className="brand-mark">S</span>
+          <span>Showra</span>
+        </Link>
+        <div>
+          <p className="eyebrow light">PERSONAL AGENT IDENTITY</p>
+          <h1>创建一个企业工作空间。</h1>
+          <p>同一组 Personal Agent 身份可进入 Showra 的 Catalog 与采集入口。</p>
+        </div>
+        <footer>© 2026 Showra · 企业级产品数字化平台</footer>
+      </section>
+      <section className="login-panel">
+        <form onSubmit={submit}>
+          <p className="eyebrow">开始使用</p>
+          <h2>创建统一账号</h2>
+          <p className="muted">注册后会创建一个企业工作空间。</p>
+          {message && (
+            <p className="form-error" role="alert">
+              {message}
+            </p>
+          )}
+          <label>
+            企业名称
+            <input
+              value={companyName}
+              onChange={(event) => setCompanyName(event.target.value)}
+              autoComplete="organization"
+              required
+            />
+          </label>
+          <label>
+            联系人
+            <div className="form-row registration-name-row">
+              <input
+                value={firstName}
+                onChange={(event) => setFirstName(event.target.value)}
+                placeholder="名"
+                autoComplete="given-name"
+              />
+              <input
+                value={lastName}
+                onChange={(event) => setLastName(event.target.value)}
+                placeholder="姓"
+                autoComplete="family-name"
+              />
+            </div>
+          </label>
+          <label>
+            工作邮箱
+            <input
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="email"
+              required
+            />
+          </label>
+          <label>
+            密码
+            <input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="new-password"
+              minLength={12}
+              required
+            />
+          </label>
+          <label>
+            确认密码
+            <input
+              type="password"
+              value={confirmation}
+              onChange={(event) => setConfirmation(event.target.value)}
+              autoComplete="new-password"
+              minLength={12}
+              required
+            />
+          </label>
+          <Button type="submit" disabled={submitting}>
+            {submitting ? "正在创建…" : "创建账号"} <ArrowRight size={17} />
+          </Button>
+          <p className="form-help">
+            已有账号？ <Link to="/login">返回登录</Link>
+          </p>
+        </form>
       </section>
     </main>
   );

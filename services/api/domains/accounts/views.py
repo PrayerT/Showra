@@ -1,3 +1,5 @@
+import json
+
 from django.contrib.auth import get_user_model
 from django.db import models, transaction
 from django.shortcuts import get_object_or_404
@@ -5,12 +7,19 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.generics import RetrieveUpdateAPIView
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from domains.common.api import OrganizationContextMixin, idempotent_create, json_safe
 
+from .identity import (
+    IdentityRegistrationConflict,
+    local_personal_agent_identity,
+    register_personal_agent_identity,
+    valid_service_signature,
+)
 from .models import (
     AuditLog,
     Notification,
@@ -27,6 +36,8 @@ from .serializers import (
     OrganizationMemberSerializer,
     OrganizationMemberWriteSerializer,
     OrganizationSerializer,
+    PersonalAgentIdentityVerifySerializer,
+    PersonalAgentRegistrationSerializer,
 )
 
 User = get_user_model()
@@ -183,6 +194,105 @@ class OnboardingView(OrganizationContextMixin, APIView):
 
 class EmailLoginView(TokenObtainPairView):
     serializer_class = EmailTokenObtainPairSerializer
+
+
+class PersonalAgentRegistrationView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = PersonalAgentRegistrationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            user, organization = register_personal_agent_identity(
+                email=serializer.validated_data["email"],
+                password=serializer.validated_data["password"],
+                company_name=serializer.validated_data["company_name"],
+                first_name=serializer.validated_data.get("first_name", ""),
+                last_name=serializer.validated_data.get("last_name", ""),
+            )
+        except IdentityRegistrationConflict as error:
+            return Response(
+                {
+                    "code": "identity_email_taken",
+                    "message": "该邮箱已经注册，请直接登录。",
+                    "details": {"email": [str(error)]},
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(
+            {
+                "provider": "personal_agent",
+                "subject": str(user.id),
+                "email": user.email,
+                "organization": {
+                    "id": str(organization.id),
+                    "name": organization.name,
+                    "slug": organization.slug,
+                    "role": "owner",
+                },
+                "sender_status": "RESERVED",
+                "authorization_status": "PENDING",
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PersonalAgentIdentityVerifyView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        try:
+            raw_body = request.body.decode("utf-8")
+        except UnicodeDecodeError:
+            return Response(
+                {"message": "invalidIdentityRequest"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not valid_service_signature(request.headers, raw_body):
+            return Response(
+                {"message": "identityServiceUnauthorized"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        try:
+            payload = json.loads(raw_body)
+        except json.JSONDecodeError:
+            return Response(
+                {"message": "invalidIdentityRequest"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer = PersonalAgentIdentityVerifySerializer(data=payload)
+        if not serializer.is_valid():
+            return Response(
+                {"message": "invalidIdentityRequest", "details": serializer.errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        identity = local_personal_agent_identity(
+            serializer.validated_data["email"], serializer.validated_data["password"]
+        )
+        if identity is None:
+            return Response(
+                {"message": "invalidCredentials"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        return Response(
+            {
+                "provider": identity.provider,
+                "subject": identity.subject,
+                "email": identity.email,
+                "firstName": identity.first_name,
+                "lastName": identity.last_name,
+                "emailVerified": False,
+                "organizations": [
+                    {
+                        "id": str(item.id),
+                        "name": item.name,
+                        "slug": item.slug,
+                        "role": item.role,
+                    }
+                    for item in identity.organizations
+                ],
+            }
+        )
 
 
 class MeView(APIView):

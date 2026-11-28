@@ -4,6 +4,7 @@ from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .identity import (
+    PROVIDER,
     IdentityConflict,
     IdentityProviderUnavailable,
     identity_provider_enabled,
@@ -126,7 +127,7 @@ class EmailTokenObtainPairSerializer(serializers.Serializer):
             else User.objects.filter(username=username).first()
         )
         linked = bool(
-            user and ExternalIdentity.objects.filter(user=user, provider="tanchi").exists()
+            user and ExternalIdentity.objects.filter(user=user, provider=PROVIDER).exists()
         )
         if identity_provider_enabled() and email:
             try:
@@ -143,8 +144,34 @@ class EmailTokenObtainPairSerializer(serializers.Serializer):
         if user is None or not user.is_active:
             raise serializers.ValidationError("邮箱或密码不正确。")
         if not ExternalIdentity.objects.filter(
-            user=user, provider="tanchi"
+            user=user, provider=PROVIDER
         ).exists() and not user.check_password(attrs["password"]):
             raise serializers.ValidationError("邮箱或密码不正确。")
         refresh = RefreshToken.for_user(user)
         return {"refresh": str(refresh), "access": str(refresh.access_token)}
+
+
+class PersonalAgentRegistrationSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    password = serializers.CharField(write_only=True, min_length=12, max_length=128)
+    company_name = serializers.CharField(max_length=255)
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+
+    def validate_company_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("企业名称不能为空。")
+        return value
+
+    def validate_password(self, value):
+        if not any(character.isupper() for character in value) or not any(
+            character.isdigit() for character in value
+        ):
+            raise serializers.ValidationError("密码至少 12 位，并包含大写字母和数字。")
+        return value
+
+
+class PersonalAgentIdentityVerifySerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    password = serializers.CharField(write_only=True, min_length=1, max_length=128)

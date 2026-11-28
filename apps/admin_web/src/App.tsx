@@ -16,6 +16,7 @@ import {
   ProductReviewPage,
   ProductsPage,
   PublishedPage,
+  RegistrationPage,
   SalesPagesPage,
   SettingsPage,
 } from "./pages";
@@ -48,7 +49,7 @@ export function App() {
   const path = usePath();
   const { authenticated, booting, organization } = useShowra();
   useEffect(() => {
-    if (!booting && !authenticated && path !== "/login") {
+    if (!booting && !authenticated && path !== "/login" && path !== "/register") {
       window.history.replaceState({}, "", "/login");
       window.dispatchEvent(new PopStateEvent("popstate"));
     }
@@ -60,8 +61,9 @@ export function App() {
         <p>正在加载 Showra 工作空间…</p>
       </div>
     );
-  if (!authenticated && path !== "/login") return null;
+  if (!authenticated && path !== "/login" && path !== "/register") return null;
   if (path === "/login") return <LoginPage />;
+  if (path === "/register") return <RegistrationPage />;
   if (path.startsWith("/ops") && organization?.role !== "PLATFORM_OPERATOR")
     return (
       <AppShell path="/">

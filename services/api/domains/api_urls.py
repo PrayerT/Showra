@@ -15,6 +15,8 @@ from domains.accounts.views import (
     OrganizationListCreateView,
     OrganizationMemberDetailView,
     OrganizationMemberListCreateView,
+    PersonalAgentIdentityVerifyView,
+    PersonalAgentRegistrationView,
 )
 from domains.ai.views import (
     GenerationJobActionView,
@@ -217,6 +219,12 @@ def health(request):
 urlpatterns = [
     path("health", health, name="health"),
     path("auth/login", EmailLoginView.as_view(), name="auth-login"),
+    path("auth/register", PersonalAgentRegistrationView.as_view(), name="auth-register"),
+    path(
+        "internal/identity/verify",
+        PersonalAgentIdentityVerifyView.as_view(),
+        name="identity-verify",
+    ),
     path("auth/refresh", TokenRefreshView.as_view(), name="auth-refresh"),
     path("me", MeView.as_view(), name="me"),
     path("organizations", OrganizationListCreateView.as_view(), name="organization-list"),

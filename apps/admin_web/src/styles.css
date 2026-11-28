@@ -2916,6 +2916,15 @@ td small {
   font-size: var(--text-sm);
 }
 
+.registration-name-row {
+  gap: 8px;
+  margin-top: 0;
+}
+
+.registration-name-row input {
+  min-width: 0;
+}
+
 .form-row a,
 .form-help a {
   color: #047857;

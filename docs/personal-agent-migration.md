@@ -9,5 +9,10 @@ Tanchi 的获客运行时与旧 Growth Web 已移入 `archive/tanchi/`。后续�
 
 插件边界使用 MCP 工具和配套 skills。外部平台不直接读取 Showra 数据库、InvenTree 或内部 ORM。
 
-本次归档保留 Tanchi 的跟踪代码作为历史资料。Personal Agent 的具体宿主适配、远程 MCP 传输和身份注册替代
-属于后续工作项。
+本次归档保留 Tanchi 的跟踪代码作为历史资料。Personal Agent 的身份注册替代接口已落在 Catalog API 的
+版本化 HTTP 边界中，使用 `/api/v1/auth/register` 创建账号和企业工作空间，使用带 HMAC 的
+`/api/v1/internal/identity/verify` 为 Catalog 登录提供身份投影。前端只允许 `admin`、`capture` 和 `mobile`
+三个固定回跳目的地。
+
+远程 MCP 传输、独立身份服务部署和营业执照/手机号增强核验仍属于后续工作项。当前接口不产生外发授权，注册
+返回的发件人状态固定为 `RESERVED`，授权状态固定为 `PENDING`。

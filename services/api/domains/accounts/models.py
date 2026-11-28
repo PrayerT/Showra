@@ -64,6 +64,17 @@ class ExternalIdentity(TimeStampedModel):
         ]
 
 
+class PersonalAgentCredential(TimeStampedModel):
+    """Credential storage for the in-repo Personal Agent identity boundary."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="personal_agent_credential",
+    )
+    password_hash = models.CharField(max_length=255)
+
+
 class AuditLog(OrganizationScopedModel):
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL

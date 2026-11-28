@@ -1,4 +1,4 @@
-const _defaultSignupUrl = 'https://tanchi.yisuitec.com/sign-up';
+const _defaultSignupUrl = 'https://showra-admin.yisuitec.com/register';
 
 Uri unifiedRegistrationUri({required bool isWeb}) {
   const configured = String.fromEnvironment(

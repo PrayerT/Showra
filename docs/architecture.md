@@ -16,32 +16,24 @@ Showra 是面向仓库现场的产品事实、数字资产、图册和销售落�
 
 ## 统一身份与注册回跳
 
-Showra 的新账号以 tanchi Better Auth 为统一凭据真源。供应商后台、移动采集端、Growth Web 和 tanchi
-Web 的注册入口都跳转到同一注册页；入口只传递固定枚举
-`return_to=admin|capture|growth|mobile|tanchi`。注册页不得接受任意返回 URL，成功后按服务端约定的
-白名单目的地返回原入口，并携带已注册邮箱供登录表单预填。移动采集端通过 `showra://auth/registered`
-回到原应用，Web 端使用各自固定 HTTPS 地址；缺失或非法的 `return_to` 回到 tanchi 首页。
+Showra 的统一身份入口由 Personal Agent identity boundary 提供。供应商后台和移动采集端都进入同一注册页，
+入口只传递固定枚举 `return_to=admin|capture|mobile`。注册页不得接受任意返回 URL，成功后按服务端约定的
+白名单目的地返回原入口，并携带已注册邮箱供登录表单预填。移动采集端通过 `showra://auth/registered` 回到
+原应用，Web 端使用固定 HTTPS 地址；缺失或非法的 `return_to` 回到管理端登录页。
 
-统一注册采用「营业执照识别 → 企业信息与手机号核验 → 设置账号」三步流程。营业执照图片只用于本次
-识别，不落库存储；服务端保存图片 SHA-256、用户确认后的结构化企业信息和有限识别/工商核验凭据。
-OCR 结果是待用户确认的输入，不等于企业已核验；工商来源无法核验或与执照信息不一致时，分别记录为
-`OCR_EXTRACTED` 或 `REVIEW_REQUIRED`，不得静默升级为已验证事实。手机号验证码在创建账号前完成，并
-实行过期、重试次数、发送冷却和一次性证明消费约束。
+当前迁移切片提供 `POST /api/v1/auth/register`，创建企业管理员、企业工作空间和 Personal Agent identity
+projection。注册完成只产生 `sender_status=RESERVED`、`authorization_status=PENDING`；它不是已开通邮箱，也
+不赋予自动发送权限。真实发信仍必须另行完成域名/DNS、邮箱供应商、企业授权、Campaign 授权、抑制、预算、
+频率和发送策略门。
 
-服务端为企业生成 `*@outreach.yisuitec.com` 地址，作为统一登录邮箱和未来企业外联身份的保留地址。
-注册完成只产生 `sender_status=RESERVED`、`authorization_status=PENDING`；它不是已开通邮箱，也不赋予
-自动发送权限。真实发信仍必须另行完成域名/DNS、邮箱供应商、企业授权、Campaign 授权、抑制、预算、
-频率和发送策略门。旧的任意邮箱直注册接口默认关闭，生产端不得绕过上述流程创建统一账号。
+Catalog 登录 API 通过带时间戳、一次性 nonce 和 HMAC 的服务间请求调用
+`/api/v1/internal/identity/verify`。校验成功后只在 Catalog 内创建或关联 `ExternalIdentity`、本地用户和
+组织成员关系投影，再签发原有 Catalog JWT。服务间接口固定使用 `provider=personal_agent`，历史
+`provider=tanchi` 记录由迁移改名，避免继续依赖已归档运行时。
 
-Catalog 不连接 tanchi 数据库，也不保存或同步统一账号密码。Catalog 登录 API 通过带时间戳的 HMAC
-服务间请求调用 tanchi `/api/v1/internal/identity/verify` 校验凭据；校验成功后，只在 Catalog 内创建或
-关联 `ExternalIdentity`、本地用户和组织成员关系投影，再签发原有 Catalog JWT。因此注册时生成的同一
-邮箱和密码可登录供应商后台、移动采集端、Growth Web 和 tanchi Web，但各业务域继续使用自己的会话/
-JWT 和数据库。
-
-已有 Catalog 本地账号在迁移期保留本地登录回退；一旦账号已关联统一身份，tanchi 不可用或校验失败时
-必须失败关闭，不能再降级到本地密码。生产启用前必须应用 Catalog 身份迁移、为 Catalog API 与 tanchi
-API 配置同一条至少 32 字节的服务签名密钥，并制定已有账号的迁移或首次关联方案。
+已有 Catalog 本地账号在迁移期保留本地登录回退。一旦账号已关联 Personal Agent identity，身份服务不可用或
+校验失败时必须失败关闭，不能再降级到本地密码。生产启用前必须应用 Catalog 身份迁移，并为身份接口配置同一条
+至少 32 字节的服务签名密钥。
 
 ## 后端模块
 
